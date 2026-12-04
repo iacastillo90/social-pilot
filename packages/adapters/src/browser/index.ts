@@ -1,4 +1,4 @@
-import { NotImplementedError } from "@linkedin-assistant/core";
+import { NotImplementedError } from "@social-pilot/core";
 
 import type { BrowserAdapter } from "../interfaces.js";
 

@@ -1,10 +1,10 @@
-# linkedin-assistant — SPEC
+# social-pilot — SPEC
 
 Estado: esqueleto. Este documento define el alcance y los contratos; no describe una implementación terminada.
 
 ## 1. Objetivo y alcance
 
-`linkedin-assistant` es un servidor MCP local para gestionar una sola cuenta propia de LinkedIn con aprobación humana.
+`social-pilot` es un servidor MCP local para gestionar publicaciones en redes sociales con aprobación humana.
 
 Fase A (en alcance):
 
@@ -58,3 +58,48 @@ Estados de acción: `pending`, `approved`, `rejected`, `executed`, `expired`.
 - Nota de producto: LinkedIn es para adultos (mínimo 16 años). Antes de vender a menores hay que revisar privacidad (micrófono siempre activo) y certificaciones.
 
 Ninguna capa, tarea T7/T8 ni integración de voz se implementa en este esqueleto.
+
+## 5. Roadmap de redes sociales (A2-A4) — NO INICIAR
+
+### A2 — Meta (Instagram y Facebook)
+
+- **Alcance**: adaptador que publica mediante la API oficial de Instagram/Facebook.
+- **Requisitos**:
+  - Cuenta profesional de Instagram (con Instagram Login, sin requerir página de Facebook).
+  - Límite de 50 publicaciones cada 24 horas por cuenta.
+  - Hosting temporal de medios con link firmado de corta duración (definir dónde quedará; no abrir puertos de LAN).
+- **Adapter**: `packages/adapters/meta/` con métodos `publishPost`, `getImageUploadUrl`.
+- **Tareas**:
+  - T7.1: crear esquema de publicación para Instagram.
+  - T7.2: generar URLs de subida de imágenes.
+  - T7.3: implementar cupo de 50 posts/24h.
+  - T7.4: manejar errores de API (suspensión, límite, permisos).
+
+### A3 — TikTok
+
+- **Alcance**: adaptador de publicación vía API oficial de TikTok.
+- **Restricciones**:
+  - Mientras la app no pase la auditoría de TikTok, el adaptador funciona en modo `SELF_ONLY` (acceso personal únicamente).
+  - Contenido rechazado por la política de TikTok queda registrado en auditoría.
+- **Adapter**: `packages/adapters/tiktok/`.
+- **Tareas**:
+  - T7.5: obtener credenciales de desarrollador.
+  - T7.6: implementar subida de video y texto.
+  - T7.7: cupo de publicaciones (límite oficial de API).
+  - T7.8: documentar limitación SELF_ONLY como comportamiento esperado.
+
+### A4 — WhatsApp (opcional)
+
+- **Alcance**: adaptador para publicar mensajes o archivos vía WhatsApp Cloud API.
+- **Costos**:
+  - WhatsApp cobra por cada mensaje entregado (tarifa por mensaje).
+  - Estimar costos mensuales antes de implementar: `cost_estimate = mensajes_por_dia * tarifa_por_mensaje * 30`.
+- **Restricciones legales**:
+  - Prohibido usar librerías no oficiales (whatsapp-web.js, Baileys, etc.) por los Términos de WhatsApp.
+  - El adaptador SOLO usa la Cloud API oficial de Meta.
+- **Adapter**: `packages/adapters/whatsapp/`.
+- **Tareas**:
+  - T7.9: calcular costo estimado.
+  - T7.10: implementar envío de mensaje y archivo.
+  - T7.11: cupo opcional para no gastar más de lo esperado.
+  - T7.12: agregar advertencia de costos en documentación.

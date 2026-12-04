@@ -16,7 +16,7 @@ export type AppConfigOverrides = Partial<Omit<AppConfig, "quota">> & {
 
 export const DEFAULT_CONFIG: AppConfig = {
   timezone: "America/Santiago",
-  storageDir: path.join(os.homedir(), ".linkedin-assistant"),
+  storageDir: path.join(os.homedir(), ".social-pilot"),
   actionTtlMinutes: 30,
   quota: {
     publish_post: 5,

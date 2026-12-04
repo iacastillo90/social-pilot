@@ -1,4 +1,4 @@
-# linkedin-assistant — TAREAS
+# social-pilot — TAREAS
 
 Backlog de implementación de la fase A. El esqueleto actual solo define estructura, tipos y contratos. Ninguna tarea está implementada todavía.
 
@@ -13,7 +13,7 @@ Alcance:
 - `packages/core/src/config`: configuración validada, zona horaria y TTL.
 - `packages/core/src/quota`: cupos por acción y fecha local; comprobar antes de consumir.
 - `packages/core/src/audit`: registro append-only de transiciones.
-- Persistencia local en `~/.linkedin-assistant` (o `storageDir` configurado), sin red.
+- Persistencia local en `~/.social-pilot` (o `storageDir` configurado), sin red.
 
 Criterios de aceptación:
 
@@ -118,10 +118,41 @@ Criterios de aceptación:
 
 No implementar nada de esta sección en esta etapa.
 
-- Capa 1 (este repo, fase A): servidor MCP con API oficial solo para publicar; el resto son borradores que el humano aplica.
-- Capa 2 (futuro): backend de voz en el PC con STT tipo Whisper, LLM y TTS tipo Piper o Edge-TTS, conectado a este MCP.
-- Capa 3 (futuro): dispositivo ESP32-S3 N16R8 con base en xiaozhi-esp32 o ESPHome Voice, wake word local, botón MUTE físico y botón APROBAR.
-- T7 (futuro): canal de aprobación por dispositivo. Endpoint HTTP solo LAN, token por dispositivo, aprueba un id pendiente y nunca crea ni modifica acciones; deja registro en auditoría.
-- T8 (futuro): endpoint de eventos de solo lectura para el dispositivo: pendientes, cupos y estado.
-- Nota de producto: LinkedIn es para adultos (mínimo 16 años). Antes de vender a menores hay que revisar privacidad (micrófono siempre activo) y certificaciones.
-- El contenido de `linkedin-content-draft/` se conserva como futura skill de redacción para la fase A (posts), sin automatizar LinkedIn.
+### Fase A (estado actual)
+
+- T1: Configuración, cupos y auditoría (esqueleto)
+- T2: Cola de acciones pendientes (esqueleto)
+- T3: CLI humana de aprobación (esqueleto)
+- T4: Servidor MCP con las seis herramientas (esqueleto, contratos definidos)
+- T5: Adapter oficial de publicación (FakeAdapter implementado)
+- T6: Verificación y documentación
+
+### Fase B (en roadmap)
+
+- Capa 1: servidor MCP con API oficial solo para publicar; borradores aplicados por humano.
+- Capa 2: backend de voz con STT tipo Whisper, LLM y TTS tipo Piper/Edge-TTS, conectado a MCP.
+- Capa 3: dispositivo ESP32-S3 N16R8 con wake word local y botón APROBAR.
+
+### A2 — Meta (Instagram y Facebook) — NO INICIAR
+
+- T7.1: crear esquema de publicación para Instagram.
+- T7.2: generar URLs de subida de imágenes.
+- T7.3: implementar cupo de 50 posts/24h.
+- T7.4: manejar errores de API (suspensión, límite, permisos).
+- Requisitos: cuenta profesional de Instagram; hosting temporal de medios con link firmado corto.
+
+### A3 — TikTok — NO INICIAR
+
+- T7.5: obtener credenciales de desarrollador.
+- T7.6: implementar subida de video y texto.
+- T7.7: cupo de publicaciones (límite oficial de API).
+- T7.8: documentar limitación SELF_ONLY como comportamiento esperado.
+- Nota: modo SELF_ONLY mientras no pase la auditoría.
+
+### A4 — WhatsApp (opcional) — NO INICIAR
+
+- T7.9: calcular costo estimado por mensaje entregado.
+- T7.10: implementar envío de mensaje y archivo.
+- T7.11: cupo opcional para no gastar más de lo esperado.
+- T7.12: agregar advertencia de costos en documentación.
+- Límite legal: SOLO Cloud API oficial de Meta; prohibido uso de whatsapp-web.js, Baileys, etc.

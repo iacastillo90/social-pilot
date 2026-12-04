@@ -7,8 +7,8 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 export default defineConfig({
   resolve: {
     alias: {
-      "@linkedin-assistant/core": `${root}packages/core/src/index.ts`,
-      "@linkedin-assistant/adapters": `${root}packages/adapters/src/index.ts`,
+      "@social-pilot/core": `${root}packages/core/src/index.ts`,
+      "@social-pilot/adapters": `${root}packages/adapters/src/index.ts`,
     },
   },
   test: {

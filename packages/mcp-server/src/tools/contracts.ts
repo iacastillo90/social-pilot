@@ -11,7 +11,7 @@ import {
   linkedinGetQuotaStatusOutputSchema,
   linkedinListPendingActionsInputSchema,
   linkedinListPendingActionsOutputSchema,
-} from "@linkedin-assistant/core";
+} from "@social-pilot/core";
 
 export const TOOL_CONTRACTS = {
   linkedin_get_quota_status: {

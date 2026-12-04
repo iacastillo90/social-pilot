@@ -4,8 +4,8 @@
     "noEmit": true,
     "baseUrl": ".",
     "paths": {
-      "@linkedin-assistant/core": ["packages/core/src/index.ts"],
-      "@linkedin-assistant/adapters": ["packages/adapters/src/index.ts"]
+      "@social-pilot/core": ["packages/core/src/index.ts"],
+      "@social-pilot/adapters": ["packages/adapters/src/index.ts"]
     }
   },
   "include": [

@@ -1,45 +1,105 @@
-# linkedin-assistant
+# social-pilot
 
-Servidor MCP local para gestionar una cuenta propia de LinkedIn con aprobación humana.
+**Estado**: Fase A (esqueleto). Hay estructura, tipos, esquemas y tests, pero la lógica principal aún no está implementada.
 
-Estado: esqueleto. Hay estructura, tipos, esquemas de contrato, documentación y un test de humo. La lógica de cupos, auditoría, aprobación, MCP y API oficial todavía no está implementada.
+## Qué es
 
-## Alcance
+`social-pilot` es un servidor MCP local que gestiona publicaciones en redes sociales con **aprobación humana**. El objetivo es publicar contenido sin violar los Términos de Servicio de cada plataforma, permitiendo al usuario revisar y aprobar cada publicación antes de enviarla.
 
-Fase A:
+## Arquitectura
 
-- Publicar posts con la API oficial de LinkedIn (OAuth de miembro, `w_member_social`).
-- Entregar borradores de mensajes, invitaciones y perfil para que el humano los aplique a mano.
-- Cola de acciones pendientes, aprobación humana por CLI, cupos y auditoría.
+### Principios clave
 
-Fase B (no implementada):
+1. **Aprobación humana**: ninguna herramienta MCP ejecuta acciones directamente. El usuario aprueba mediante una CLI (`scripts/approve.ts`).
+2. **Cupo y auditoría**: acciones pendientes tienen cupos (límite de publicaciones por día/hora) y un historial append-only de auditoría.
+3. **Adapter por red**: cada red social tiene su propio adapter implementando una interfaz común. Los adapters de navegador están desactivados por los Términos de Servicio.
 
-- Automatización por navegador. El Acuerdo de Usuario de LinkedIn prohíbe bots para mensajes, contactos e interacciones.
+### Componentes
 
-Ver `docs/SPEC.md` y `docs/TAREAS.md`.
-
-## Estructura
-
-- `packages/core`: configuración, cupos, auditoría, acciones y esquemas Zod.
-- `packages/adapters`: interfaz de API oficial, adapter fake para tests y navegador desactivado.
-- `packages/mcp-server`: contratos de las seis herramientas MCP.
-- `scripts/approve.ts`: única vía de aprobación humana.
-- `skills/`: guías por área.
-- `linkedin-content-draft/` (fuera de este repo): flujo de contenido preservado; no se conecta a LinkedIn.
-
-## Comandos
-
-```bash
-corepack pnpm install
-corepack pnpm verify
-corepack pnpm run approve list
+```
+packages/
+├── core/          # Configuración, cupos, auditoría, tipos y esquemas Zod
+├── adapters/      # Interfaces oficiales por red social
+│   └── opencode-local/  # Adaptador local para OpenCode (en desarrollo)
+├── mcp-server/    # Contratos de las herramientas MCP
+scripts/
+├── approve.ts     # CLI de aprobación humana única
+skills/            # Guías por área
+docs/
+├── SPEC.md        # Especificación técnica
+├── TAREAS.md      # Roadmap de implementación
+├── README.md      # (este archivo)
+└── AGENTS.md      # Instrucciones para el agente
 ```
 
-`corepack pnpm verify` ejecuta typecheck, lint y tests. No se necesita `pnpm` global.
+## Redes sociales soportadas
+
+| Red | Estado | Notas |
+|-----|--------|-------|
+| LinkedIn (Fase A) | En desarrollo | API oficial con OAuth de miembro, scope `w_member_social` |
+| Meta (Instagram, Facebook) | Planificado (A2) | API oficial, requiere cuenta profesional. Límite 50 posts/24h. Hosting temporal de medios necesario. |
+| TikTok | Planificado (A2) | API de publicación. En modo privado hasta aprobación. |
+| WhatsApp | Opcional (A3) | Solo Cloud API oficial (pago por mensaje). No se permiten librerías no oficiales. |
+| Telegram | Planificado (A4) | Bot con Bot API (gratis), long polling. Canales de notificaciones y aprobación. |
+
+## Instalación
+
+```bash
+# Requisitos: Node.js 24+, pnpm 12 (usado a través de corepack)
+corepack pnpm install
+
+# Verificación
+corepack pnpm verify
+```
+
+## Uso básico
+
+```bash
+# Listar acciones pendientes
+corepack pnpm run approve list
+
+# Mostrar detalles de una acción
+corepack pnpm run approve show <actionId>
+
+# Aprobar una acción
+corepack pnpm run approve approve <actionId>
+
+# Rechazar una acción
+corepack pnpm run approve reject <actionId>
+```
+
+## API del servidor MCP
+
+| Herramienta | Descripción |
+|-------------|-------------|
+| `linkedin_get_quota_status` | Consulta cupos de publicación |
+| `linkedin_draft_post` | Crea borrador de publicación (no publica) |
+| `linkedin_draft_message_reply` | Borrador de respuesta a mensaje |
+| `linkedin_draft_profile_update` | Borrador de actualización de perfil |
+| `linkedin_list_pending_actions` | Lista acciones pendientes |
+| `linkedin_execute_approved` | Ejecuta acción aprobada (publica) |
 
 ## Seguridad
 
-- Sin secretos en el repo.
-- Sin `confirm` como parámetro de herramienta.
-- Sin simular éxitos.
-- Sin llamadas a `linkedin.com` en tests.
+- **Sin secretos en el repositorio**: tokens se cargan desde variables de entorno.
+- **Sin simulación de éxito**: errores explícitos cuando faltan permisos, OAuth o implementación.
+- **Sin automatización por navegador**: los adapters de navegador están desactivados por los Términos de Servicio.
+- **Aprobación explícita**: ningún parámetro `confirm` o equivalente.
+
+## Avisos importantes
+
+- **No estás autorizado** a usar este software con cuentas que no sean tuyas.
+- **Términos de Servicio**: cada red social puede prohibir ciertos tipos de automatización. El usuario es responsable de cumplir los TOS.
+- **Este no es un producto oficial** de LinkedIn, Meta, TikTok, WhatsApp o Telegram.
+
+## Contribuir
+
+Ver [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Reportar vulnerabilidades
+
+Ver [SECURITY.md](SECURITY.md).
+
+## Licencia
+
+Apache-2.0 — ver [LICENSE](LICENSE).
