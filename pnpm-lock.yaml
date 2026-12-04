@@ -212,7 +212,7 @@ importers:
 
   packages/adapters:
     dependencies:
-      '@linkedin-assistant/core':
+      '@social-pilot/core':
         specifier: workspace:*
         version: link:../core
 
@@ -224,12 +224,12 @@ importers:
 
   packages/mcp-server:
     dependencies:
-      '@linkedin-assistant/core':
-        specifier: workspace:*
-        version: link:../core
       '@modelcontextprotocol/sdk':
         specifier: ^1.0.0
         version: 1.32.2(supports-color@7.2.0)(zod@3.25.76)
+      '@social-pilot/core':
+        specifier: workspace:*
+        version: link:../core
 
 packages:
 
