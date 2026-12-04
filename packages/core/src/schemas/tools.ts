@@ -1,0 +1,114 @@
+import { z } from "zod";
+
+import { ACTION_TYPES, QUOTA_ACTIONS } from "../types.js";
+
+const actionIdSchema = z.string().min(1);
+const visibilitySchema = z.enum(["PUBLIC", "CONNECTIONS"]);
+const pendingStatusSchema = z.enum(["pending", "approved", "rejected", "executed", "expired"]);
+const quotaActionSchema = z.enum(QUOTA_ACTIONS);
+
+export const linkedinGetQuotaStatusInputSchema = z.object({}).strict();
+
+export const linkedinGetQuotaStatusOutputSchema = z
+  .object({
+    date: z.string(),
+    timezone: z.string(),
+    limits: z.record(quotaActionSchema, z.number().int().nonnegative()),
+    used: z.record(quotaActionSchema, z.number().int().nonnegative()),
+    remaining: z.record(quotaActionSchema, z.number().int().nonnegative()),
+  })
+  .strict();
+
+export const linkedinDraftPostInputSchema = z
+  .object({
+    text: z.string().min(1).max(3000),
+    visibility: visibilitySchema,
+  })
+  .strict();
+
+export const linkedinDraftPostOutputSchema = z
+  .object({
+    actionId: actionIdSchema,
+    preview: z.string(),
+    payloadHash: z.string(),
+    expiresAt: z.string(),
+    status: z.literal("pending"),
+  })
+  .strict();
+
+export const linkedinDraftMessageReplyInputSchema = z
+  .object({
+    threadId: z.string().min(1),
+    message: z.string().min(1).max(3000),
+    tone: z.enum(["neutral", "warm", "direct"]).optional(),
+  })
+  .strict();
+
+export const linkedinDraftMessageReplyOutputSchema = z
+  .object({
+    draft: z.string(),
+    note: z.string(),
+  })
+  .strict();
+
+export const linkedinDraftProfileUpdateInputSchema = z
+  .object({
+    section: z.enum(["headline", "about", "experience"]),
+    proposedText: z.string().min(1).max(3000),
+    rationale: z.string().max(1000).optional(),
+  })
+  .strict();
+
+export const linkedinDraftProfileUpdateOutputSchema = z
+  .object({
+    draft: z.string(),
+    note: z.string(),
+  })
+  .strict();
+
+export const linkedinListPendingActionsInputSchema = z
+  .object({
+    status: pendingStatusSchema.optional(),
+  })
+  .strict();
+
+export const linkedinListPendingActionsOutputSchema = z
+  .object({
+    actions: z.array(
+      z
+        .object({
+          actionId: actionIdSchema,
+          type: z.enum(ACTION_TYPES),
+          status: pendingStatusSchema,
+          createdAt: z.string(),
+          expiresAt: z.string(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+export const linkedinExecuteApprovedInputSchema = z
+  .object({
+    actionId: actionIdSchema,
+  })
+  .strict();
+
+export const linkedinExecuteApprovedOutputSchema = z
+  .object({
+    actionId: actionIdSchema,
+    status: z.literal("executed"),
+    result: z.unknown(),
+  })
+  .strict();
+
+export const TOOL_NAMES = [
+  "linkedin_get_quota_status",
+  "linkedin_draft_post",
+  "linkedin_draft_message_reply",
+  "linkedin_draft_profile_update",
+  "linkedin_list_pending_actions",
+  "linkedin_execute_approved",
+] as const;
+
+export type ToolName = (typeof TOOL_NAMES)[number];

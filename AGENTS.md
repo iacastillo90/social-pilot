@@ -1,0 +1,56 @@
+# AGENTS.md — linkedin-assistant
+
+## Contexto
+
+Servidor MCP local para una cuenta propia de LinkedIn, con aprobación humana. Fase A: API oficial solo para publicar; mensajes, invitaciones y perfil se entregan como borradores para que el humano los aplique.
+
+## Fuente de verdad
+
+1. Código, tests y `docs/SPEC.md`.
+2. `docs/TAREAS.md` para el backlog.
+3. `LECCIONES.md` para correcciones aprendidas.
+
+Si el código y la documentación difieren, gana el código y se corrige la documentación.
+
+## Stack
+
+- pnpm (usar `corepack pnpm`), TypeScript estricto, Node 24+.
+- MCP SDK oficial, Zod, Vitest, ESLint.
+- Monorepo: `packages/core`, `packages/adapters`, `packages/mcp-server`, `scripts`.
+
+## Comandos
+
+- `corepack pnpm install`
+- `corepack pnpm verify`
+- `corepack pnpm run approve <list|show|approve|reject> [id]`
+
+## Reglas
+
+1. La aprobación es humana y real. Ninguna herramienta MCP recibe `confirm=true` ni equivalente. Los esquemas de entrada son estrictos.
+2. Toda herramienta con efecto crea una acción `pending` con hash SHA-256 y TTL. Solo `scripts/approve.ts` aprueba o rechaza.
+3. `linkedin_execute_approved` solo ejecuta acciones `approved` y vigentes.
+4. No implementar la fase B (navegador/Playwright). El adapter queda desactivado y lanza error.
+5. No simular éxito. Sin OAuth, red o implementación, devolver error visible.
+6. No llamar a `linkedin.com` en tests ni en tareas de este repo. Usar `FakeAdapter`.
+7. No agregar secretos, tokens ni datos personales al repo ni a los logs.
+8. No usar `pkill`, `killall`, `fuser` ni kills por nombre. Solo PID o PGID verificado.
+9. No inventar límites, IDs, URNs ni resultados de API.
+10. Cambios chicos, con test y sin romper `corepack pnpm verify`.
+
+## Definition of done
+
+- `corepack pnpm verify` pasa.
+- Tests nuevos cubren el comportamiento y fallan si se rompe.
+- Documentación actualizada si cambió el contrato.
+- Sin secretos ni llamadas externas en tests.
+
+## Skills
+
+- `skills/core`: configuración, cupos, auditoría, acciones.
+- `skills/adapters`: API oficial, fake y navegador desactivado.
+- `skills/mcp-server`: herramientas MCP y validación estricta.
+- `skills/tests`: tests deterministas, sin red y con relojes controlados.
+
+## Evidencia
+
+Reportar archivo:línea, comando ejecutado y resultado. Si algo no se pudo verificar, decirlo.
