@@ -1,6 +1,15 @@
 # social-pilot — SPEC
 
-Estado: implementado (fase A completa).
+Estado: implementado parcial (fase A en desarrollo).
+
+## Estado de Tareas (Fase A)
+
+- T1: Configuración, cupos y auditoría (✓ completado)
+- T2: Cola de acciones pendientes (✓ completado)
+- T3: CLI humana de aprobación (✓ completado)
+- T4: Servidor MCP con las seis herramientas (✓ completado)
+- T5: Adapter oficial de publicación (⚠ STUB - lanza NotImplementedError)
+- T6: Verificación y documentación (en progreso)
 
 ## 1. Objetivo y alcance
 
