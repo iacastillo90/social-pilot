@@ -1,4 +1,4 @@
-import { NotImplementedError } from "@linkedin-assistant/core";
+import { NotImplementedError } from "@social-pilot/core";
 
 export { TOOL_CONTRACTS, type ToolContractName } from "./tools/contracts.js";
 

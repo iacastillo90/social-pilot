@@ -20,8 +20,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   actionTtlMinutes: 30,
   quota: {
     publish_post: 5,
-    draft_message_reply: 20,
-    draft_profile_update: 5,
+    message_reply: 20,
+    profile_update: 5,
   },
 };
 
