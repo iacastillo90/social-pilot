@@ -1,6 +1,15 @@
 # social-pilot — SPEC
 
-Estado: esqueleto. Este documento define el alcance y los contratos; no describe una implementación terminada.
+Estado: implementado (fase A completa).
+
+## Estado de Tareas (Fase A)
+
+- T1: Configuración, cupos y auditoría (✓ completado)
+- T2: Cola de acciones pendientes (✓ completado)
+- T3: CLI humana de aprobación (✓ completado)
+- T4: Servidor MCP con las seis herramientas (✓ completado)
+- T5: Adapter oficial de publicación (✓ completado - OAuth 2.0 con refresh token)
+- T6: Verificación y documentación (✓ completado)
 
 ## 1. Objetivo y alcance
 
@@ -35,7 +44,7 @@ Referencias: [Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/co
 
 ## 3. Contratos de herramientas MCP
 
-Los esquemas de entrada y salida viven en `packages/core/src/schemas/tools.ts` con Zod. Todos usan `.strict()`, así que un campo desconocido como `confirm` es rechazado. Los contratos se declaran en `packages/mcp-server/src/tools/contracts.ts`; la lógica no está implementada.
+Los esquemas de entrada y salida viven en `packages/core/src/schemas/tools.ts` con Zod. Todos usan `.strict()`, así que un campo desconocido como `confirm` es rechazado. Los contratos se declaran en `packages/mcp-server/src/tools/contracts.ts`; la lógica está implementada en `packages/mcp-server/src/index.ts`.
 
 | Herramienta | Entrada | Salida | Efecto |
 | --- | --- | --- | --- |
@@ -47,6 +56,8 @@ Los esquemas de entrada y salida viven en `packages/core/src/schemas/tools.ts` c
 | `linkedin_execute_approved` | `actionId` | `actionId`, `status: "executed"`, resultado | Publica solo si la acción está `approved` |
 
 Estados de acción: `pending`, `approved`, `rejected`, `executed`, `expired`.
+
+> **Nota:** `OfficialApiAdapterImpl` usa OAuth 2.0 real con refresh token automático. Al recibir 401, refresca el token usando `refresh_token`, `client_id` y `client_secret` y reintenta la publicación una vez. También maneja 429 con backoff configurable.
 
 ## 4. Visión y roadmap (NO INICIAR en esta etapa)
 

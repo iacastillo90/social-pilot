@@ -20,15 +20,18 @@ export const DEFAULT_CONFIG: AppConfig = {
   actionTtlMinutes: 30,
   quota: {
     publish_post: 5,
-    draft_message_reply: 20,
-    draft_profile_update: 5,
+    message_reply: 20,
+    profile_update: 5,
   },
 };
 
 export function loadConfig(overrides: AppConfigOverrides = {}): AppConfig {
   const { quota, ...rest } = overrides;
+  const envStorageDir = process.env.SOCIAL_PILOT_STORAGE_DIR;
+  const storageDir = envStorageDir ?? DEFAULT_CONFIG.storageDir;
   return {
     ...DEFAULT_CONFIG,
+    storageDir,
     ...rest,
     quota: { ...DEFAULT_CONFIG.quota, ...quota },
   };

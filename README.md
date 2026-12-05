@@ -1,6 +1,6 @@
 # social-pilot
 
-**Estado**: Fase A (esqueleto). Hay estructura, tipos, esquemas y tests, pero la lógica principal aún no está implementada.
+**Estado**: Fase A completa. Implementado configuración, cupos, auditoría, cola de acciones, CLI de aprobación, servidor MCP con 6 herramientas, y adapter oficial de LinkedIn con OAuth 2.0.
 
 ## Qué es
 
@@ -36,11 +36,25 @@ docs/
 
 | Red | Estado | Notas |
 |-----|--------|-------|
-| LinkedIn (Fase A) | En desarrollo | API oficial con OAuth de miembro, scope `w_member_social` |
+| LinkedIn (Fase A) | ✅ API oficial completa | API oficial con OAuth 2.0 de miembro, scope `w_member_social`, refresh token automático |
 | Meta (Instagram, Facebook) | Planificado (A2) | API oficial, requiere cuenta profesional. Límite 50 posts/24h. Hosting temporal de medios necesario. |
 | TikTok | Planificado (A2) | API de publicación. En modo privado hasta aprobación. |
 | WhatsApp | Opcional (A3) | Solo Cloud API oficial (pago por mensaje). No se permiten librerías no oficiales. |
 | Telegram | Planificado (A4) | Bot con Bot API (gratis), long polling. Canales de notificaciones y aprobación. |
+
+## Autenticación LinkedIn
+
+Para usar el adapter oficial de LinkedIn, configure las siguientes variables de entorno:
+
+| Variable | Requerida | Descripción |
+|----------|-----------|-------------|
+| `LINKEDIN_ACCESS_TOKEN` / `ACCESS_TOKEN` | Sí | OAuth 2.0 access token con scope `w_member_social` |
+| `LINKEDIN_REFRESH_TOKEN` / `REFRESH_TOKEN` | No (recomendado) | Refresh token para renovación automática en 401 |
+| `LINKEDIN_CLIENT_ID` / `CLIENT_ID` | No (requerido si hay refresh token) | Client ID de la app LinkedIn |
+| `LINKEDIN_CLIENT_SECRET` / `CLIENT_SECRET` | No (requerido si hay refresh token) | Client Secret de la app LinkedIn |
+| `LINKEDIN_AUTHOR_URN` | No (default: `urn:li:person:me`) | URN del autor para publicaciones |
+
+El adapter refresca el token automáticamente al recibir 401 y reintenta la publicación una vez. También maneja rate limiting (429) con backoff configurable.
 
 ## Instalación
 

@@ -1,7 +1,7 @@
 export const QUOTA_ACTIONS = [
   "publish_post",
-  "draft_message_reply",
-  "draft_profile_update",
+  "message_reply",
+  "profile_update",
 ] as const;
 
 export type QuotaAction = (typeof QUOTA_ACTIONS)[number];

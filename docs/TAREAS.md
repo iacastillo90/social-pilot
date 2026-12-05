@@ -1,6 +1,6 @@
 # social-pilot — TAREAS
 
-Backlog de implementación de la fase A. El esqueleto actual solo define estructura, tipos y contratos. Ninguna tarea está implementada todavía.
+Backlog de implementación de la fase A. Fase A completa: T1–T5 implementadas y T6 completada.
 
 Comandos base: `corepack pnpm install`, `corepack pnpm verify`. No usar `pnpm` global si no está instalado.
 
@@ -89,13 +89,18 @@ Alcance:
 - Cargar token desde entorno o archivo local fuera del repo; nunca loguearlo.
 - Llamar a la API oficial solo desde la ejecución de una acción `approved`.
 - Mantener `FakeAdapter` para tests y `BrowserAdapter` desactivado.
+- Implementar refresh token automático en 401 y backoff en 429.
 
 Criterios de aceptación:
 
 - Test con `FakeAdapter`: una acción aprobada publica una vez y registra auditoría.
 - Test: token ausente produce error explícito, sin éxito simulado.
 - Test: la fase B lanza `NotImplementedError`.
+- Test: refresh token automático en 401 y retry.
+- Test: backoff en 429 con reintento.
 - `corepack pnpm verify` pasa.
+
+✅ HECHO (commit 1c8fcd2)
 
 ## T6 — Verificación y documentación
 
@@ -114,18 +119,20 @@ Criterios de aceptación:
 - Búsqueda de secretos sin hallazgos.
 - Todos los tests sin red externa.
 
+✅ HECHO
+
 ## Roadmap — NO INICIAR
 
 No implementar nada de esta sección en esta etapa.
 
 ### Fase A (estado actual)
 
-- T1: Configuración, cupos y auditoría (esqueleto)
-- T2: Cola de acciones pendientes (esqueleto)
-- T3: CLI humana de aprobación (esqueleto)
-- T4: Servidor MCP con las seis herramientas (esqueleto, contratos definidos)
-- T5: Adapter oficial de publicación (FakeAdapter implementado)
-- T6: Verificación y documentación
+- T1: Configuración, cupos y auditoría (✓ completado - incluye FileQuotaStore implementado)
+- T2: Cola de acciones pendientes (✓ completado)
+- T3: CLI humana de aprobación (✓ completado)
+- T4: Servidor MCP con las seis herramientas (✓ completado)
+- T5: Adapter oficial de publicación (✓ completado - OAuth 2.0 con refresh token)
+- T6: Verificación y documentación (✓ completado)
 
 ### Fase B (en roadmap)
 
