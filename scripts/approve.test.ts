@@ -171,6 +171,65 @@ describe("approve CLI", () => {
     expect(result.exitCode).toBe(2);
   });
 
+  it("writes audit log when approving action", async () => {
+    const store = createApprovalsStore(tempDir);
+    const created = await store.create({
+      type: "publish_post",
+      payload: { text: "Test", visibility: "PUBLIC" },
+    });
+
+    await runCli(["approve", created.id]);
+
+    const auditPath = path.join(tempDir, "audit.json");
+    const auditData = await fs.readFile(auditPath, "utf-8");
+    const audit = JSON.parse(auditData);
+    expect(Array.isArray(audit)).toBe(true);
+    expect(audit[0].actionId).toBe(created.id);
+    expect(audit[0].actionType).toBe("publish_post");
+    expect(audit[0].outcome).toBe("approved");
+  });
+
+  it("writes audit log when rejecting action", async () => {
+    const store = createApprovalsStore(tempDir);
+    const created = await store.create({
+      type: "message_reply",
+      payload: { threadId: "t1", message: "Test" },
+    });
+
+    await runCli(["reject", created.id]);
+
+    const auditPath = path.join(tempDir, "audit.json");
+    const auditData = await fs.readFile(auditPath, "utf-8");
+    const audit = JSON.parse(auditData);
+    expect(Array.isArray(audit)).toBe(true);
+    expect(audit[0].actionId).toBe(created.id);
+    expect(audit[0].actionType).toBe("message_reply");
+    expect(audit[0].outcome).toBe("rejected");
+    expect(audit[0].detail).toContain("reject");
+  });
+
+  it("records the system user in audit detail", async () => {
+    const store = createApprovalsStore(tempDir);
+    const created = await store.create({
+      type: "publish_post",
+      payload: { text: "Test", visibility: "PUBLIC" },
+    });
+
+    const env = { ...process.env, USER: "testuser", SOCIAL_PILOT_STORAGE_DIR: tempDir };
+    const { execSync } = await import("node:child_process");
+    execSync(`tsx scripts/approve.ts approve ${created.id}`, {
+      cwd: process.cwd(),
+      env,
+      encoding: "utf-8",
+    });
+
+    const auditPath = path.join(tempDir, "audit.json");
+    const auditData = await fs.readFile(auditPath, "utf-8");
+    const audit = JSON.parse(auditData);
+    expect(audit[0].detail).toContain("testuser");
+    expect(audit[0].detail).toContain("approve");
+  });
+
   it("returns exit code 2 for unknown command", async () => {
     const { execSync } = await import("node:child_process");
     const env = { ...process.env, SOCIAL_PILOT_STORAGE_DIR: tempDir };
