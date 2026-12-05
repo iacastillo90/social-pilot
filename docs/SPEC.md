@@ -1,6 +1,6 @@
 # social-pilot — SPEC
 
-Estado: esqueleto. Este documento define el alcance y los contratos; no describe una implementación terminada.
+Estado: implementado (fase A completa).
 
 ## 1. Objetivo y alcance
 
@@ -35,7 +35,7 @@ Referencias: [Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/co
 
 ## 3. Contratos de herramientas MCP
 
-Los esquemas de entrada y salida viven en `packages/core/src/schemas/tools.ts` con Zod. Todos usan `.strict()`, así que un campo desconocido como `confirm` es rechazado. Los contratos se declaran en `packages/mcp-server/src/tools/contracts.ts`; la lógica no está implementada.
+Los esquemas de entrada y salida viven en `packages/core/src/schemas/tools.ts` con Zod. Todos usan `.strict()`, así que un campo desconocido como `confirm` es rechazado. Los contratos se declaran en `packages/mcp-server/src/tools/contracts.ts`; la lógica está implementada en `packages/mcp-server/src/index.ts`.
 
 | Herramienta | Entrada | Salida | Efecto |
 | --- | --- | --- | --- |

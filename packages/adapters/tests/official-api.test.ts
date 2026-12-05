@@ -1,12 +1,8 @@
-import fs from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { NotImplementedError } from "@social-pilot/core";
-import { BrowserAdapterImpl } from "@social-pilot/adapters";
-import { OfficialApiAdapterImpl } from "@social-pilot/adapters";
+
+import { BrowserAdapterImpl, OfficialApiAdapterImpl } from "@social-pilot/adapters";
 
 describe("BrowserAdapter", () => {
   describe("read", () => {
@@ -31,18 +27,8 @@ describe("BrowserAdapter", () => {
 });
 
 describe("OfficialApiAdapterImpl", () => {
-  let tempDir: string;
-
-  beforeAll(() => {
-    tempDir = path.join(os.tmpdir(), `official-api-adapter-test-${Date.now()}`);
-  });
-
-  afterEach(async () => {
-    await fs.rm(tempDir, { recursive: true, force: true }).catch(() => {});
-  });
-
   describe("publishPost", () => {
-    it("throws NotImplementedError when called", async () => {
+    it("throws NotImplementedError when called with valid token", async () => {
       const adapter = new OfficialApiAdapterImpl({
         accessToken: "test-token",
         apiVersion: "v2",
@@ -59,7 +45,7 @@ describe("OfficialApiAdapterImpl", () => {
 });
 
 describe("OfficialApiAdapterImpl with missing token", () => {
-  it("throws error when token is empty", async () => {
+  it("throws explicit error when token is empty", async () => {
     const adapter = new OfficialApiAdapterImpl({
       accessToken: "",
       apiVersion: "v2",
@@ -70,6 +56,20 @@ describe("OfficialApiAdapterImpl with missing token", () => {
         text: "Hello world",
         visibility: "PUBLIC",
       }),
-    ).rejects.toThrow(new NotImplementedError("OfficialApiAdapter.publishPost"));
+    ).rejects.toThrow("Missing or empty OAuth access token. Set ACCESS_TOKEN environment variable.");
+  });
+
+  it("throws explicit error when token is whitespace only", async () => {
+    const adapter = new OfficialApiAdapterImpl({
+      accessToken: "   ",
+      apiVersion: "v2",
+    });
+
+    await expect(
+      adapter.publishPost({
+        text: "Hello world",
+        visibility: "PUBLIC",
+      }),
+    ).rejects.toThrow("Missing or empty OAuth access token. Set ACCESS_TOKEN environment variable.");
   });
 });

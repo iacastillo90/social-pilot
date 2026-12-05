@@ -120,12 +120,12 @@ No implementar nada de esta sección en esta etapa.
 
 ### Fase A (estado actual)
 
-- T1: Configuración, cupos y auditoría (esqueleto)
-- T2: Cola de acciones pendientes (esqueleto)
-- T3: CLI humana de aprobación (esqueleto)
-- T4: Servidor MCP con las seis herramientas (esqueleto, contratos definidos)
-- T5: Adapter oficial de publicación (FakeAdapter implementado)
-- T6: Verificación y documentación
+- T1: Configuración, cupos y auditoría (✓ completado)
+- T2: Cola de acciones pendientes (✓ completado)
+- T3: CLI humana de aprobación (✓ completado)
+- T4: Servidor MCP con las seis herramientas (✓ completado)
+- T5: Adapter oficial de publicación (✓ FakeAdapter implementado, OfficialApiAdapter lanza NotImplementedError)
+- T6: Verificación y documentación (✓ completado)
 
 ### Fase B (en roadmap)
 

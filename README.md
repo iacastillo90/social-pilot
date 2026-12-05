@@ -1,6 +1,6 @@
 # social-pilot
 
-**Estado**: Fase A (esqueleto). Hay estructura, tipos, esquemas y tests, pero la lógica principal aún no está implementada.
+**Estado**: Fase A completa. Implementado configuración, cupos, auditoría, cola de acciones, CLI de aprobación, servidor MCP con 6 herramientas, y adaptadores Fake/OfficeApi (NotImplemented).
 
 ## Qué es
 
