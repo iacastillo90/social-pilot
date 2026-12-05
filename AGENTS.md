@@ -24,6 +24,14 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 - `corepack pnpm verify`
 - `corepack pnpm run approve <list|show|approve|reject> [id]`
 
+## Variables de entorno (LinkedIn OAuth 2.0)
+
+- `LINKEDIN_ACCESS_TOKEN` / `ACCESS_TOKEN` — Access token con scope `w_member_social` (requerido)
+- `LINKEDIN_REFRESH_TOKEN` / `REFRESH_TOKEN` — Refresh token para renovación automática (opcional, recomendado)
+- `LINKEDIN_CLIENT_ID` / `CLIENT_ID` — Client ID de la app LinkedIn (requerido si hay refresh token)
+- `LINKEDIN_CLIENT_SECRET` / `CLIENT_SECRET` — Client Secret de la app LinkedIn (requerido si hay refresh token)
+- `LINKEDIN_AUTHOR_URN` — URN del autor (opcional, default `urn:li:person:me`)
+
 ## Reglas
 
 1. La aprobación es humana y real. Ninguna herramienta MCP recibe `confirm=true` ni equivalente. Los esquemas de entrada son estrictos.

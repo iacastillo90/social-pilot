@@ -1,6 +1,6 @@
 # social-pilot — SPEC
 
-Estado: implementado parcial (fase A en desarrollo).
+Estado: implementado (fase A completa).
 
 ## Estado de Tareas (Fase A)
 
@@ -8,8 +8,8 @@ Estado: implementado parcial (fase A en desarrollo).
 - T2: Cola de acciones pendientes (✓ completado)
 - T3: CLI humana de aprobación (✓ completado)
 - T4: Servidor MCP con las seis herramientas (✓ completado)
-- T5: Adapter oficial de publicación (⚠ STUB - lanza NotImplementedError)
-- T6: Verificación y documentación (en progreso)
+- T5: Adapter oficial de publicación (✓ completado - OAuth 2.0 con refresh token)
+- T6: Verificación y documentación (✓ completado)
 
 ## 1. Objetivo y alcance
 
@@ -56,6 +56,8 @@ Los esquemas de entrada y salida viven en `packages/core/src/schemas/tools.ts` c
 | `linkedin_execute_approved` | `actionId` | `actionId`, `status: "executed"`, resultado | Publica solo si la acción está `approved` |
 
 Estados de acción: `pending`, `approved`, `rejected`, `executed`, `expired`.
+
+> **Nota:** `OfficialApiAdapterImpl` usa OAuth 2.0 real con refresh token automático. Al recibir 401, refresca el token usando `refresh_token`, `client_id` y `client_secret` y reintenta la publicación una vez. También maneja 429 con backoff configurable.
 
 ## 4. Visión y roadmap (NO INICIAR en esta etapa)
 
