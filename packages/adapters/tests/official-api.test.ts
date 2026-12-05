@@ -28,18 +28,172 @@ describe("BrowserAdapter", () => {
 
 describe("OfficialApiAdapterImpl", () => {
   describe("publishPost", () => {
-    it("throws NotImplementedError when called with valid token", async () => {
+    it("successfully publishes post to LinkedIn v2 API", async () => {
+      const calls: Array<{ url: string; options: RequestInit }> = [];
+      const mockFetch = async (input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
+        calls.push({ url: String(input), options: init ?? {} });
+        return new Response(JSON.stringify({ id: "urn:li:share:987654321" }), {
+          status: 201,
+          headers: {
+            "content-type": "application/json",
+            "x-restli-id": "urn:li:share:987654321",
+          },
+        });
+      };
+
       const adapter = new OfficialApiAdapterImpl({
         accessToken: "test-token",
         apiVersion: "v2",
+        authorUrn: "urn:li:person:12345",
+        fetchFn: mockFetch as typeof fetch,
+      });
+
+      const result = await adapter.publishPost({
+        text: "Hello world",
+        visibility: "PUBLIC",
+      });
+
+      expect(result).toEqual({ postUrn: "urn:li:share:987654321" });
+      expect(calls).toHaveLength(1);
+      const call0 = calls[0];
+      expect(call0).toBeDefined();
+      expect(call0!.url).toBe("https://api.linkedin.com/v2/posts");
+      expect(call0!.options.method).toBe("POST");
+      const headers = call0!.options.headers as Record<string, string>;
+      expect(headers["Authorization"]).toBe("Bearer test-token");
+      expect(headers["Content-Type"]).toBe("application/json");
+
+      const body = JSON.parse(String(call0!.options.body));
+      expect(body.author).toBe("urn:li:person:12345");
+      expect(body.commentary).toBe("Hello world");
+      expect(body.visibility).toBe("PUBLIC");
+    });
+
+    it("refreshes access token automatically on 401 Unauthorized and retries post", async () => {
+      const calls: Array<{ url: string; options: RequestInit }> = [];
+      const mockFetch = async (input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
+        const url = String(input);
+        calls.push({ url, options: init ?? {} });
+
+        if (url.includes("/oauth/v2/accessToken")) {
+          return new Response(
+            JSON.stringify({
+              access_token: "new-access-token",
+              refresh_token: "new-refresh-token",
+              expires_in: 5184000,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        if (headers["Authorization"] === "Bearer expired-token") {
+          return new Response(JSON.stringify({ message: "Expired token" }), { status: 401 });
+        }
+
+        if (headers["Authorization"] === "Bearer new-access-token") {
+          return new Response(JSON.stringify({ id: "urn:li:share:111222333" }), {
+            status: 201,
+            headers: { "x-restli-id": "urn:li:share:111222333" },
+          });
+        }
+
+        return new Response(JSON.stringify({ message: "Unauthorized" }), { status: 401 });
+      };
+
+      const adapter = new OfficialApiAdapterImpl({
+        accessToken: "expired-token",
+        refreshToken: "test-refresh-token",
+        clientId: "test-client-id",
+        clientSecret: "test-client-secret",
+        apiVersion: "v2",
+        fetchFn: mockFetch as typeof fetch,
+      });
+
+      const result = await adapter.publishPost({
+        text: "Refreshing token test",
+        visibility: "PUBLIC",
+      });
+
+      expect(result).toEqual({ postUrn: "urn:li:share:111222333" });
+      expect(calls).toHaveLength(3);
+      const [c0, c1, c2] = calls;
+      expect(c0?.url).toBe("https://api.linkedin.com/v2/posts");
+      expect(c1?.url).toBe("https://www.linkedin.com/oauth/v2/accessToken");
+      expect(c2?.url).toBe("https://api.linkedin.com/v2/posts");
+      expect((c2?.options.headers as Record<string, string>)["Authorization"]).toBe(
+        "Bearer new-access-token",
+      );
+    });
+
+    it("handles 429 rate limiting with backoff retry", async () => {
+      let attempts = 0;
+      const mockFetch = async (_input: Parameters<typeof fetch>[0], _init?: RequestInit): Promise<Response> => {
+        attempts++;
+        if (attempts === 1) {
+          return new Response(JSON.stringify({ message: "Rate limit exceeded" }), {
+            status: 429,
+            headers: { "retry-after": "0" },
+          });
+        }
+        return new Response(JSON.stringify({ id: "urn:li:share:429retry" }), {
+          status: 201,
+          headers: { "x-restli-id": "urn:li:share:429retry" },
+        });
+      };
+
+      const adapter = new OfficialApiAdapterImpl({
+        accessToken: "test-token",
+        apiVersion: "v2",
+        fetchFn: mockFetch as typeof fetch,
+        backoffDelayMs: 1,
+      });
+
+      const result = await adapter.publishPost({
+        text: "Rate limit test",
+        visibility: "PUBLIC",
+      });
+
+      expect(result).toEqual({ postUrn: "urn:li:share:429retry" });
+      expect(attempts).toBe(2);
+    });
+
+    it("throws visible error on 400 Bad Request", async () => {
+      const mockFetch = async (): Promise<Response> => {
+        return new Response(JSON.stringify({ message: "Invalid payload format" }), { status: 400 });
+      };
+
+      const adapter = new OfficialApiAdapterImpl({
+        accessToken: "test-token",
+        apiVersion: "v2",
+        fetchFn: mockFetch as typeof fetch,
       });
 
       await expect(
         adapter.publishPost({
-          text: "Hello world",
+          text: "Bad request test",
           visibility: "PUBLIC",
         }),
-      ).rejects.toThrow(new NotImplementedError("OfficialApiAdapter.publishPost"));
+      ).rejects.toThrow("LinkedIn API error (400): Invalid payload format");
+    });
+
+    it("throws visible error on 403 Forbidden", async () => {
+      const mockFetch = async (): Promise<Response> => {
+        return new Response(JSON.stringify({ message: "Insufficient permissions" }), { status: 403 });
+      };
+
+      const adapter = new OfficialApiAdapterImpl({
+        accessToken: "test-token",
+        apiVersion: "v2",
+        fetchFn: mockFetch as typeof fetch,
+      });
+
+      await expect(
+        adapter.publishPost({
+          text: "Forbidden test",
+          visibility: "PUBLIC",
+        }),
+      ).rejects.toThrow("LinkedIn API error (403): Insufficient permissions");
     });
   });
 });
