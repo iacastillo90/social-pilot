@@ -7,6 +7,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createApprovalsStore, createAuditLog } from "@social-pilot/core";
 
 import { createToolHandlers, type Adapter, type ToolHandlers } from "../src/index.js";
+import { FakeAdapter } from "@social-pilot/adapters";
 
 type ToolInput = Record<string, unknown>;
 
@@ -338,6 +339,67 @@ describe("MCP Server", () => {
       expect(typedResult.timezone).toBe("America/Santiago");
       expect(typedResult.limits.publish_post).toBe(5);
       expect(typedResult.used.publish_post).toBe(0);
+    });
+  });
+
+  describe("end-to-end with FakeAdapter", () => {
+    it("approved action publishes once and records audit with FakeAdapter", async () => {
+      const fakeAdapter = new FakeAdapter();
+      const handlers = createTestHandlers(fakeAdapter as Adapter);
+
+      const draftResult = await handlers.linkedin_draft_post({
+        text: "Hello from FakeAdapter",
+        visibility: "PUBLIC",
+      });
+
+      const { actionId } = draftResult.structuredContent as { actionId: string };
+
+      await approvalsStore.approve(actionId);
+
+      const executeResult = await handlers.linkedin_execute_approved({ actionId });
+
+      expect(executeResult.isError).toBeFalsy();
+      const typedResult = executeResult.structuredContent as {
+        actionId: string;
+        status: string;
+        result: { postUrn: string };
+      };
+      expect(typedResult.status).toBe("executed");
+      expect(typedResult.result.postUrn).toBe("urn:li:share:fake-1");
+
+      expect(fakeAdapter.calls).toHaveLength(1);
+      expect(fakeAdapter.calls[0]).toEqual({
+        text: "Hello from FakeAdapter",
+        visibility: "PUBLIC",
+      });
+
+      const auditEvents = await auditLog.readAll();
+      const publishAudit = auditEvents.find((e) => e.actionId === actionId);
+      expect(publishAudit).toBeDefined();
+      expect(publishAudit?.outcome).toBe("pending");
+
+      const executeAudit = auditEvents.find((e) => e.actionId === actionId && e.outcome === "executed");
+      expect(executeAudit).toBeDefined();
+    });
+
+    it("executed action cannot publish again", async () => {
+      const fakeAdapter = new FakeAdapter();
+      const handlers = createTestHandlers(fakeAdapter as Adapter);
+
+      const draftResult = await handlers.linkedin_draft_post({
+        text: "First post",
+        visibility: "PUBLIC",
+      });
+
+      const { actionId } = draftResult.structuredContent as { actionId: string };
+      await approvalsStore.approve(actionId);
+      await handlers.linkedin_execute_approved({ actionId });
+
+      expect(fakeAdapter.calls).toHaveLength(1);
+
+      await expect(handlers.linkedin_execute_approved({ actionId })).rejects.toThrow(
+        'Cannot execute action: action is in "executed" status',
+      );
     });
   });
 });
