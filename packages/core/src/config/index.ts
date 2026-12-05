@@ -27,8 +27,11 @@ export const DEFAULT_CONFIG: AppConfig = {
 
 export function loadConfig(overrides: AppConfigOverrides = {}): AppConfig {
   const { quota, ...rest } = overrides;
+  const envStorageDir = process.env.SOCIAL_PILOT_STORAGE_DIR;
+  const storageDir = envStorageDir ?? DEFAULT_CONFIG.storageDir;
   return {
     ...DEFAULT_CONFIG,
+    storageDir,
     ...rest,
     quota: { ...DEFAULT_CONFIG.quota, ...quota },
   };
