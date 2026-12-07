@@ -15,6 +15,9 @@ export type Action = {
   approvedBy?: string;
   rejectedAt?: string;
   rejectedBy?: string;
+  rejectionReason?: string;
+  editedAt?: string;
+  editedBy?: string;
   executedAt?: string;
   result?: { postUrn?: string } | null;
   error?: string;
@@ -27,6 +30,7 @@ export type AuditEvent = {
   outcome: string;
   detail?: string;
   actor?: string;
+  reason?: string;
 };
 
 export type Quota = {
@@ -38,7 +42,16 @@ export type Quota = {
 };
 
 export type Draft =
-  | { id: string; kind: "message_reply"; createdAt: string; threadId: string; input: string; tone?: string; draft: string }
+  | {
+      id: string;
+      kind: "message_reply";
+      createdAt: string;
+      threadId: string;
+      input: string;
+      tone?: string;
+      draft: string;
+      doneAt?: string;
+    }
   | {
       id: string;
       kind: "profile_update";
@@ -47,6 +60,7 @@ export type Draft =
       proposedText: string;
       rationale?: string;
       draft: string;
+      doneAt?: string;
     };
 
 export type Overview = {
@@ -135,17 +149,25 @@ export const api = {
     request<{ actions: Action[] }>(`/actions${status ? `?status=${status}` : ""}`).then((r) => r.actions),
   audit: () => request<{ events: AuditEvent[] }>("/audit").then((r) => r.events),
   quota: () => request<Quota>("/quota"),
-  drafts: (kind: Draft["kind"]) => request<{ drafts: Draft[] }>(`/drafts?kind=${kind}`).then((r) => r.drafts),
+  drafts: (kind?: Draft["kind"]) =>
+    request<{ drafts: Draft[] }>(`/drafts${kind ? `?kind=${kind}` : ""}`).then((r) => r.drafts),
+  setDraftDone: (d: Draft, done: boolean) =>
+    request<Draft>(`/drafts/${d.id}/${done ? "done" : "undone"}`, { method: "POST", body: "{}" }),
+  edit: (a: Action, payload: PostPayload, reviewer?: string) =>
+    request<Action>(`/actions/${a.id}`, {
+      method: "PUT",
+      body: JSON.stringify({ payloadHash: a.payloadHash, ...payload, ...(reviewer ? { reviewer } : {}) }),
+    }),
   createPost: (payload: PostPayload) => request<Action>("/posts", { method: "POST", body: JSON.stringify(payload) }),
   approve: (a: Action, reviewer?: string) =>
     request<Action>(`/actions/${a.id}/approve`, {
       method: "POST",
       body: JSON.stringify({ payloadHash: a.payloadHash, ...(reviewer ? { reviewer } : {}) }),
     }),
-  reject: (a: Action, reviewer?: string) =>
+  reject: (a: Action, reviewer?: string, reason?: string) =>
     request<Action>(`/actions/${a.id}/reject`, {
       method: "POST",
-      body: JSON.stringify({ payloadHash: a.payloadHash, ...(reviewer ? { reviewer } : {}) }),
+      body: JSON.stringify({ payloadHash: a.payloadHash, ...(reviewer ? { reviewer } : {}), ...(reason ? { reason } : {}) }),
     }),
   execute: (a: Action) => request<Action>(`/actions/${a.id}/execute`, { method: "POST", body: "{}" }),
 };
@@ -202,3 +224,20 @@ export const settingsApi = {
     }),
   startLinkedin: () => request<{ url: string }>("/oauth/linkedin/start", { method: "POST", body: "{}" }),
 };
+
+/** Nombre de quien revisa, guardado en este navegador desde Ajustes → General. */
+const NAME_KEY = "social-pilot.reviewer";
+export function getName(): string {
+  try {
+    return localStorage.getItem(NAME_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+export function setName(name: string): void {
+  try {
+    localStorage.setItem(NAME_KEY, name);
+  } catch {
+    /* almacenamiento no disponible */
+  }
+}

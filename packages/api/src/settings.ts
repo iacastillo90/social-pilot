@@ -153,7 +153,7 @@ export function createSettings(deps: SettingsDeps) {
 
   /** Devuelve la URL del dashboard a la que redirigir tras el callback. */
   async function finishLinkedinOAuth(url: URL): Promise<string> {
-    const back = (result: string) => `${deps.publicUrl.replace(/\/+$/, "")}/#/configuracion?linkedin=${result}`;
+    const back = (result: string) => `${deps.publicUrl.replace(/\/+$/, "")}/#/ajustes/conexiones?linkedin=${result}`;
     const state = url.searchParams.get("state") ?? "";
     const created = pendingStates.get(state);
     pendingStates.delete(state);

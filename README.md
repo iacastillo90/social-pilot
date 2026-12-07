@@ -57,11 +57,19 @@ Para conectar un cliente MCP (por ejemplo OpenCode) al contenedor:
 
 ## Credenciales desde el dashboard
 
-En **Configuración** puedes cargar:
+En **Ajustes** puedes cargar:
 
-- **Modelo de lenguaje**: proveedor (FreeLLMAPI local, OpenAI, Anthropic, Gemini, OpenRouter u otro compatible con OpenAI), URL base, modelo y API key, con un botón para probar la conexión.
-- **LinkedIn**: Client ID y Client Secret de tu app, y el botón **Conectar con LinkedIn** (OAuth). Registra en tu app la URL de redirección que muestra la vista (`<PUBLIC_URL>/api/oauth/linkedin/callback`). El token obtenido se usa para publicar y, si se renueva, se guarda solo.
-- **Facebook, Instagram, WhatsApp y TikTok**: los campos de sus APIs oficiales quedan listos para guardar; se usarán cuando se active cada red.
+- **Asistente** (modelo de lenguaje): proveedor (FreeLLMAPI local, OpenAI, Anthropic, Gemini, OpenRouter u otro compatible con OpenAI), URL base, modelo y API key, con un botón para probar la conexión.
+- **LinkedIn** (pestaña Conexiones): Client ID y Client Secret de tu app en **Configuración avanzada**, y el botón **Conectar LinkedIn** (OAuth). Registra en tu app la URL de redirección que muestra la vista (`<PUBLIC_URL>/api/oauth/linkedin/callback`). El token obtenido se usa para publicar y, si se renueva, se guarda solo.
+- **Facebook, Instagram, WhatsApp y TikTok** (desplegable **Pronto**): los campos de sus APIs oficiales quedan listos para guardar; se usarán cuando se active cada red.
+
+## Cómo se usa el dashboard
+
+- **Hoy**: una sola bandeja con lo que espera tu decisión. Las publicaciones se ven como en LinkedIn y se pueden **editar** antes de aprobar (el texto editado recibe un hash nuevo y queda pendiente). Con LinkedIn conectado, **Aprobar y publicar** hace las dos cosas. Rechazar pide un motivo opcional. Toda decisión espera 5 segundos con **Deshacer** antes de enviarse. Las respuestas a mensajes y los cambios de perfil se copian, se aplican a mano en LinkedIn y se marcan como hechos.
+- **Calendario**: lo publicado, rechazado, vencido o con error, con enlace a LinkedIn.
+- **Ajustes**: Conexiones, Asistente, General (tu nombre y el tema), Actividad (auditoría) y Límites (cupos).
+
+API usada por estas vistas, además de las existentes: `PUT /api/actions/:id` (editar una acción pendiente, con el hash que viste), `reason` opcional en `POST /api/actions/:id/reject`, y `POST /api/drafts/:id/done` o `/undone`. La auditoría registra `actor` (quién decidió), `reason` y el resultado `edited`.
 
 Las credenciales se guardan cifradas (AES-256-GCM) en `credentials.enc.json` dentro del volumen y la API solo las devuelve enmascaradas. La clave es `SOCIAL_PILOT_SECRET_KEY` si la defines en `.env` (recomendado) o, si no, una clave aleatoria en `secret.key` del mismo volumen. Lo guardado en el dashboard tiene prioridad sobre las variables de entorno.
 

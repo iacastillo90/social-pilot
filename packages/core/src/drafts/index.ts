@@ -18,6 +18,8 @@ export type MessageReplyDraft = {
   input: string;
   tone?: "neutral" | "warm" | "direct";
   draft: string;
+  /** Cuándo el humano marcó la respuesta como enviada. */
+  doneAt?: string;
 };
 
 export type ProfileUpdateDraft = {
@@ -28,6 +30,8 @@ export type ProfileUpdateDraft = {
   proposedText: string;
   rationale?: string;
   draft: string;
+  /** Cuándo el humano marcó el cambio como aplicado en LinkedIn. */
+  doneAt?: string;
 };
 
 export type DraftRecord = MessageReplyDraft | ProfileUpdateDraft;
@@ -39,6 +43,8 @@ type NewDraft =
 export interface DraftLog {
   record(draft: NewDraft): Promise<DraftRecord>;
   list(kind?: DraftRecord["kind"]): Promise<DraftRecord[]>;
+  /** Marca (o desmarca, para deshacer) un borrador como aplicado a mano por el humano. */
+  setDone(id: string, done: boolean): Promise<DraftRecord>;
 }
 
 class FileDraftLog implements DraftLog {
@@ -61,6 +67,21 @@ class FileDraftLog implements DraftLog {
   async list(kind?: DraftRecord["kind"]): Promise<DraftRecord[]> {
     const drafts = await readJsonFile<DraftRecord[]>(this.filePath, []);
     return kind ? drafts.filter((d) => d.kind === kind) : drafts;
+  }
+
+  async setDone(id: string, done: boolean): Promise<DraftRecord> {
+    return withFileLock(this.filePath, async () => {
+      const drafts = await readJsonFile<DraftRecord[]>(this.filePath, []);
+      const index = drafts.findIndex((d) => d.id === id);
+      const current = drafts[index];
+      if (!current) throw new Error(`Draft not found: ${id}`);
+      const { doneAt: _previous, ...rest } = current;
+      void _previous;
+      const updated = (done ? { ...rest, doneAt: new Date().toISOString() } : rest) as DraftRecord;
+      drafts[index] = updated;
+      await writeJsonFile(this.filePath, drafts);
+      return updated;
+    });
   }
 }
 
