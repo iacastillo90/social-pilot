@@ -1,4 +1,4 @@
-import type { ApprovalsStore, DecisionOptions, PendingAction } from "../approvals/index.js";
+import type { ApprovalsStore, DecisionOptions, EditOptions, PendingAction } from "../approvals/index.js";
 import type { AuditLog, AuditOutcome } from "../audit/index.js";
 import type { DraftLog, MessageReplyDraft, ProfileUpdateDraft } from "../drafts/index.js";
 import type { QuotaStore } from "../quota/index.js";
@@ -46,6 +46,7 @@ export class ActionService {
     outcome: AuditOutcome,
     detail?: string,
     actor?: string,
+    reason?: string,
   ): Promise<void> {
     await this.deps.auditLog.append({
       timestamp: new Date().toISOString(),
@@ -54,6 +55,7 @@ export class ActionService {
       outcome,
       ...(detail ? { detail } : {}),
       ...(actor ? { actor } : {}),
+      ...(reason ? { reason } : {}),
     });
   }
 
@@ -143,7 +145,22 @@ export class ActionService {
 
   async reject(id: string, options: DecisionOptions & { by: string }): Promise<PendingAction> {
     const action = await this.deps.approvalsStore.reject(id, options);
-    await this.audit(action, "rejected", `User ${options.by} reject`, options.by);
+    await this.audit(action, "rejected", `User ${options.by} reject`, options.by, options.reason);
+    return action;
+  }
+
+  /** El humano corrige el texto antes de decidir. La acción queda pendiente con un hash nuevo. */
+  async editPost(id: string, payload: PostPayload, options: EditOptions & { by: string }): Promise<PendingAction> {
+    const existing = await this.deps.approvalsStore.get(id);
+    if (existing && existing.type !== "publish_post") {
+      throw new Error(`Cannot edit action of type "${existing.type}": only publish_post can be edited`);
+    }
+    const action = await this.deps.approvalsStore.edit(
+      id,
+      { text: payload.text, visibility: payload.visibility },
+      options,
+    );
+    await this.audit(action, "edited", `User ${options.by} edit`, options.by);
     return action;
   }
 

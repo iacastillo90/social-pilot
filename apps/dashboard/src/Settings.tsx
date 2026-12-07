@@ -1,13 +1,14 @@
-import { ChevronDown } from "lucide-react";
+import { CircleCheck, Link2 } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 
-import { ErrorNote, Loading, PageHeader, Pill } from "./ui";
-import { settingsApi, type CredentialField, type MaskedField, type NetworkDefinition, type Patch, type Settings } from "./api";
+import { ErrorNote, Loading, PageHeader, Pill, ThemeToggle, useTheme } from "./ui";
+import { ActivityPanel, LimitsPanel } from "./views";
+import { getName, setName, settingsApi, type CredentialField, type MaskedField, type Patch, type Settings } from "./api";
 
 const OAUTH_RESULT: Record<string, string> = {
   ok: "LinkedIn quedó conectado. Ya puedes publicar lo que apruebes.",
   cancelado: "Cancelaste la conexión en LinkedIn. No se guardó nada.",
-  "estado-invalido": "El enlace de conexión venció o no es válido. Vuelve a pulsar Conectar con LinkedIn.",
+  "estado-invalido": "El enlace de conexión venció o no es válido. Vuelve a pulsar Conectar LinkedIn.",
   "error-token": "LinkedIn no entregó un token. Revisa el Client Secret y que la URL de redirección esté registrada.",
   "sin-codigo": "LinkedIn no devolvió un código de autorización. Inténtalo otra vez.",
   "sin-app": "Faltan el Client ID o el Client Secret de tu app de LinkedIn.",
@@ -140,10 +141,10 @@ function LlmSection({ settings, onChange, toast }: { settings: Settings; onChang
   return (
     <section className="settings-block panel">
       <div className="sec-h">
-        <h2>Modelo de lenguaje</h2>
+        <h2>Asistente</h2>
         <p className="muted">
-          El proveedor y la API key que usará el asistente para redactar y conversar. Puedes usar tu propia key o el
-          gateway FreeLLMAPI que corre en tu equipo.
+          El servicio de inteligencia artificial que redacta por ti. Si alguien te instaló Social Pilot, probablemente ya
+          está listo: usa Probar conexión para comprobarlo.
         </p>
       </div>
       <div className="field">
@@ -190,126 +191,202 @@ function LlmSection({ settings, onChange, toast }: { settings: Settings; onChang
   );
 }
 
-function LinkedinExtras({ settings }: { settings: Settings }) {
+function LinkedinCard({ settings, onChange, toast }: { settings: Settings; onChange: (s: Settings) => void; toast: (t: string) => void }) {
   const [msg, setMsg] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [testing, setTesting] = useState(false);
+  const network = settings.networks.find((n) => n.id === "linkedin");
   const li = settings.credentials.networks.linkedin ?? {};
-  const canConnect = li.clientId?.set && li.clientSecret?.set;
+  const connected = Boolean(li.accessToken?.set);
+  const canConnect = Boolean(li.clientId?.set && li.clientSecret?.set);
+
+  async function connect() {
+    try {
+      const { url } = await settingsApi.startLinkedin();
+      window.location.href = url;
+    } catch (e) {
+      setMsg({ kind: "error", text: (e as Error).message });
+    }
+  }
+
+  async function test() {
+    setTesting(true);
+    setMsg(null);
+    try {
+      const r = await settingsApi.testNetwork("linkedin");
+      setMsg({ kind: "ok", text: r.name ? `Todo bien: publicarás como ${r.name}.` : "Todo bien: la conexión funciona." });
+    } catch (e) {
+      setMsg({ kind: "error", text: (e as Error).message });
+    } finally {
+      setTesting(false);
+    }
+  }
 
   return (
-    <div className="linkedin-extra">
-      <p className="muted">
-        Registra esta URL de redirección en tu app de LinkedIn (pestaña Auth): <code>{settings.linkedinRedirectUri}</code>
-      </p>
-      <div className="form-actions">
-        <button
-          type="button"
-          className="btn primary"
-          disabled={!canConnect}
-          title={canConnect ? undefined : "Guarda primero el Client ID y el Client Secret"}
-          onClick={async () => {
-            try {
-              const { url } = await settingsApi.startLinkedin();
-              window.location.href = url;
-            } catch (e) {
-              setMsg({ kind: "error", text: (e as Error).message });
-            }
-          }}
-        >
-          Conectar con LinkedIn
-        </button>
-        <button
-          type="button"
-          className="btn ghost"
-          disabled={!li.accessToken?.set}
-          onClick={async () => {
-            try {
-              const r = await settingsApi.testNetwork("linkedin");
-              setMsg({ kind: "ok", text: `Token válido${r.name ? ` para ${r.name}` : ""} (${r.authorUrn}).` });
-            } catch (e) {
-              setMsg({ kind: "error", text: (e as Error).message });
-            }
-          }}
-        >
-          Probar token
-        </button>
-      </div>
-      {msg && <p className={msg.kind === "ok" ? "ok-text" : "form-err"}>{msg.text}</p>}
-    </div>
-  );
-}
-
-function NetworkCard({
-  network,
-  settings,
-  onChange,
-  toast,
-}: {
-  network: NetworkDefinition;
-  settings: Settings;
-  onChange: (s: Settings) => void;
-  toast: (t: string) => void;
-}) {
-  const values = settings.credentials.networks[network.id] ?? {};
-  const configured = Object.values(values).some((v) => v.set);
-  const connected = network.id === "linkedin" ? Boolean(values.accessToken?.set) : configured;
-  const [open, setOpen] = useState(network.supported);
-
-  return (
-    <article className={`panel network-card ${network.supported ? "" : "later"}`}>
-      <header>
-        <button type="button" className="network-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <h3>{network.label}</h3>
-          <Pill tone={network.supported ? (connected ? "ok" : "person") : "mute"}>
-            {network.supported ? (connected ? "Conectada" : "Sin conectar") : configured ? "Próximamente, con datos guardados" : "Próximamente"}
-          </Pill>
-          <ChevronDown size={16} className={`chev ${open ? "up" : ""}`} aria-hidden="true" />
-        </button>
+    <article className="panel conn">
+      <header className="conn-h">
+        <span className="conn-logo" aria-hidden="true">in</span>
+        <div>
+          <h3>LinkedIn</h3>
+          <small className="muted">{connected ? "Social Pilot puede publicar lo que apruebes." : "Conéctalo para publicar lo que apruebes."}</small>
+        </div>
+        <Pill tone={connected ? "ok" : "person"}>{connected ? "Conectado" : "Sin conectar"}</Pill>
       </header>
-      {open && (
-        <>
-          <p className="muted net-api">
-            {network.api}.
-            {!network.supported && " Puedes guardar las credenciales desde ya; se usarán cuando se active esta red."}
+      <div className="form-actions">
+        {connected ? (
+          <>
+            <button type="button" className="btn ghost" disabled={testing} onClick={test}>
+              <CircleCheck size={15} /> {testing ? "Comprobando…" : "Comprobar conexión"}
+            </button>
+            <button type="button" className="btn ghost" disabled={!canConnect} onClick={connect}>
+              Volver a conectar
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="btn primary"
+            disabled={!canConnect}
+            onClick={connect}
+          >
+            <Link2 size={15} /> Conectar LinkedIn
+          </button>
+        )}
+      </div>
+      {!canConnect && !connected && (
+        <p className="muted conn-note">
+          Antes de conectar, quien instaló Social Pilot tiene que registrar una app de LinkedIn y guardar sus datos en
+          Configuración avanzada, más abajo.
+        </p>
+      )}
+      {msg && <p className={msg.kind === "ok" ? "ok-text" : "form-err"}>{msg.text}</p>}
+      {network && (
+        <details className="advanced">
+          <summary>Configuración avanzada</summary>
+          <p className="muted">
+            Para quien instala Social Pilot. Registra esta URL de redirección en tu app de LinkedIn (pestaña Auth):{" "}
+            <code>{settings.linkedinRedirectUri}</code>
           </p>
-          {network.id === "linkedin" && <LinkedinExtras settings={settings} />}
           <CredentialForm
             fields={network.fields}
-            values={values}
-            onSave={async (patch) => onChange(await settingsApi.saveNetwork(network.id, patch))}
+            values={li}
+            onSave={async (patch) => onChange(await settingsApi.saveNetwork("linkedin", patch))}
             toast={toast}
           />
-        </>
+        </details>
       )}
     </article>
   );
 }
 
-export function SettingsView({ toast, onSaved }: { toast: (t: string) => void; onSaved: () => void }) {
+function ConnectionsTab({ settings, update, toast, oauthResult }: {
+  settings: Settings;
+  update: (s: Settings) => void;
+  toast: (t: string) => void;
+  oauthResult: string | null;
+}) {
+  const later = settings.networks.filter((n) => !n.supported);
+  return (
+    <section className="settings-block">
+      <div className="sec-h">
+        <h2>Conexiones</h2>
+        <p className="muted">Solo se usan las APIs oficiales de cada red. Tus claves se guardan cifradas en tu equipo.</p>
+      </div>
+      {oauthResult && (
+        <div className={oauthResult === "ok" ? "callout ok" : "callout"}>
+          <div>{OAUTH_RESULT[oauthResult] ?? oauthResult}</div>
+        </div>
+      )}
+      <LinkedinCard settings={settings} onChange={update} toast={toast} />
+      {later.length > 0 && (
+        <details className="advanced">
+          <summary>Pronto: {later.map((n) => n.label).join(", ").replace(/, ([^,]*)$/, " y $1")}</summary>
+          <p className="muted">Puedes dejar guardadas sus claves desde ya; se usarán cuando se active cada red.</p>
+          {later.map((n) => (
+            <div key={n.id} className="later-net">
+              <h3>{n.label}</h3>
+              <p className="muted">{n.api}.</p>
+              <CredentialForm
+                fields={n.fields}
+                values={settings.credentials.networks[n.id] ?? {}}
+                onSave={async (patch) => update(await settingsApi.saveNetwork(n.id, patch))}
+                toast={toast}
+              />
+            </div>
+          ))}
+        </details>
+      )}
+      {settings.encryption === "file-key" && (
+        <details className="advanced">
+          <summary>Seguridad de las claves</summary>
+          <p className="muted">
+            La clave que cifra tus credenciales está guardada junto a los datos. Para más seguridad, define{" "}
+            <code>SOCIAL_PILOT_SECRET_KEY</code> en el archivo <code>.env</code> del servidor.
+          </p>
+        </details>
+      )}
+    </section>
+  );
+}
+
+function GeneralTab({ toast }: { toast: (t: string) => void }) {
+  const [theme, setTheme] = useTheme();
+  const [name, setLocalName] = useState(getName);
+  return (
+    <section className="settings-block">
+      <div className="sec-h">
+        <h2>General</h2>
+        <p className="muted">Preferencias de este navegador.</p>
+      </div>
+      <form
+        className="panel cred-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setName(name.trim());
+          toast("Nombre guardado");
+        }}
+      >
+        <div className="field">
+          <label htmlFor="pref-name">Tu nombre</label>
+          <div className="field-input">
+            <input id="pref-name" value={name} maxLength={100} autoComplete="name" onChange={(e) => setLocalName(e.target.value)} />
+            <button className="btn ghost" disabled={name.trim() === getName()}>Guardar</button>
+          </div>
+          <small className="muted">Se usa en el saludo, en la vista previa y para anotar quién aprobó cada publicación.</small>
+        </div>
+        <div className="field">
+          <span className="label">Tema</span>
+          <ThemeToggle theme={theme} setTheme={setTheme} labels />
+        </div>
+      </form>
+    </section>
+  );
+}
+
+const TABS = [
+  ["conexiones", "Conexiones"],
+  ["asistente", "Asistente"],
+  ["general", "General"],
+  ["actividad", "Actividad"],
+  ["limites", "Límites"],
+] as const;
+type Tab = (typeof TABS)[number][0];
+
+export function SettingsView({ tab, toast, onSaved }: { tab: string; toast: (t: string) => void; onSaved: () => void }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const current: Tab = (TABS.find(([id]) => id === tab)?.[0] ?? "conexiones") as Tab;
   const oauthResult = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("linkedin");
+  const needsSettings = current === "conexiones" || current === "asistente";
 
   useEffect(() => {
+    if (!needsSettings) return;
     setError(null);
     settingsApi
       .get()
       .then(setSettings)
       .catch((e: Error) => setError(e));
-  }, [attempt]);
-
-  if (error)
-    return (
-      <div className="page narrow">
-        <ErrorNote error={error} onRetry={() => setAttempt((n) => n + 1)} />
-      </div>
-    );
-  if (!settings)
-    return (
-      <div className="page narrow">
-        <Loading label="Cargando la configuración" />
-      </div>
-    );
+  }, [attempt, needsSettings]);
 
   const update = (s: Settings) => {
     setSettings(s);
@@ -318,35 +395,21 @@ export function SettingsView({ toast, onSaved }: { toast: (t: string) => void; o
 
   return (
     <div className="page narrow">
-      <PageHeader
-        title="Configuración"
-        lede={
-          <>
-            Tus credenciales se guardan cifradas en tu equipo y nunca se vuelven a mostrar completas.
-            {settings.encryption === "file-key" &&
-              " Para más seguridad, define SOCIAL_PILOT_SECRET_KEY en .env: así la clave no vive junto a los datos."}
-          </>
-        }
-      />
-      {oauthResult && (
-        <div className={oauthResult === "ok" ? "callout ok" : "callout"}>
-          <div>{OAUTH_RESULT[oauthResult] ?? oauthResult}</div>
-        </div>
-      )}
-      <LlmSection settings={settings} onChange={update} toast={toast} />
-      <section className="settings-block">
-        <div className="sec-h">
-          <h2>Redes sociales</h2>
-          <p className="muted">
-            Solo se usan las APIs oficiales de cada red. Lo que guardes aquí tiene prioridad sobre las variables de entorno.
-          </p>
-        </div>
-        <div className="networks">
-          {settings.networks.map((n) => (
-            <NetworkCard key={n.id} network={n} settings={settings} onChange={update} toast={toast} />
-          ))}
-        </div>
-      </section>
+      <PageHeader title="Ajustes" />
+      <nav className="tabs scroll-x" aria-label="Secciones de ajustes">
+        {TABS.map(([id, label]) => (
+          <a key={id} href={`#/ajustes/${id}`} className={current === id ? "on" : ""} aria-current={current === id ? "page" : undefined}>
+            {label}
+          </a>
+        ))}
+      </nav>
+      {needsSettings && error && <ErrorNote error={error} onRetry={() => setAttempt((n) => n + 1)} />}
+      {needsSettings && !settings && !error && <Loading label="Cargando los ajustes" />}
+      {current === "conexiones" && settings && <ConnectionsTab settings={settings} update={update} toast={toast} oauthResult={oauthResult} />}
+      {current === "asistente" && settings && <LlmSection settings={settings} onChange={update} toast={toast} />}
+      {current === "general" && <GeneralTab toast={toast} />}
+      {current === "actividad" && <ActivityPanel />}
+      {current === "limites" && <LimitsPanel />}
     </div>
   );
 }
