@@ -6,3 +6,5 @@ coverage/
 !.env.example
 *.tsbuildinfo
 .DS_Store
+packages/frontend/vite.config.js
+packages/frontend/vite.config.d.ts
