@@ -1,8 +1,8 @@
-import fs from "node:fs/promises";
 import path from "node:path";
 
 import { loadConfig } from "../config/index.js";
-import type { QuotaAction } from "../types.js";
+import { readJsonFile, withFileLock, writeJsonFile } from "../storage/index.js";
+import { QUOTA_ACTIONS, type QuotaAction } from "../types.js";
 
 export type QuotaStatus = {
   date: string;
@@ -20,117 +20,91 @@ type QuotaData = {
 export interface QuotaStore {
   check(action: QuotaAction): Promise<boolean>;
   consume(action: QuotaAction): Promise<void>;
+  /** Devuelve una unidad consumida cuando la acción falló sin efecto. */
+  release(action: QuotaAction): Promise<void>;
   status(): Promise<QuotaStatus>;
 }
 
-export class FileQuotaStore implements QuotaStore {
-  private readonly storageDir: string;
-  private readonly limits: Record<QuotaAction, number>;
-  private data: QuotaData | null = null;
+function emptyUsage(): Record<QuotaAction, number> {
+  return Object.fromEntries(QUOTA_ACTIONS.map((a) => [a, 0])) as Record<QuotaAction, number>;
+}
 
-  constructor(storageDir: string, limits: Record<QuotaAction, number>) {
-    this.storageDir = storageDir;
+/** Fecha local YYYY-MM-DD en la zona horaria indicada. */
+export function localDate(timezone: string, now: Date = new Date()): string {
+  return now.toLocaleDateString("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+}
+
+export class FileQuotaStore implements QuotaStore {
+  private readonly filePath: string;
+  private readonly limits: Record<QuotaAction, number>;
+  private readonly timezone: string | undefined;
+
+  constructor(storageDir: string, limits: Record<QuotaAction, number>, timezone?: string) {
+    this.filePath = path.join(storageDir, "quota.json");
     this.limits = limits;
+    this.timezone = timezone;
   }
 
-  private getCurrentDate(timezone: string): string {
-    const now = new Date();
-    const options: Intl.DateTimeFormatOptions = { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" };
-    const formatted = now.toLocaleDateString("en-CA", options);
-    return formatted;
+  private tz(): string {
+    return this.timezone ?? loadConfig().timezone;
   }
 
   private async loadData(): Promise<QuotaData> {
-    if (this.data !== null) {
-      return this.data;
+    const currentDate = localDate(this.tz());
+    const parsed = await readJsonFile<QuotaData | null>(this.filePath, null);
+    if (!parsed || parsed.date !== currentDate) {
+      return { date: currentDate, used: emptyUsage() };
     }
-
-    const config = loadConfig();
-    const filePath = path.join(this.storageDir, "quota.json");
-    const currentDate = this.getCurrentDate(config.timezone);
-
-    try {
-      const data = await fs.readFile(filePath, "utf-8");
-      const parsed: QuotaData = JSON.parse(data);
-
-      if (parsed.date !== currentDate) {
-        this.data = {
-          date: currentDate,
-          used: {
-            publish_post: 0,
-            message_reply: 0,
-            profile_update: 0,
-          },
-        };
-      } else {
-        this.data = parsed;
-      }
-    } catch {
-      this.data = {
-        date: currentDate,
-        used: {
-          publish_post: 0,
-          message_reply: 0,
-          profile_update: 0,
-        },
-      };
-    }
-
-    return this.data;
-  }
-
-  private async saveData(): Promise<void> {
-    const filePath = path.join(this.storageDir, "quota.json");
-    const data = JSON.stringify(this.data, null, 2);
-    const tempPath = `${filePath}.tmp`;
-    await fs.mkdir(this.storageDir, { recursive: true });
-    await fs.writeFile(tempPath, data, "utf-8");
-    await fs.rename(tempPath, filePath);
+    return { date: parsed.date, used: { ...emptyUsage(), ...parsed.used } };
   }
 
   async check(action: QuotaAction): Promise<boolean> {
     const data = await this.loadData();
-    const limit = this.limits[action];
-    const used = data.used[action] ?? 0;
-    return used < limit;
+    return (data.used[action] ?? 0) < this.limits[action];
   }
 
   async consume(action: QuotaAction): Promise<void> {
-    const data = await this.loadData();
-    const limit = this.limits[action];
-    const currentUsed = data.used[action] ?? 0;
+    await withFileLock(this.filePath, async () => {
+      const data = await this.loadData();
+      const limit = this.limits[action];
+      const currentUsed = data.used[action] ?? 0;
+      if (currentUsed >= limit) {
+        throw new Error(`Quota limit reached for ${action}: ${currentUsed}/${limit}`);
+      }
+      data.used[action] = currentUsed + 1;
+      await writeJsonFile(this.filePath, data);
+    });
+  }
 
-    if (currentUsed >= limit) {
-      throw new Error(`Quota limit reached for ${action}: ${currentUsed}/${limit}`);
-    }
-
-    data.used[action] = currentUsed + 1;
-    this.data = data;
-    await this.saveData();
+  async release(action: QuotaAction): Promise<void> {
+    await withFileLock(this.filePath, async () => {
+      const data = await this.loadData();
+      data.used[action] = Math.max(0, (data.used[action] ?? 0) - 1);
+      await writeJsonFile(this.filePath, data);
+    });
   }
 
   async status(): Promise<QuotaStatus> {
     const data = await this.loadData();
-    const config = loadConfig();
-    const limits = this.limits;
-    const used = data.used;
-    const remaining: Record<QuotaAction, number> = {
-      publish_post: limits.publish_post - used.publish_post,
-      message_reply: limits.message_reply - used.message_reply,
-      profile_update: limits.profile_update - used.profile_update,
-    };
-
+    const remaining = Object.fromEntries(
+      QUOTA_ACTIONS.map((a) => [a, Math.max(0, this.limits[a] - data.used[a])]),
+    ) as Record<QuotaAction, number>;
     return {
       date: data.date,
-      timezone: config.timezone,
-      limits,
-      used,
+      timezone: this.tz(),
+      limits: { ...this.limits },
+      used: data.used,
       remaining,
     };
   }
 }
 
-export function createQuotaStore(): QuotaStore {
+export function createQuotaStore(storageDir?: string): QuotaStore {
   const config = loadConfig();
-  return new FileQuotaStore(config.storageDir, config.quota);
+  return new FileQuotaStore(storageDir ?? config.storageDir, config.quota, config.timezone);
 }

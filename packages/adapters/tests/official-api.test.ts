@@ -107,6 +107,7 @@ describe("OfficialApiAdapterImpl", () => {
         clientId: "test-client-id",
         clientSecret: "test-client-secret",
         apiVersion: "v2",
+        authorUrn: "urn:li:person:12345",
         fetchFn: mockFetch as typeof fetch,
       });
 
@@ -145,6 +146,7 @@ describe("OfficialApiAdapterImpl", () => {
       const adapter = new OfficialApiAdapterImpl({
         accessToken: "test-token",
         apiVersion: "v2",
+        authorUrn: "urn:li:person:12345",
         fetchFn: mockFetch as typeof fetch,
         backoffDelayMs: 1,
       });
@@ -166,6 +168,7 @@ describe("OfficialApiAdapterImpl", () => {
       const adapter = new OfficialApiAdapterImpl({
         accessToken: "test-token",
         apiVersion: "v2",
+        authorUrn: "urn:li:person:12345",
         fetchFn: mockFetch as typeof fetch,
       });
 
@@ -185,6 +188,7 @@ describe("OfficialApiAdapterImpl", () => {
       const adapter = new OfficialApiAdapterImpl({
         accessToken: "test-token",
         apiVersion: "v2",
+        authorUrn: "urn:li:person:12345",
         fetchFn: mockFetch as typeof fetch,
       });
 
@@ -225,5 +229,57 @@ describe("OfficialApiAdapterImpl with missing token", () => {
         visibility: "PUBLIC",
       }),
     ).rejects.toThrow("Missing or empty OAuth access token. Set ACCESS_TOKEN environment variable.");
+  });
+});
+describe("OfficialApiAdapterImpl author URN", () => {
+  it("resolves the author URN from /v2/userinfo when none is configured", async () => {
+    const saved = process.env.LINKEDIN_AUTHOR_URN;
+    delete process.env.LINKEDIN_AUTHOR_URN;
+    const calls: string[] = [];
+    const bodies: unknown[] = [];
+    const mockFetch = async (input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
+      const url = String(input);
+      calls.push(url);
+      if (url.endsWith("/v2/userinfo")) {
+        return new Response(JSON.stringify({ sub: "abc123" }), { status: 200 });
+      }
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response("{}", { status: 201, headers: { "x-restli-id": "urn:li:share:1" } });
+    };
+
+    try {
+      const adapter = new OfficialApiAdapterImpl({ accessToken: "t", fetchFn: mockFetch as typeof fetch });
+      await adapter.publishPost({ text: "a", visibility: "PUBLIC" });
+      await adapter.publishPost({ text: "b", visibility: "PUBLIC" });
+
+      expect(calls.filter((c) => c.endsWith("/v2/userinfo"))).toHaveLength(1);
+      expect(bodies).toHaveLength(2);
+      expect((bodies[0] as { author: string }).author).toBe("urn:li:person:abc123");
+    } finally {
+      if (saved !== undefined) process.env.LINKEDIN_AUTHOR_URN = saved;
+    }
+  });
+
+  it("fails visibly instead of using an invented URN when userinfo is not available", async () => {
+    const saved = process.env.LINKEDIN_AUTHOR_URN;
+    delete process.env.LINKEDIN_AUTHOR_URN;
+    let posted = false;
+    const mockFetch = async (input: Parameters<typeof fetch>[0]): Promise<Response> => {
+      if (String(input).endsWith("/v2/userinfo")) {
+        return new Response("{}", { status: 403 });
+      }
+      posted = true;
+      return new Response("{}", { status: 201 });
+    };
+
+    try {
+      const adapter = new OfficialApiAdapterImpl({ accessToken: "t", fetchFn: mockFetch as typeof fetch });
+      await expect(adapter.publishPost({ text: "a", visibility: "PUBLIC" })).rejects.toThrow(
+        "Cannot resolve author URN",
+      );
+      expect(posted).toBe(false);
+    } finally {
+      if (saved !== undefined) process.env.LINKEDIN_AUTHOR_URN = saved;
+    }
   });
 });

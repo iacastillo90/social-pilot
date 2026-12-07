@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { FileQuotaStore } from "@social-pilot/core";
+import { FileQuotaStore, localDate } from "@social-pilot/core";
 
 describe("QuotaStore", () => {
   let tempDir: string;
@@ -113,7 +113,8 @@ describe("QuotaStore", () => {
 
   it("resets usage when date changes", async () => {
     const quotaFile = path.join(tempDir, "quota.json");
-    const currentDate = new Date().toISOString().split("T")[0];
+    // La fecha de cupos es local a la zona horaria configurada, no UTC.
+    const currentDate = localDate("America/Santiago");
 
     await fs.mkdir(tempDir, { recursive: true });
     await fs.writeFile(
@@ -133,9 +134,7 @@ describe("QuotaStore", () => {
       "utf-8",
     );
 
-    const yesterday = new Date();
-    yesterday.setDate(yesterday.getDate() - 1);
-    const yesterdayStr = yesterday.toISOString().split("T")[0];
+    const yesterdayStr = localDate("America/Santiago", new Date(Date.now() - 24 * 60 * 60 * 1000));
 
     await fs.writeFile(
       quotaFile,

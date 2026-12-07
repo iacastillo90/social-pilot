@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
-import fs from "node:fs/promises";
 import path from "node:path";
 
 import { loadConfig } from "../config/index.js";
+import { computePayloadHash, readJsonFile, withFileLock, writeJsonFile } from "../storage/index.js";
 import type { ActionType, PendingActionStatus } from "../types.js";
 
 export type PendingAction = {
@@ -13,6 +13,13 @@ export type PendingAction = {
   status: PendingActionStatus;
   createdAt: string;
   expiresAt: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  rejectedAt?: string;
+  rejectedBy?: string;
+  executedAt?: string;
+  result?: unknown;
+  error?: string;
 };
 
 export type CreatePendingActionInput = {
@@ -20,199 +27,186 @@ export type CreatePendingActionInput = {
   payload: unknown;
 };
 
+export type DecisionOptions = {
+  /** Quién decide (usuario del sistema, "dashboard", etc.). */
+  by?: string;
+  /**
+   * Hash que el humano vio al decidir. Si se entrega y no coincide con el de la
+   * acción, la decisión se rechaza: el payload cambió después de mostrarse.
+   */
+  expectedHash?: string;
+};
+
 export interface ApprovalsStore {
   create(input: CreatePendingActionInput): Promise<PendingAction>;
   get(id: string): Promise<PendingAction | null>;
   list(status?: PendingActionStatus): Promise<PendingAction[]>;
-  approve(id: string): Promise<PendingAction>;
-  reject(id: string): Promise<PendingAction>;
+  approve(id: string, options?: DecisionOptions): Promise<PendingAction>;
+  reject(id: string, options?: DecisionOptions): Promise<PendingAction>;
+  /**
+   * Reserva una acción aprobada para ejecutarla: verifica estado, vigencia e
+   * integridad del hash y la pasa a "executing" de forma persistente, de modo que
+   * ningún otro proceso pueda ejecutarla en paralelo.
+   */
+  claimForExecution(id: string): Promise<PendingAction>;
+  /** Cierra una acción "executing" como ejecutada con el resultado real. */
+  completeExecution(id: string, result: unknown): Promise<PendingAction>;
+  /** Cierra una acción "executing" como fallida con el error visible. */
+  failExecution(id: string, error: string): Promise<PendingAction>;
+  /** Atajo: reserva y marca ejecutada sin resultado (compatibilidad). */
   markExecuted(id: string): Promise<PendingAction>;
 }
 
-class FileApprovalsStore implements ApprovalsStore {
-  private readonly storageDir: string;
+function isExpired(action: PendingAction, now: Date): boolean {
+  return new Date(action.expiresAt).getTime() < now.getTime();
+}
 
-  private actions: Map<string, PendingAction> = new Map();
-  private readonly lock = new Map<string, boolean>();
+class FileApprovalsStore implements ApprovalsStore {
+  private readonly filePath: string;
 
   constructor(storageDir: string) {
-    this.storageDir = storageDir;
+    this.filePath = path.join(storageDir, "actions.json");
   }
 
-  private computeHash(payload: unknown): string {
-    const canonical = JSON.stringify(payload, Object.keys(payload as object).sort());
-    return crypto.createHash("sha256").update(canonical).digest("hex");
+  private async read(): Promise<PendingAction[]> {
+    return readJsonFile<PendingAction[]>(this.filePath, []);
   }
 
-  private generateId(): string {
-    return crypto.randomUUID();
-  }
-
-  private async acquireLock(id: string): Promise<boolean> {
-    if (this.lock.has(id)) {
-      return false;
-    }
-    this.lock.set(id, true);
-    return true;
-  }
-
-  private releaseLock(id: string): void {
-    this.lock.delete(id);
-  }
-
-  private async loadActions(): Promise<void> {
-    const filePath = path.join(this.storageDir, "actions.json");
-    try {
-      const data = await fs.readFile(filePath, "utf-8");
-      const actions: PendingAction[] = JSON.parse(data);
-      this.actions.clear();
-      for (const action of actions) {
-        this.actions.set(action.id, action);
+  private async mutate(id: string, fn: (action: PendingAction, now: Date) => PendingAction): Promise<PendingAction> {
+    return withFileLock(this.filePath, async () => {
+      const actions = await this.read();
+      const index = actions.findIndex((a) => a.id === id);
+      const action = index >= 0 ? actions[index] : undefined;
+      if (!action) {
+        throw new Error(`Action not found: ${id}`);
       }
-    } catch {
-      this.actions.clear();
-    }
-  }
-
-  private async saveActions(): Promise<void> {
-    const filePath = path.join(this.storageDir, "actions.json");
-    const data = JSON.stringify(Array.from(this.actions.values()), null, 2);
-    const tempPath = `${filePath}.tmp`;
-    await fs.mkdir(this.storageDir, { recursive: true });
-    await fs.writeFile(tempPath, data, "utf-8");
-    await fs.rename(tempPath, filePath);
+      const updated = fn(action, new Date());
+      actions[index] = updated;
+      await writeJsonFile(this.filePath, actions);
+      return updated;
+    });
   }
 
   async create(input: CreatePendingActionInput): Promise<PendingAction> {
-    await this.loadActions();
-
     const now = new Date();
     const config = loadConfig();
-    const id = this.generateId();
-    const payloadHash = this.computeHash(input.payload);
-
     const action: PendingAction = {
-      id,
+      id: crypto.randomUUID(),
       type: input.type,
       payload: input.payload,
-      payloadHash,
+      payloadHash: computePayloadHash(input.payload),
       status: "pending",
       createdAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + config.actionTtlMinutes * 60000).toISOString(),
     };
 
-    this.actions.set(id, action);
-    await this.saveActions();
+    await withFileLock(this.filePath, async () => {
+      const actions = await this.read();
+      actions.push(action);
+      await writeJsonFile(this.filePath, actions);
+    });
 
     return action;
   }
 
   async get(id: string): Promise<PendingAction | null> {
-    await this.loadActions();
-    return this.actions.get(id) ?? null;
+    const actions = await this.read();
+    return actions.find((a) => a.id === id) ?? null;
   }
 
   async list(status?: PendingActionStatus): Promise<PendingAction[]> {
-    await this.loadActions();
-    const actions = Array.from(this.actions.values());
-
+    const actions = await this.read();
     if (!status) {
       return actions;
     }
-
     const now = new Date();
     return actions.filter((a) => {
       if (status === "expired") {
-        return a.expiresAt < now.toISOString();
+        return a.status === "expired" || ((a.status === "pending" || a.status === "approved") && isExpired(a, now));
       }
       return a.status === status;
     });
   }
 
-  async approve(id: string): Promise<PendingAction> {
-    if (!(await this.acquireLock(id))) {
-      throw new Error(`Cannot approve action: action is not in "pending" status`);
+  private checkDecision(action: PendingAction, verb: string, now: Date, options: DecisionOptions): void {
+    if (action.status !== "pending") {
+      throw new Error(`Cannot ${verb} action: action is not in "pending" status`);
     }
-
-    try {
-      await this.loadActions();
-
-      const action = this.actions.get(id);
-      if (!action) {
-        throw new Error(`Action not found: ${id}`);
-      }
-
-      if (action.status !== "pending") {
-        throw new Error(`Cannot approve action: action is not in "pending" status`);
-      }
-
-      const now = new Date();
-      if (action.expiresAt < now.toISOString()) {
-        throw new Error(`Cannot approve action: action has expired`);
-      }
-
-      const updated: PendingAction = { ...action, status: "approved" };
-      this.actions.set(id, updated);
-      await this.saveActions();
-
-      return updated;
-    } finally {
-      this.releaseLock(id);
+    if (verb === "approve" && isExpired(action, now)) {
+      throw new Error(`Cannot approve action: action has expired`);
+    }
+    if (options.expectedHash !== undefined && options.expectedHash !== action.payloadHash) {
+      throw new Error(`Cannot ${verb} action: payload hash does not match what was reviewed`);
     }
   }
 
-  async reject(id: string): Promise<PendingAction> {
-    if (!(await this.acquireLock(id))) {
-      throw new Error(`Cannot reject action: action is not in "pending" status`);
-    }
-
-    try {
-      await this.loadActions();
-
-      const action = this.actions.get(id);
-      if (!action) {
-        throw new Error(`Action not found: ${id}`);
+  async approve(id: string, options: DecisionOptions = {}): Promise<PendingAction> {
+    return this.mutate(id, (action, now) => {
+      this.checkDecision(action, "approve", now, options);
+      if (computePayloadHash(action.payload) !== action.payloadHash) {
+        throw new Error(`Cannot approve action: payload integrity check failed`);
       }
+      return {
+        ...action,
+        status: "approved",
+        approvedAt: now.toISOString(),
+        ...(options.by ? { approvedBy: options.by } : {}),
+      };
+    });
+  }
 
-      if (action.status !== "pending") {
-        throw new Error(`Cannot reject action: action is not in "pending" status`);
+  async reject(id: string, options: DecisionOptions = {}): Promise<PendingAction> {
+    return this.mutate(id, (action, now) => {
+      this.checkDecision(action, "reject", now, options);
+      return {
+        ...action,
+        status: "rejected",
+        rejectedAt: now.toISOString(),
+        ...(options.by ? { rejectedBy: options.by } : {}),
+      };
+    });
+  }
+
+  async claimForExecution(id: string): Promise<PendingAction> {
+    return this.mutate(id, (action, now) => {
+      if (action.status !== "approved") {
+        throw new Error(`Cannot execute action: action is in "${action.status}" status. Only "approved" actions can be executed.`);
       }
+      if (isExpired(action, now)) {
+        throw new Error(`Cannot execute action: action has expired`);
+      }
+      if (computePayloadHash(action.payload) !== action.payloadHash) {
+        throw new Error(`Cannot execute action: payload hash does not match the approved hash`);
+      }
+      return { ...action, status: "executing" };
+    });
+  }
 
-      const updated: PendingAction = { ...action, status: "rejected" };
-      this.actions.set(id, updated);
-      await this.saveActions();
+  async completeExecution(id: string, result: unknown): Promise<PendingAction> {
+    return this.mutate(id, (action, now) => {
+      if (action.status !== "executing") {
+        throw new Error(`Cannot complete action: action is in "${action.status}" status`);
+      }
+      return { ...action, status: "executed", executedAt: now.toISOString(), result };
+    });
+  }
 
-      return updated;
-    } finally {
-      this.releaseLock(id);
-    }
+  async failExecution(id: string, error: string): Promise<PendingAction> {
+    return this.mutate(id, (action) => {
+      if (action.status !== "executing") {
+        throw new Error(`Cannot fail action: action is in "${action.status}" status`);
+      }
+      return { ...action, status: "failed", error };
+    });
   }
 
   async markExecuted(id: string): Promise<PendingAction> {
-    if (!(await this.acquireLock(id))) {
+    const current = await this.get(id);
+    if (current && current.status !== "approved") {
       throw new Error(`Cannot execute action: action is not in "approved" status`);
     }
-
-    try {
-      await this.loadActions();
-
-      const action = this.actions.get(id);
-      if (!action) {
-        throw new Error(`Action not found: ${id}`);
-      }
-
-      if (action.status !== "approved") {
-        throw new Error(`Cannot execute action: action is not in "approved" status`);
-      }
-
-      const updated: PendingAction = { ...action, status: "executed" };
-      this.actions.set(id, updated);
-      await this.saveActions();
-
-      return updated;
-    } finally {
-      this.releaseLock(id);
-    }
+    await this.claimForExecution(id);
+    return this.completeExecution(id, null);
   }
 }
 

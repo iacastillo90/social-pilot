@@ -14,10 +14,15 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "start": "node dist/main.js"
   },
   "dependencies": {
-    "@social-pilot/core": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.0.0"
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@social-pilot/adapters": "workspace:*",
+    "@social-pilot/core": "workspace:*"
+  },
+  "bin": {
+    "social-pilot-mcp": "./dist/main.js"
   }
 }

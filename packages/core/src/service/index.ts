@@ -1,0 +1,182 @@
+import type { ApprovalsStore, DecisionOptions, PendingAction } from "../approvals/index.js";
+import type { AuditLog, AuditOutcome } from "../audit/index.js";
+import type { DraftLog, MessageReplyDraft, ProfileUpdateDraft } from "../drafts/index.js";
+import type { QuotaStore } from "../quota/index.js";
+import type { ActionType } from "../types.js";
+
+export type PostVisibility = "PUBLIC" | "CONNECTIONS";
+
+export type PostPayload = { text: string; visibility: PostVisibility };
+
+/** Lo único que el servicio necesita de un adapter: publicar por la API oficial. */
+export interface PostPublisher {
+  publishPost(input: PostPayload): Promise<{ postUrn: string }>;
+}
+
+export type ActionServiceDeps = {
+  approvalsStore: ApprovalsStore;
+  auditLog: AuditLog;
+  quotaStore: QuotaStore;
+  draftLog?: DraftLog | undefined;
+  publisher?: PostPublisher | undefined;
+};
+
+export class QuotaExceededError extends Error {
+  constructor(action: string) {
+    super(`Daily quota reached for ${action}. Try again tomorrow or raise the limit.`);
+    this.name = "QuotaExceededError";
+  }
+}
+
+/**
+ * Reglas del flujo pending → approved → executed, compartidas por el servidor MCP,
+ * la API del dashboard y la CLI. Ningún método aprueba por su cuenta: approve y
+ * reject solo se exponen a superficies operadas por un humano.
+ */
+export class ActionService {
+  constructor(private readonly deps: ActionServiceDeps) {}
+
+  private async audit(action: Pick<PendingAction, "id" | "type">, outcome: AuditOutcome, detail?: string): Promise<void> {
+    await this.deps.auditLog.append({
+      timestamp: new Date().toISOString(),
+      actionId: action.id,
+      actionType: action.type,
+      outcome,
+      ...(detail ? { detail } : {}),
+    });
+  }
+
+  async draftPost(payload: PostPayload): Promise<PendingAction> {
+    if (!(await this.deps.quotaStore.check("publish_post"))) {
+      await this.audit({ id: "-", type: "publish_post" }, "blocked_quota", "draft_post blocked: daily quota reached");
+      throw new QuotaExceededError("publish_post");
+    }
+    const action = await this.deps.approvalsStore.create({
+      type: "publish_post",
+      payload: { text: payload.text, visibility: payload.visibility },
+    });
+    await this.audit(action, "pending");
+    return action;
+  }
+
+  private async consumeDraftQuota(type: Exclude<ActionType, "publish_post">): Promise<void> {
+    try {
+      await this.deps.quotaStore.consume(type);
+    } catch {
+      await this.audit({ id: "-", type }, "blocked_quota", `${type} draft blocked: daily quota reached`);
+      throw new QuotaExceededError(type);
+    }
+  }
+
+  async draftMessageReply(input: {
+    threadId: string;
+    message: string;
+    tone?: "neutral" | "warm" | "direct" | undefined;
+  }): Promise<{ draft: string; note: string }> {
+    await this.consumeDraftQuota("message_reply");
+
+    let draft: string;
+    if (input.tone === "warm") {
+      draft = `Hi there,\n\n${input.message}\n\nBest regards,`;
+    } else if (input.tone === "direct") {
+      draft = input.message;
+    } else {
+      draft = `Hello,\n\n${input.message}`;
+    }
+
+    const record: Omit<MessageReplyDraft, "id" | "createdAt"> = {
+      kind: "message_reply",
+      threadId: input.threadId,
+      input: input.message,
+      draft,
+      ...(input.tone ? { tone: input.tone } : {}),
+    };
+    await this.deps.draftLog?.record(record);
+
+    return { draft, note: "This is a draft. The human must apply it to LinkedIn manually." };
+  }
+
+  async draftProfileUpdate(input: {
+    section: "headline" | "about" | "experience";
+    proposedText: string;
+    rationale?: string | undefined;
+  }): Promise<{ draft: string; note: string }> {
+    await this.consumeDraftQuota("profile_update");
+
+    let draft = input.proposedText;
+    if (input.rationale) {
+      draft += `\n\nRationale: ${input.rationale}`;
+    }
+
+    const record: Omit<ProfileUpdateDraft, "id" | "createdAt"> = {
+      kind: "profile_update",
+      section: input.section,
+      proposedText: input.proposedText,
+      draft,
+      ...(input.rationale ? { rationale: input.rationale } : {}),
+    };
+    await this.deps.draftLog?.record(record);
+
+    return { draft, note: "This is a draft. The human must apply it to LinkedIn manually." };
+  }
+
+  async approve(id: string, options: DecisionOptions & { by: string }): Promise<PendingAction> {
+    const action = await this.deps.approvalsStore.approve(id, options);
+    await this.audit(action, "approved", `User ${options.by} approve`);
+    return action;
+  }
+
+  async reject(id: string, options: DecisionOptions & { by: string }): Promise<PendingAction> {
+    const action = await this.deps.approvalsStore.reject(id, options);
+    await this.audit(action, "rejected", `User ${options.by} reject`);
+    return action;
+  }
+
+  /**
+   * Ejecuta una acción aprobada. Orden: reservar (verifica estado, TTL y hash) →
+   * consumir cupo → llamar a LinkedIn → marcar executed y auditar. Si LinkedIn
+   * falla, la acción queda "failed", se devuelve el cupo y se audita el error.
+   */
+  async execute(id: string, source: string): Promise<PendingAction> {
+    const existing = await this.deps.approvalsStore.get(id);
+    if (!existing) {
+      throw new Error(`Action not found: ${id}`);
+    }
+    if (existing.status === "pending") {
+      throw new Error(`Cannot execute action: action is in "pending" status. A human must approve it first.`);
+    }
+    if (existing.type !== "publish_post") {
+      throw new Error(`Cannot execute action of type "${existing.type}": only publish_post is supported by the official API`);
+    }
+    const publisher = this.deps.publisher;
+    if (!publisher) {
+      throw new Error("No adapter configured for execution. Set LINKEDIN_ACCESS_TOKEN to enable publishing.");
+    }
+
+    const action = await this.deps.approvalsStore.claimForExecution(id);
+    await this.audit(action, "executing", `Execution started via ${source}`);
+
+    try {
+      await this.deps.quotaStore.consume("publish_post");
+    } catch {
+      await this.deps.approvalsStore.failExecution(id, "Daily quota reached");
+      await this.audit(action, "blocked_quota", "execute blocked: daily quota reached");
+      throw new QuotaExceededError("publish_post");
+    }
+
+    let result: { postUrn: string };
+    try {
+      result = await publisher.publishPost(action.payload as PostPayload);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await this.deps.quotaStore.release("publish_post");
+      await this.deps.approvalsStore.failExecution(id, message);
+      await this.audit(action, "error", message);
+      throw error;
+    }
+
+    const executed = await this.deps.approvalsStore.completeExecution(id, result);
+    await this.audit(executed, "executed", `Published ${result.postUrn} via ${source}`);
+    return executed;
+  }
+}

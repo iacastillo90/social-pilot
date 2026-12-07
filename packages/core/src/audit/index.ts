@@ -1,13 +1,14 @@
-import fs from "node:fs/promises";
 import path from "node:path";
 
 import { loadConfig } from "../config/index.js";
+import { readJsonFile, withFileLock, writeJsonFile } from "../storage/index.js";
 import type { ActionType } from "../types.js";
 
 export type AuditOutcome =
   | "pending"
   | "approved"
   | "rejected"
+  | "executing"
   | "executed"
   | "blocked_quota"
   | "expired"
@@ -26,42 +27,27 @@ export interface AuditLog {
   readAll(): Promise<AuditEvent[]>;
 }
 
+/**
+ * Registro append-only en audit.json. Cada append relee el archivo bajo lock, así
+ * varios procesos (MCP, API, CLI) pueden escribir sin pisarse.
+ */
 class FileAuditLog implements AuditLog {
-  private readonly storageDir: string;
-
-  private events: AuditEvent[] = [];
+  private readonly filePath: string;
 
   constructor(storageDir: string) {
-    this.storageDir = storageDir;
+    this.filePath = path.join(storageDir, "audit.json");
   }
 
   async append(event: AuditEvent): Promise<void> {
-    await fs.mkdir(this.storageDir, { recursive: true });
-    this.events.push(event);
-    await this.saveEvents();
-  }
-
-  private async saveEvents(): Promise<void> {
-    const filePath = path.join(this.storageDir, "audit.json");
-    const data = JSON.stringify(this.events, null, 2);
-    const tempPath = `${filePath}.tmp`;
-    await fs.writeFile(tempPath, data, "utf-8");
-    await fs.rename(tempPath, filePath);
+    await withFileLock(this.filePath, async () => {
+      const events = await readJsonFile<AuditEvent[]>(this.filePath, []);
+      events.push(event);
+      await writeJsonFile(this.filePath, events);
+    });
   }
 
   async readAll(): Promise<AuditEvent[]> {
-    if (this.events.length > 0) {
-      return this.events;
-    }
-
-    const filePath = path.join(this.storageDir, "audit.json");
-    try {
-      const data = await fs.readFile(filePath, "utf-8");
-      this.events = JSON.parse(data);
-      return this.events;
-    } catch {
-      return [];
-    }
+    return readJsonFile<AuditEvent[]>(this.filePath, []);
   }
 }
 

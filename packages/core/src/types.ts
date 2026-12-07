@@ -10,9 +10,14 @@ export const ACTION_TYPES = ["publish_post", "message_reply", "profile_update"] 
 
 export type ActionType = (typeof ACTION_TYPES)[number];
 
-export type PendingActionStatus =
-  | "pending"
-  | "approved"
-  | "rejected"
-  | "executed"
-  | "expired";
+export const PENDING_ACTION_STATUSES = [
+  "pending",
+  "approved",
+  "rejected",
+  "executing",
+  "executed",
+  "failed",
+  "expired",
+] as const;
+
+export type PendingActionStatus = (typeof PENDING_ACTION_STATUSES)[number];

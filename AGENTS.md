@@ -16,13 +16,16 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 
 - pnpm (usar `corepack pnpm`), TypeScript estricto, Node 24+.
 - MCP SDK oficial, Zod, Vitest, ESLint.
-- Monorepo: `packages/core`, `packages/adapters`, `packages/mcp-server`, `scripts`.
+- Monorepo: `packages/core`, `packages/adapters`, `packages/mcp-server`, `packages/api` (HTTP del dashboard), `apps/dashboard` (React + Vite), `scripts`.
+- Docker: `Dockerfile` multi-stage y `docker-compose.yml` (backend, web, mcp).
 
 ## Comandos
 
 - `corepack pnpm install`
 - `corepack pnpm verify`
 - `corepack pnpm run approve <list|show|approve|reject> [id]`
+- `docker compose up --build` (dashboard en http://localhost:8080)
+- `corepack pnpm run seed:demo` (datos de ejemplo, sin red)
 
 ## Variables de entorno (LinkedIn OAuth 2.0)
 
@@ -30,12 +33,12 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 - `LINKEDIN_REFRESH_TOKEN` / `REFRESH_TOKEN` — Refresh token para renovación automática (opcional, recomendado)
 - `LINKEDIN_CLIENT_ID` / `CLIENT_ID` — Client ID de la app LinkedIn (requerido si hay refresh token)
 - `LINKEDIN_CLIENT_SECRET` / `CLIENT_SECRET` — Client Secret de la app LinkedIn (requerido si hay refresh token)
-- `LINKEDIN_AUTHOR_URN` — URN del autor (opcional, default `urn:li:person:me`)
+- `LINKEDIN_AUTHOR_URN` — URN del autor (opcional; si falta se obtiene de `/v2/userinfo`, que requiere los scopes `openid` y `profile`)
 
 ## Reglas
 
 1. La aprobación es humana y real. Ninguna herramienta MCP recibe `confirm=true` ni equivalente. Los esquemas de entrada son estrictos.
-2. Toda herramienta con efecto crea una acción `pending` con hash SHA-256 y TTL. Solo `scripts/approve.ts` aprueba o rechaza.
+2. Toda herramienta con efecto crea una acción `pending` con hash SHA-256 (JSON canónico) y TTL. Solo un humano aprueba o rechaza, desde `scripts/approve.ts` o desde el dashboard web. Ninguna herramienta MCP aprueba.
 3. `linkedin_execute_approved` solo ejecuta acciones `approved` y vigentes.
 4. No implementar la fase B (navegador/Playwright). El adapter queda desactivado y lanza error.
 5. No simular éxito. Sin OAuth, red o implementación, devolver error visible.

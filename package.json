@@ -13,7 +13,11 @@
     "lint": "eslint .",
     "test": "vitest run",
     "verify": "corepack pnpm typecheck && corepack pnpm lint && corepack pnpm test",
-    "approve": "tsx scripts/approve.ts"
+    "approve": "tsx scripts/approve.ts",
+    "seed:demo": "tsx --tsconfig tsconfig.typecheck.json packages/api/src/seed-demo.ts",
+    "dev:api": "pnpm build && node packages/api/dist/main.js",
+    "dev:web": "pnpm --filter @social-pilot/dashboard dev",
+    "start:mcp": "pnpm build && node packages/mcp-server/dist/main.js"
   },
   "devDependencies": {
     "@eslint/js": "^9.20.0",
