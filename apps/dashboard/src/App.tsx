@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { CalendarDays, Inbox, Settings as SettingsIcon } from "lucide-react";
+import { CalendarDays, Inbox, Settings as SettingsIcon, UserRound } from "lucide-react";
 
 import { api, ApiError, getToken, setToken, type AppConfig } from "./api";
 import { HoyView } from "./Hoy";
 import { SettingsView } from "./Settings";
 import { BrandMark, useTheme, useToasts } from "./ui";
 import { CalendarView } from "./views";
+import { ProfileView } from "./Profile";
 
 /*
  * Tres destinos, cada uno responde a una pregunta del cliente:
@@ -13,6 +14,7 @@ import { CalendarView } from "./views";
  */
 const NAV = [
   { id: "hoy", label: "Hoy", icon: Inbox },
+  { id: "perfil", label: "Perfil", icon: UserRound },
   { id: "calendario", label: "Calendario", icon: CalendarDays },
   { id: "ajustes", label: "Ajustes", icon: SettingsIcon },
 ] as const;
@@ -24,7 +26,6 @@ const LEGACY: Record<string, string> = {
   resumen: "hoy",
   aprobaciones: "hoy",
   conversaciones: "hoy",
-  perfil: "hoy",
   publicaciones: "calendario",
   configuracion: "ajustes/conexiones",
   auditoria: "ajustes/actividad",
@@ -161,6 +162,7 @@ export function App() {
 
         <main id="main" className={`view view-${view}`} key={view}>
           {view === "hoy" && <HoyView config={config} onChanged={refreshPending} toast={toast} />}
+          {view === "perfil" && <ProfileView toast={toast} />}
           {view === "calendario" && <CalendarView config={config} toast={toast} />}
           {view === "ajustes" && <SettingsView tab={sub} toast={toast} onSaved={loadConfig} />}
         </main>

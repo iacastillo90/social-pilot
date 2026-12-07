@@ -4,19 +4,31 @@ import http from "node:http";
 import { z } from "zod";
 
 import { createSettings, SettingsError } from "./settings.js";
+import { CvExtractionError, extractCvText, type CvExtractors } from "./cv.js";
+import {
+  MediaError,
+  MAX_MEDIA_BYTES,
+  MEDIA_KINDS,
+  type MediaKind,
+  type MediaStore,
+} from "./media.js";
 import {
   ActionService,
+  compareProfile,
   linkedinDraftPostInputSchema,
   loadConfig,
   PENDING_ACTION_STATUSES,
+  PROFILE_FIELDS,
   QuotaExceededError,
   type ApprovalsStore,
   type CredentialsStore,
-  type AuditLog,
+  type DesiredProfile,
   type DraftLog,
   type PendingAction,
   type PostPublisher,
+  type ProfileStore,
   type QuotaStore,
+  type AuditLog,
 } from "@social-pilot/core";
 
 export type ApiDependencies = {
@@ -24,6 +36,9 @@ export type ApiDependencies = {
   auditLog: AuditLog;
   quotaStore: QuotaStore;
   draftLog: DraftLog;
+  mediaStore?: MediaStore | undefined;
+  profileStore?: ProfileStore | undefined;
+  cvExtractors?: CvExtractors | undefined;
   publisher?: PostPublisher | undefined;
   /** Arma el adapter en cada ejecución (credenciales guardadas o variables de entorno). */
   resolvePublisher?: (() => Promise<PostPublisher | undefined>) | undefined;
@@ -67,12 +82,32 @@ const editSchema = z
   })
   .strict();
 
+const profileUpdateSchema = z
+  .object({
+    name: z.string().max(120).optional(),
+    headline: z.string().max(220).optional(),
+    about: z.string().max(5000).optional(),
+    location: z.string().max(120).optional(),
+    skills: z.string().max(2000).optional(),
+    links: z.string().max(1000).optional(),
+  })
+  .strict();
+
+const desiredProfileSchema = z
+  .object({
+    headline: z.string().max(220).optional(),
+    about: z.string().max(5000).optional(),
+    location: z.string().max(120).optional(),
+    skills: z.string().max(2000).optional(),
+    roles: z.string().max(1000).optional(),
+  })
+  .strict();
+
 const statusSchema = z.enum(PENDING_ACTION_STATUSES).optional();
 const draftKindSchema = z.enum(["message_reply", "profile_update"]).optional();
 
 async function readJson(req: http.IncomingMessage): Promise<unknown> {
   const type = req.headers["content-type"] ?? "";
-  // Exigir JSON evita que un formulario de otro sitio dispare una acción (CSRF).
   if (!type.startsWith("application/json")) {
     throw new HttpError(415, "Content-Type must be application/json");
   }
@@ -93,6 +128,55 @@ async function readJson(req: http.IncomingMessage): Promise<unknown> {
     return JSON.parse(raw);
   } catch {
     throw new HttpError(400, "Invalid JSON body");
+  }
+}
+
+async function readMultipart(
+  req: http.IncomingMessage,
+  maxBytes: number = MAX_MEDIA_BYTES,
+): Promise<{ kind: MediaKind; filename: string; contentType: string; body: Buffer }> {
+  const type = req.headers["content-type"] ?? "";
+  if (!type.startsWith("multipart/form-data")) {
+    throw new HttpError(415, "Content-Type must be multipart/form-data");
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > maxBytes) {
+      throw new HttpError(413, "Request body too large");
+    }
+    chunks.push(chunk as Buffer);
+  }
+  const bodyBuffer = Buffer.concat(chunks);
+  try {
+    const res = new Response(bodyBuffer, { headers: { "content-type": type } });
+    const form = await res.formData();
+    const kindRaw = form.get("kind");
+    const file = form.get("file");
+
+    if (typeof kindRaw !== "string" || kindRaw.trim() === "") {
+      throw new HttpError(400, "Missing or invalid 'kind' field in form data");
+    }
+    const kind = kindRaw.trim() as MediaKind;
+    if (!MEDIA_KINDS.includes(kind)) {
+      throw new HttpError(400, `Unsupported media kind: ${kindRaw}`);
+    }
+    if (!file || typeof file === "string") {
+      throw new HttpError(400, "Missing file in form data");
+    }
+
+    const fileObj = file as unknown as { name: string; type: string; arrayBuffer: () => Promise<ArrayBuffer> };
+    const arrayBuffer = await fileObj.arrayBuffer();
+    return {
+      kind,
+      filename: fileObj.name || "file",
+      contentType: fileObj.type || "application/octet-stream",
+      body: Buffer.from(arrayBuffer),
+    };
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(400, `Failed to parse form data: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
@@ -122,6 +206,26 @@ function tokensMatch(expected: string, header: string | undefined): boolean {
   const a = Buffer.from(expected);
   const b = Buffer.from(given);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function narrowProfileUpdate(body: unknown): Partial<Record<typeof PROFILE_FIELDS[number], string>> {
+  const raw = body as Record<string, unknown>;
+  const out: Partial<Record<typeof PROFILE_FIELDS[number], string>> = {};
+  for (const field of PROFILE_FIELDS) {
+    const value = raw[field];
+    if (typeof value === "string") out[field] = value;
+  }
+  return out;
+}
+
+function narrowDesiredProfile(body: unknown): Partial<Omit<DesiredProfile, "updatedAt">> {
+  const raw = body as Record<string, unknown>;
+  const out: Partial<Omit<DesiredProfile, "updatedAt">> = {};
+  for (const key of ["headline", "about", "location", "skills", "roles"] as const) {
+    const value = raw[key];
+    if (typeof value === "string") out[key] = value;
+  }
+  return out;
 }
 
 /**
@@ -181,9 +285,9 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       throw new HttpError(401, "Missing or invalid dashboard token");
     }
 
-    const key = `${method} /${parts.slice(1, 2).join("/")}`;
+    const path = parts.slice(1).join("/");
 
-    if (key === "GET /config") {
+    if (method === "GET" && path === "config") {
       const config = loadConfig();
       send(res, 200, {
         timezone: config.timezone,
@@ -191,11 +295,12 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
         publishingEnabled: await publishingEnabled(),
         assistantConfigured: await assistantConfigured(),
         authRequired: Boolean(deps.authToken),
+        mediaMode: deps.mediaStore?.mode ?? "none",
       });
       return;
     }
 
-    if (key === "GET /overview") {
+    if (method === "GET" && path === "overview") {
       const now = new Date();
       const [actions, quota, audit, drafts] = await Promise.all([
         deps.approvalsStore.list(),
@@ -220,12 +325,95 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       return;
     }
 
+    /* ---------- Rutas de archivos (Media) ---------- */
+
+    if (method === "POST" && path === "media") {
+      if (!deps.mediaStore) throw new HttpError(501, "Media store not configured");
+      const input = await readMultipart(req);
+      const asset = await deps.mediaStore.save(input);
+      send(res, 201, asset);
+      return;
+    }
+
+    if (method === "GET" && path === "media") {
+      if (!deps.mediaStore) throw new HttpError(501, "Media store not configured");
+      const rawKind = url.searchParams.get("kind");
+      const kind = rawKind && MEDIA_KINDS.includes(rawKind as MediaKind) ? (rawKind as MediaKind) : undefined;
+      const assets = await deps.mediaStore.list(kind);
+      send(res, 200, { assets, mode: deps.mediaStore.mode });
+      return;
+    }
+
+    if (method === "GET" && parts[1] === "media" && parts[2] && parts.length === 3) {
+      if (!deps.mediaStore) throw new HttpError(501, "Media store not configured");
+      const { asset, body } = await deps.mediaStore.read(parts[2]);
+      const safeFilename = asset.filename.replace(/["\r\n]/g, "");
+      res.writeHead(200, {
+        "Content-Type": asset.contentType,
+        "Content-Length": body.length,
+        "Content-Disposition": `inline; filename="${safeFilename}"`,
+        "Cache-Control": "private, max-age=300",
+      });
+      res.end(body);
+      return;
+    }
+
+    if (method === "DELETE" && parts[1] === "media" && parts[2] && parts.length === 3) {
+      if (!deps.mediaStore) throw new HttpError(501, "Media store not configured");
+      const removed = await deps.mediaStore.remove(parts[2]);
+      if (!removed) throw new HttpError(404, "Media not found");
+      send(res, 200, { ok: true });
+      return;
+    }
+
+    /* ---------- Rutas de perfil ---------- */
+
+    if (method === "GET" && path === "profile") {
+      if (!deps.profileStore) throw new HttpError(501, "Profile store not configured");
+      const profile = await deps.profileStore.get();
+      const suggestions = compareProfile(profile);
+      send(res, 200, { profile, suggestions });
+      return;
+    }
+
+    if (method === "PUT" && path === "profile") {
+      if (!deps.profileStore) throw new HttpError(501, "Profile store not configured");
+      const rawBody = profileUpdateSchema.parse(await readJson(req));
+      const body = narrowProfileUpdate(rawBody);
+      const profile = await deps.profileStore.update(body, "manual");
+      const suggestions = compareProfile(profile);
+      send(res, 200, { profile, suggestions });
+      return;
+    }
+
+    if (method === "PUT" && path === "profile/desired") {
+      if (!deps.profileStore) throw new HttpError(501, "Profile store not configured");
+      const rawBody = desiredProfileSchema.parse(await readJson(req));
+      const body = narrowDesiredProfile(rawBody);
+      const profile = await deps.profileStore.setDesired(body);
+      const suggestions = compareProfile(profile);
+      send(res, 200, { profile, suggestions });
+      return;
+    }
+
+    if (method === "POST" && parts[1] === "profile" && parts[2] === "cv" && parts[3] && parts.length === 4) {
+      if (!deps.profileStore || !deps.mediaStore) throw new HttpError(501, "Profile or media store not configured");
+      await readJson(req);
+      const { asset, body } = await deps.mediaStore.read(parts[3]);
+      if (asset.kind !== "cv") throw new HttpError(400, "Media asset is not a CV");
+      const text = await extractCvText(body, asset.contentType, deps.cvExtractors);
+      const result = await deps.profileStore.importCv(text, { mediaId: asset.id, filename: asset.filename });
+      const suggestions = compareProfile(result.profile);
+      send(res, 200, { ...result, suggestions });
+      return;
+    }
+
     if (parts[1] === "settings" || parts[1] === "oauth") {
       if (!settings) throw new HttpError(404, "Not found");
-      const path = parts.slice(1).join("/");
-      if (method === "GET" && path === "settings") return send(res, 200, await settings.view());
-      if (method === "PUT" && path === "settings/llm") return send(res, 200, await settings.updateLlm(await readJson(req)));
-      if (method === "POST" && path === "settings/llm/test") {
+      const subPath = parts.slice(1).join("/");
+      if (method === "GET" && subPath === "settings") return send(res, 200, await settings.view());
+      if (method === "PUT" && subPath === "settings/llm") return send(res, 200, await settings.updateLlm(await readJson(req)));
+      if (method === "POST" && subPath === "settings/llm/test") {
         await readJson(req);
         return send(res, 200, await settings.testLlm());
       }
@@ -236,25 +424,25 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
         await readJson(req);
         return send(res, 200, await settings.testNetwork(parts[3]));
       }
-      if (method === "POST" && path === "oauth/linkedin/start") {
+      if (method === "POST" && subPath === "oauth/linkedin/start") {
         await readJson(req);
         return send(res, 200, await settings.startLinkedinOAuth());
       }
       throw new HttpError(404, "Not found");
     }
 
-    if (key === "GET /quota") {
+    if (method === "GET" && path === "quota") {
       send(res, 200, await deps.quotaStore.status());
       return;
     }
 
-    if (key === "GET /audit") {
+    if (method === "GET" && path === "audit") {
       const events = await deps.auditLog.readAll();
       send(res, 200, { events: [...events].reverse() });
       return;
     }
 
-    if (key === "GET /drafts") {
+    if (method === "GET" && path === "drafts") {
       const kind = draftKindSchema.parse(url.searchParams.get("kind") ?? undefined);
       const drafts = await deps.draftLog.list(kind);
       send(res, 200, { drafts: [...drafts].reverse() });
@@ -262,7 +450,6 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
     }
 
     if (method === "POST" && parts[1] === "drafts" && parts[2] && (parts[3] === "done" || parts[3] === "undone") && parts.length === 4) {
-      // El humano marca que ya aplicó a mano (o deshace). No llama a LinkedIn.
       await readJson(req);
       try {
         send(res, 200, await deps.draftLog.setDone(parts[2], parts[3] === "done"));
@@ -273,8 +460,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       return;
     }
 
-    if (key === "POST /posts") {
-      // Crea un borrador pendiente desde el dashboard. No aprueba nada.
+    if (method === "POST" && path === "posts") {
       const body = linkedinDraftPostInputSchema.parse(await readJson(req));
       const action = await service.draftPost(body);
       send(res, 201, present(action));
@@ -322,7 +508,6 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       }
 
       if (method === "PUT" && id && !verb) {
-        // Corrección humana del texto: la acción sigue pendiente con un hash nuevo.
         const body = editSchema.parse(await readJson(req));
         const by = `${body.reviewer ?? "sin nombre"} (dashboard)`;
         const action = await service.editPost(
@@ -355,6 +540,10 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
     route(req, res).catch((error: unknown) => {
       if (error instanceof HttpError || error instanceof SettingsError) {
         send(res, error.status, { error: error.message });
+      } else if (error instanceof MediaError) {
+        send(res, error.status, { error: error.message });
+      } else if (error instanceof CvExtractionError) {
+        send(res, 422, { error: error.message });
       } else if (error instanceof z.ZodError) {
         send(res, 400, { error: "Invalid request", issues: error.issues });
       } else if (error instanceof QuotaExceededError) {
@@ -374,3 +563,6 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
 export function createApiServer(deps: ApiDependencies): http.Server {
   return http.createServer(createApiHandler(deps));
 }
+
+export * from "./cv.js";
+export * from "./media.js";

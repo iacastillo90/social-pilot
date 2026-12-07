@@ -324,3 +324,80 @@ textarea:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3p
 .when { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--info) }
 .sched-a { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: flex-end }
 .sched-a .miss { margin-right: auto; font-size: var(--fs-sm) }
+
+/* ================= perfil ================= */
+.materials-upload { margin-bottom: 22px }
+.materials-row { display: flex; flex-wrap: wrap; gap: 16px }
+.dropzone {
+  flex: 1; min-width: 200px; min-height: 120px; display: grid; place-items: center; gap: 8px;
+  padding: 24px 16px; border: 2px dashed var(--line); border-radius: var(--r-lg);
+  background: var(--surface-2); color: var(--ink-2); cursor: pointer;
+  transition: border-color var(--t-fast), background-color var(--t-fast);
+}
+.dropzone:hover { border-color: var(--brand); background: var(--brand-tint); color: var(--brand) }
+.dropzone:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-tint) }
+.dropzone-icon { opacity: 0.5 }
+.dropzone small { font-size: var(--fs-xs); color: var(--muted) }
+
+.materials-list h3 { font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); margin: 22px 0 10px }
+.media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px }
+.media-card {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg);
+  display: grid; grid-template-rows: auto 1fr auto; overflow: hidden;
+  transition: box-shadow var(--t-fast);
+}
+@media (hover: hover) { .media-card:hover { box-shadow: var(--shadow-2) } }
+.media-card-h {
+  display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line);
+}
+.media-kind-icon { flex: none; opacity: 0.7 }
+.media-filename { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500 }
+.media-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.media-thumb {
+  aspect-ratio: 1; min-height: 160px; background: var(--sunken); display: grid; place-items: center;
+}
+.media-thumb img { width: 100%; height: 100%; object-fit: cover }
+.media-card-f {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 14px;
+  border-top: 1px solid var(--line); background: var(--surface-2);
+}
+
+.profile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px }
+.profile-field { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); display: grid; gap: 10px; overflow: hidden }
+.field-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 14px 0 }
+.field-label { font-weight: 600; color: var(--ink) }
+.field-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap }
+.field-date { font-size: var(--fs-xs); color: var(--muted) }
+.field-value { padding: 0 14px 14px; position: relative }
+.field-value pre { white-space: pre-wrap; word-break: break-word; font: inherit; color: var(--ink-2); max-height: 120px; overflow: auto }
+.edit-hint { position: absolute; right: 14px; bottom: 14px; opacity: 0; pointer-events: none; color: var(--muted); transition: opacity var(--t-fast) }
+.field-value:hover .edit-hint { opacity: 1 }
+.field-edit { display: grid; gap: 10px; padding: 0 14px 14px }
+.field-edit textarea { min-height: 60px }
+.field-edit-actions { display: flex; justify-content: flex-end; gap: 8px }
+
+.desired-form { display: grid; gap: 16px; max-width: 720px }
+.desired-field { display: grid; gap: 6px }
+.desired-field .field-label { display: flex; align-items: center; gap: 6px }
+.desired-field input, .desired-field textarea { padding: 10px 12px; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-sm); font: inherit }
+
+.suggestions-list { display: grid; gap: 16px }
+.suggestion {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg);
+  display: grid; gap: 12px; overflow: hidden;
+}
+.suggestion-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px 0 }
+.suggestion-label { font-weight: 600; color: var(--ink) }
+.suggestion-reason { font-size: var(--fs-sm); color: var(--ink-2); padding: 0 14px; margin: 0 }
+.suggestion-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 0 14px 14px }
+@media (max-width: 720px) { .suggestion-compare { grid-template-columns: 1fr } }
+.suggestion-col { display: grid; gap: 6px }
+.suggestion-col-icon { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; background: var(--brand-tint); color: var(--brand); place-items: center }
+.suggestion-col-icon.ok { background: var(--ok-bg); color: var(--ok) }
+.suggestion-col-label { font-size: var(--fs-xs); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em }
+.suggestion-col-value { white-space: pre-wrap; word-break: break-word; font: inherit; color: var(--ink-2); padding: 10px 12px; background: var(--sunken); border-radius: var(--r-sm); min-height: 60px; max-height: 140px; overflow: auto }
+.suggestion-f { display: flex; justify-content: flex-end; gap: 8px; padding: 0 14px 14px; border-top: 1px solid var(--line); background: var(--surface-2) }
+
+.profile-field .pill, .field-badges .pill { font-size: var(--fs-xs) }
+.profile-field .pill[style*="info"], .field-badges .pill[style*="info"] { --pill-bg: var(--info-bg); --pill-fg: var(--info) }
+.profile-field .pill[style*="ok"], .field-badges .pill[style*="ok"] { --pill-bg: var(--ok-bg); --pill-fg: var(--ok) }
