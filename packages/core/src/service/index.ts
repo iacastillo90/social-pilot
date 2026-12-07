@@ -19,6 +19,11 @@ export type ActionServiceDeps = {
   quotaStore: QuotaStore;
   draftLog?: DraftLog | undefined;
   publisher?: PostPublisher | undefined;
+  /**
+   * Alternativa a `publisher`: se consulta en cada ejecución, para usar las
+   * credenciales guardadas desde el dashboard sin reiniciar el proceso.
+   */
+  resolvePublisher?: (() => Promise<PostPublisher | undefined>) | undefined;
 };
 
 export class QuotaExceededError extends Error {
@@ -44,6 +49,10 @@ export class ActionService {
       outcome,
       ...(detail ? { detail } : {}),
     });
+  }
+
+  async getPublisher(): Promise<PostPublisher | undefined> {
+    return this.deps.publisher ?? (await this.deps.resolvePublisher?.());
   }
 
   async draftPost(payload: PostPayload): Promise<PendingAction> {
@@ -148,9 +157,11 @@ export class ActionService {
     if (existing.type !== "publish_post") {
       throw new Error(`Cannot execute action of type "${existing.type}": only publish_post is supported by the official API`);
     }
-    const publisher = this.deps.publisher;
+    const publisher = await this.getPublisher();
     if (!publisher) {
-      throw new Error("No adapter configured for execution. Set LINKEDIN_ACCESS_TOKEN to enable publishing.");
+      throw new Error(
+        "No adapter configured for execution. Connect LinkedIn in the dashboard settings or set LINKEDIN_ACCESS_TOKEN.",
+      );
     }
 
     const action = await this.deps.approvalsStore.claimForExecution(id);

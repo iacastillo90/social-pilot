@@ -55,6 +55,16 @@ Para conectar un cliente MCP (por ejemplo OpenCode) al contenedor:
 { "command": "docker", "args": ["compose", "-f", "/ruta/a/social-pilot/docker-compose.yml", "run", "--rm", "-T", "mcp"] }
 ```
 
+## Credenciales desde el dashboard
+
+En **Configuración** puedes cargar:
+
+- **Modelo de lenguaje**: proveedor (FreeLLMAPI local, OpenAI, Anthropic, Gemini, OpenRouter u otro compatible con OpenAI), URL base, modelo y API key, con un botón para probar la conexión.
+- **LinkedIn**: Client ID y Client Secret de tu app, y el botón **Conectar con LinkedIn** (OAuth). Registra en tu app la URL de redirección que muestra la vista (`<PUBLIC_URL>/api/oauth/linkedin/callback`). El token obtenido se usa para publicar y, si se renueva, se guarda solo.
+- **Facebook, Instagram, WhatsApp y TikTok**: los campos de sus APIs oficiales quedan listos para guardar; se usarán cuando se active cada red.
+
+Las credenciales se guardan cifradas (AES-256-GCM) en `credentials.enc.json` dentro del volumen y la API solo las devuelve enmascaradas. La clave es `SOCIAL_PILOT_SECRET_KEY` si la defines en `.env` (recomendado) o, si no, una clave aleatoria en `secret.key` del mismo volumen. Lo guardado en el dashboard tiene prioridad sobre las variables de entorno.
+
 ## Desarrollo sin Docker
 
 ```bash

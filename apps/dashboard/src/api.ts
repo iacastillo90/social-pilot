@@ -118,3 +118,56 @@ export const api = {
     }),
   execute: (a: Action) => request<Action>(`/actions/${a.id}/execute`, { method: "POST", body: "{}" }),
 };
+
+/* ---------- Configuración y credenciales ---------- */
+
+export type MaskedField = { set: boolean; value?: string; masked?: string };
+
+export type CredentialField = { key: string; label: string; secret: boolean; placeholder?: string; help?: string };
+
+export type NetworkDefinition = {
+  id: string;
+  label: string;
+  supported: boolean;
+  api: string;
+  fields: CredentialField[];
+};
+
+export type LlmProvider = {
+  id: string;
+  label: string;
+  defaultBaseUrl: string;
+  keyRequired: boolean;
+};
+
+export type Settings = {
+  credentials: {
+    llm: Record<string, MaskedField>;
+    networks: Record<string, Record<string, MaskedField>>;
+    updatedAt?: string;
+  };
+  networks: NetworkDefinition[];
+  llmProviders: LlmProvider[];
+  linkedinRedirectUri: string;
+  encryption: "env-key" | "file-key";
+};
+
+export type Patch = Record<string, string | null>;
+
+export const settingsApi = {
+  get: () => request<Settings>("/settings"),
+  saveLlm: (patch: Patch) => request<Settings>("/settings/llm", { method: "PUT", body: JSON.stringify(patch) }),
+  saveNetwork: (id: string, patch: Patch) =>
+    request<Settings>(`/settings/networks/${id}`, { method: "PUT", body: JSON.stringify(patch) }),
+  testLlm: () =>
+    request<{ ok: boolean; models: string[]; modelFound: boolean | null }>("/settings/llm/test", {
+      method: "POST",
+      body: "{}",
+    }),
+  testNetwork: (id: string) =>
+    request<{ ok: boolean; name: string | null; authorUrn: string }>(`/settings/networks/${id}/test`, {
+      method: "POST",
+      body: "{}",
+    }),
+  startLinkedin: () => request<{ url: string }>("/oauth/linkedin/start", { method: "POST", body: "{}" }),
+};
