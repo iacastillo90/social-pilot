@@ -149,7 +149,8 @@ describe("MCP Server", () => {
 
       expect(result).toBeDefined();
       const typedResult = result.structuredContent as { draft: string; note: string };
-      expect(typedResult.draft).toContain("Hi there");
+      expect(typedResult.draft).toContain("¡Hola!");
+      expect(typedResult.draft).not.toMatch(/Hi there|Best regards/);
       expect(typedResult.note).toBe("This is a draft. The human must apply it to LinkedIn manually.");
     });
 

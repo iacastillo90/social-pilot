@@ -12,4 +12,8 @@ describe("config smoke", () => {
     expect(overridden.quota.publish_post).toBe(1);
     expect(overridden.quota.message_reply).toBe(DEFAULT_CONFIG.quota.message_reply);
   });
+
+  it("gives a human 48 hours to review by default", () => {
+    expect(DEFAULT_CONFIG.actionTtlMinutes).toBe(48 * 60);
+  });
 });

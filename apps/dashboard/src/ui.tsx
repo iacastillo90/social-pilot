@@ -115,6 +115,7 @@ export function useToasts() {
 /** Carga periódica: se refresca cada 10 s y al llamar reload(). */
 export function useLoad<T>(load: () => Promise<T>, refreshMs = 10000) {
   const [data, setData] = useState<T | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -125,6 +126,8 @@ export function useLoad<T>(load: () => Promise<T>, refreshMs = 10000) {
       setError(null);
     } catch (e) {
       setError(e as Error);
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -134,7 +137,7 @@ export function useLoad<T>(load: () => Promise<T>, refreshMs = 10000) {
     return () => window.clearInterval(t);
   }, [reload, refreshMs]);
 
-  return { data, error, reload };
+  return { data, error, loading, reload };
 }
 
 export function Empty({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
@@ -147,10 +150,34 @@ export function Empty({ title, children, action }: { title: string; children: Re
   );
 }
 
-export function ErrorNote({ error }: { error: Error | null }) {
+/** Error de carga con salida: siempre ofrece reintentar. */
+export function ErrorNote({ error, onRetry }: { error: Error | null; onRetry?: () => void }) {
   if (!error) return null;
-  return <p className="form-err">No se pudo cargar: {error.message}</p>;
+  return (
+    <div className="load-err" role="alert">
+      <span>No se pudo cargar. {error.message}</span>
+      {onRetry && (
+        <button type="button" className="btn ghost sm" onClick={onRetry}>
+          Reintentar
+        </button>
+      )}
+    </div>
+  );
 }
+
+/** Esqueleto mientras llega la primera respuesta, para que la vista nunca quede en blanco. */
+export function Loading({ label = "Cargando" }: { label?: string }) {
+  return (
+    <div className="skel" role="status" aria-label={label}>
+      <i className="h" />
+      <i />
+      <i />
+      <i className="b" />
+    </div>
+  );
+}
+
+
 
 export function PageHeader({ title, lede, action, date }: { title: string; lede?: ReactNode; action?: ReactNode; date?: boolean }) {
   return (
@@ -167,14 +194,4 @@ export function PageHeader({ title, lede, action, date }: { title: string; lede?
   );
 }
 
-export function formatDate(iso: string | undefined): string {
-  if (!iso) return "";
-  return new Date(iso).toLocaleString("es", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-}
-
-export function timeLeft(iso: string): string {
-  const ms = new Date(iso).getTime() - Date.now();
-  if (ms <= 0) return "vencida";
-  const min = Math.round(ms / 60000);
-  return min < 60 ? `vence en ${min} min` : `vence en ${Math.round(min / 60)} h`;
-}
+export { formatDate, formatDay, isExpiringSoon, personName, timeLeft } from "./format";

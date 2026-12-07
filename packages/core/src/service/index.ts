@@ -41,13 +41,19 @@ export class QuotaExceededError extends Error {
 export class ActionService {
   constructor(private readonly deps: ActionServiceDeps) {}
 
-  private async audit(action: Pick<PendingAction, "id" | "type">, outcome: AuditOutcome, detail?: string): Promise<void> {
+  private async audit(
+    action: Pick<PendingAction, "id" | "type">,
+    outcome: AuditOutcome,
+    detail?: string,
+    actor?: string,
+  ): Promise<void> {
     await this.deps.auditLog.append({
       timestamp: new Date().toISOString(),
       actionId: action.id,
       actionType: action.type,
       outcome,
       ...(detail ? { detail } : {}),
+      ...(actor ? { actor } : {}),
     });
   }
 
@@ -86,11 +92,11 @@ export class ActionService {
 
     let draft: string;
     if (input.tone === "warm") {
-      draft = `Hi there,\n\n${input.message}\n\nBest regards,`;
+      draft = `¡Hola!\n\n${input.message}\n\nSaludos,`;
     } else if (input.tone === "direct") {
       draft = input.message;
     } else {
-      draft = `Hello,\n\n${input.message}`;
+      draft = `Hola,\n\n${input.message}`;
     }
 
     const record: Omit<MessageReplyDraft, "id" | "createdAt"> = {
@@ -131,13 +137,13 @@ export class ActionService {
 
   async approve(id: string, options: DecisionOptions & { by: string }): Promise<PendingAction> {
     const action = await this.deps.approvalsStore.approve(id, options);
-    await this.audit(action, "approved", `User ${options.by} approve`);
+    await this.audit(action, "approved", `User ${options.by} approve`, options.by);
     return action;
   }
 
   async reject(id: string, options: DecisionOptions & { by: string }): Promise<PendingAction> {
     const action = await this.deps.approvalsStore.reject(id, options);
-    await this.audit(action, "rejected", `User ${options.by} reject`);
+    await this.audit(action, "rejected", `User ${options.by} reject`, options.by);
     return action;
   }
 

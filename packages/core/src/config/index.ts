@@ -17,7 +17,8 @@ export type AppConfigOverrides = Partial<Omit<AppConfig, "quota">> & {
 export const DEFAULT_CONFIG: AppConfig = {
   timezone: "America/Santiago",
   storageDir: path.join(os.homedir(), ".social-pilot"),
-  actionTtlMinutes: 30,
+  // 48 h: el humano revisa una vez al día, no cada media hora.
+  actionTtlMinutes: 2880,
   quota: {
     publish_post: 5,
     message_reply: 20,
