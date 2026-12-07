@@ -5,11 +5,12 @@ import {
   createAuditLog,
   createCredentialsStore,
   createDraftLog,
+  createProfileStore,
   createQuotaStore,
   loadConfig,
 } from "@social-pilot/core";
 
-import { createApiServer } from "./index.js";
+import { createApiServer, createMediaStore } from "./index.js";
 
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.HOST ?? "127.0.0.1";
@@ -18,11 +19,16 @@ const resolvePublisher = createPublisherResolver(credentials);
 const publicUrl = process.env.PUBLIC_URL?.trim() || "http://localhost:5173";
 const authToken = process.env.DASHBOARD_TOKEN?.trim() || undefined;
 
+const mediaStore = createMediaStore();
+const profileStore = createProfileStore();
+
 const server = createApiServer({
   approvalsStore: createApprovalsStore(),
   auditLog: createAuditLog(),
   quotaStore: createQuotaStore(),
   draftLog: createDraftLog(),
+  mediaStore,
+  profileStore,
   resolvePublisher,
   credentials,
   publicUrl,
@@ -34,6 +40,7 @@ server.listen(port, host, async () => {
   const publisher = await resolvePublisher().catch(() => undefined);
   console.log(
     `[social-pilot api] listening on http://${host}:${port} · storage ${config.storageDir} · ` +
+      `media ${mediaStore.mode} · ` +
       `publishing ${publisher ? "enabled" : "disabled (no LinkedIn token)"} · ` +
       `auth ${authToken ? "token" : "none"}`,
   );

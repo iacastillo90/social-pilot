@@ -36,6 +36,15 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 - `LINKEDIN_AUTHOR_URN` — URN del autor (opcional; si falta se obtiene de `/v2/userinfo`, que requiere los scopes `openid` y `profile`)
 - `LINKEDIN_API_VERSION` — Versión de la API de Marketing en `YYYYMM` para `Linkedin-Version` (opcional; default `202611`). Se publica en `POST /rest/posts`.
 
+## Variables de entorno (MinIO / almacenamiento de objetos)
+
+- `MINIO_ENDPOINT` — Host del servidor MinIO (requerido para usar MinIO; sin él se usa disco local). En Docker compose: `minio`.
+- `MINIO_PORT` — Puerto del servidor MinIO (default `9000`).
+- `MINIO_USE_SSL` — `true` o `false` (default `false`). Usar `true` si MinIO tiene TLS.
+- `MINIO_ACCESS_KEY` / `MINIO_ROOT_USER` — Access key de MinIO (requerido si hay `MINIO_ENDPOINT`).
+- `MINIO_SECRET_KEY` / `MINIO_ROOT_PASSWORD` — Secret key de MinIO (requerido si hay `MINIO_ENDPOINT`).
+- `MINIO_BUCKET` — Nombre del bucket (default `social-pilot`).
+
 - Credenciales desde el dashboard: `packages/core/src/credentials` (cifradas, AES-256-GCM, clave `SOCIAL_PILOT_SECRET_KEY` o `secret.key`). Tienen prioridad sobre las variables de entorno. Nunca devolverlas completas por la API.
 
 ## Reglas
