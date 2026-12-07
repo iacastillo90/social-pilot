@@ -17,7 +17,8 @@
     "seed:demo": "tsx --tsconfig tsconfig.typecheck.json packages/api/src/seed-demo.ts",
     "dev:api": "pnpm build && node packages/api/dist/main.js",
     "dev:web": "pnpm --filter @social-pilot/dashboard dev",
-    "start:mcp": "pnpm build && node packages/mcp-server/dist/main.js"
+    "start:mcp": "pnpm build && node packages/mcp-server/dist/main.js",
+    "start:mcp:http": "pnpm build && node packages/mcp-server/dist/http-main.js"
   },
   "devDependencies": {
     "@eslint/js": "^9.20.0",

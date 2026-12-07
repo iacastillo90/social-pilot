@@ -20,7 +20,7 @@
 packages/
 ├── core/          # Configuración, cupos, auditoría, cola, borradores y ActionService (reglas del flujo)
 ├── adapters/      # API oficial de LinkedIn, FakeAdapter para tests, navegador desactivado
-├── mcp-server/    # Servidor MCP por stdio (entrypoint: dist/main.js)
+├── mcp-server/    # Servidor MCP por stdio y por Streamable HTTP (dist/main.js, dist/http-main.js)
 ├── api/           # API HTTP del dashboard (node:http, sin framework)
 apps/
 ├── dashboard/     # Dashboard web (React + Vite, diseño de mac-talento360-demo, tema claro/oscuro), servido por nginx en Docker
@@ -44,6 +44,10 @@ docker compose exec backend node packages/api/dist/seed-demo.js
 
 # Servidor MCP por stdio para el agente, sobre los mismos datos:
 docker compose run --rm -T mcp
+
+# Servidor MCP por Streamable HTTP (sin `docker compose run`):
+docker compose --profile mcp up mcp-http
+# endpoint: http://localhost:8788/mcp
 ```
 
 Sin `LINKEDIN_ACCESS_TOKEN` todo funciona salvo publicar: el dashboard lo indica y la ejecución devuelve un
@@ -54,6 +58,8 @@ Para conectar un cliente MCP (por ejemplo OpenCode) al contenedor:
 ```json
 { "command": "docker", "args": ["compose", "-f", "/ruta/a/social-pilot/docker-compose.yml", "run", "--rm", "-T", "mcp"] }
 ```
+
+O por HTTP (Streamable HTTP, stateless), apuntando el cliente a `http://localhost:8788/mcp`.
 
 ## Credenciales desde el dashboard
 
@@ -72,6 +78,7 @@ corepack pnpm install
 corepack pnpm dev:api     # API en http://127.0.0.1:8787
 corepack pnpm dev:web     # dashboard en http://localhost:5173 (proxy de /api)
 corepack pnpm start:mcp   # servidor MCP por stdio
+corepack pnpm start:mcp:http   # servidor MCP por Streamable HTTP en http://127.0.0.1:8788/mcp
 ```
 
 ## Redes sociales soportadas

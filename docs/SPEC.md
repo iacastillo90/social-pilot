@@ -46,6 +46,8 @@ Referencias: [Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/co
 
 Los esquemas de entrada y salida viven en `packages/core/src/schemas/tools.ts` con Zod. Todos usan `.strict()`, así que un campo desconocido como `confirm` es rechazado. Los contratos se declaran en `packages/mcp-server/src/tools/contracts.ts`; la lógica está implementada en `packages/mcp-server/src/index.ts`.
 
+El servidor MCP se expone por stdio (`dist/main.js`) y por Streamable HTTP en modo stateless (`dist/http-main.js`, `POST /mcp`, sin sesiones). Ambos comparten los mismos stores y reglas; ninguna herramienta aprueba.
+
 | Herramienta | Entrada | Salida | Efecto |
 | --- | --- | --- | --- |
 | `linkedin_get_quota_status` | `{}` | fecha, zona, límites, usados, restantes | Ninguno; solo lectura |

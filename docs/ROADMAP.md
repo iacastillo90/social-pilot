@@ -23,10 +23,11 @@ Objetivo: levantar todo con `docker compose up` y operar el flujo desde el naveg
 - Dashboard web (`apps/dashboard`): resumen, cola de aprobaciones (aprobar, rechazar y publicar),
   historial de publicaciones, conversaciones, cambios de perfil, auditoría y cupos.
 - `docker-compose.yml` con backend, web y servidor MCP por stdio que comparten un volumen de datos.
+- Servidor MCP por Streamable HTTP (`packages/mcp-server/src/http.ts`) para conectar el agente al
+  contenedor sin `docker compose run`.
 
 Pendiente dentro de la fase: migrar el adapter de `/v2/posts` a `/rest/posts` con cabecera
-`LinkedIn-Version`, y exponer el MCP también por HTTP (Streamable HTTP) para que el agente pilot-dev se
-conecte al contenedor sin `docker compose run`.
+`LinkedIn-Version`.
 
 ## Fase 2: perfil a partir del CV e información pública
 
