@@ -16,6 +16,11 @@ services:
         required: false
     environment:
       SOCIAL_PILOT_STORAGE_DIR: /data
+      # URL del dashboard tal como la abre el navegador (redirect de OAuth de LinkedIn).
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${DASHBOARD_PORT:-8090}}
+    extra_hosts:
+      # Permite usar servicios del equipo anfitrión, como FreeLLMAPI en el puerto 3001.
+      - "host.docker.internal:host-gateway"
     volumes:
       - social-pilot-data:/data
     restart: unless-stopped
@@ -38,6 +43,8 @@ services:
       target: backend
     profiles: ["mcp"]
     command: ["node", "packages/mcp-server/dist/main.js"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     stdin_open: true
     env_file:
       - path: .env

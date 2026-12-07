@@ -28,6 +28,8 @@ export type ServerDependencies = {
   quotaStore?: QuotaStore | undefined;
   draftLog?: DraftLog | undefined;
   adapter?: Adapter | undefined;
+  /** Arma el adapter en cada ejecución (credenciales guardadas desde el dashboard). */
+  resolvePublisher?: (() => Promise<Adapter | undefined>) | undefined;
 };
 
 type ToolResult = {
@@ -64,6 +66,7 @@ export function createToolHandlers(deps: ServerDependencies): ToolHandlers {
     quotaStore,
     draftLog: deps.draftLog,
     publisher: deps.adapter,
+    resolvePublisher: deps.resolvePublisher,
   });
 
   return {
@@ -136,6 +139,7 @@ export function createMcpServer(deps?: ServerDependencies): Server {
     quotaStore: deps?.quotaStore ?? createQuotaStore(),
     draftLog: deps?.draftLog ?? createDraftLog(),
     adapter: deps?.adapter,
+    resolvePublisher: deps?.resolvePublisher,
   });
 
   const server = new McpServer({ name: MCP_SERVER_NAME, version: "0.1.0" }, { capabilities: { tools: {} } });

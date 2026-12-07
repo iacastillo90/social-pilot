@@ -3,6 +3,7 @@ import http from "node:http";
 
 import { z } from "zod";
 
+import { createSettings, SettingsError } from "./settings.js";
 import {
   ActionService,
   linkedinDraftPostInputSchema,
@@ -10,6 +11,7 @@ import {
   PENDING_ACTION_STATUSES,
   QuotaExceededError,
   type ApprovalsStore,
+  type CredentialsStore,
   type AuditLog,
   type DraftLog,
   type PendingAction,
@@ -23,6 +25,15 @@ export type ApiDependencies = {
   quotaStore: QuotaStore;
   draftLog: DraftLog;
   publisher?: PostPublisher | undefined;
+  /** Arma el adapter en cada ejecución (credenciales guardadas o variables de entorno). */
+  resolvePublisher?: (() => Promise<PostPublisher | undefined>) | undefined;
+  /** Credenciales cifradas editables desde el dashboard. */
+  credentials?: CredentialsStore | undefined;
+  /** URL pública del dashboard (redirect de OAuth). */
+  publicUrl?: string | undefined;
+  /** Solo para tests: fetch hacia proveedores externos. */
+  fetchFn?: typeof fetch | undefined;
+  linkedinUrls?: { auth?: string; token?: string; api?: string } | undefined;
   /** Si se define, todas las rutas /api (salvo /api/health) exigen `Authorization: Bearer <token>`. */
   authToken?: string | undefined;
 };
@@ -113,7 +124,21 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
     quotaStore: deps.quotaStore,
     draftLog: deps.draftLog,
     publisher: deps.publisher,
+    resolvePublisher: deps.resolvePublisher,
   });
+
+  const settings = deps.credentials
+    ? createSettings({
+        credentials: deps.credentials,
+        publicUrl: deps.publicUrl ?? "http://localhost:8090",
+        ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}),
+        ...(deps.linkedinUrls?.auth ? { linkedinAuthUrl: deps.linkedinUrls.auth } : {}),
+        ...(deps.linkedinUrls?.token ? { linkedinTokenUrl: deps.linkedinUrls.token } : {}),
+        ...(deps.linkedinUrls?.api ? { linkedinApiUrl: deps.linkedinUrls.api } : {}),
+      })
+    : undefined;
+
+  const publishingEnabled = async () => Boolean(await service.getPublisher().catch(() => undefined));
 
   async function route(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -129,6 +154,16 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       return;
     }
 
+    // Vuelta desde LinkedIn: es una navegación del navegador, sin cabecera de
+    // autorización. La protege el parámetro state de un solo uso.
+    if (method === "GET" && url.pathname === "/api/oauth/linkedin/callback") {
+      if (!settings) throw new HttpError(404, "Not found");
+      const location = await settings.finishLinkedinOAuth(url);
+      res.writeHead(302, { Location: location, "Cache-Control": "no-store" });
+      res.end();
+      return;
+    }
+
     if (deps.authToken && !tokensMatch(deps.authToken, req.headers.authorization)) {
       throw new HttpError(401, "Missing or invalid dashboard token");
     }
@@ -140,7 +175,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       send(res, 200, {
         timezone: config.timezone,
         actionTtlMinutes: config.actionTtlMinutes,
-        publishingEnabled: Boolean(deps.publisher),
+        publishingEnabled: await publishingEnabled(),
         authRequired: Boolean(deps.authToken),
       });
       return;
@@ -162,12 +197,35 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       send(res, 200, {
         counts,
         quota,
-        publishingEnabled: Boolean(deps.publisher),
+        publishingEnabled: await publishingEnabled(),
         conversations: drafts.filter((d) => d.kind === "message_reply").length,
         profileChanges: drafts.filter((d) => d.kind === "profile_update").length,
         recentAudit: audit.slice(-8).reverse(),
       });
       return;
+    }
+
+    if (parts[1] === "settings" || parts[1] === "oauth") {
+      if (!settings) throw new HttpError(404, "Not found");
+      const path = parts.slice(1).join("/");
+      if (method === "GET" && path === "settings") return send(res, 200, await settings.view());
+      if (method === "PUT" && path === "settings/llm") return send(res, 200, await settings.updateLlm(await readJson(req)));
+      if (method === "POST" && path === "settings/llm/test") {
+        await readJson(req);
+        return send(res, 200, await settings.testLlm());
+      }
+      if (method === "PUT" && parts[2] === "networks" && parts[3] && parts.length === 4) {
+        return send(res, 200, await settings.updateNetwork(parts[3], await readJson(req)));
+      }
+      if (method === "POST" && parts[2] === "networks" && parts[3] && parts[4] === "test") {
+        await readJson(req);
+        return send(res, 200, await settings.testNetwork(parts[3]));
+      }
+      if (method === "POST" && path === "oauth/linkedin/start") {
+        await readJson(req);
+        return send(res, 200, await settings.startLinkedinOAuth());
+      }
+      throw new HttpError(404, "Not found");
     }
 
     if (key === "GET /quota") {
@@ -240,7 +298,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
 
   return (req, res) => {
     route(req, res).catch((error: unknown) => {
-      if (error instanceof HttpError) {
+      if (error instanceof HttpError || error instanceof SettingsError) {
         send(res, error.status, { error: error.message });
       } else if (error instanceof z.ZodError) {
         send(res, 400, { error: "Invalid request", issues: error.issues });

@@ -11,6 +11,8 @@ export type OfficialApiConfig = {
   apiVersion?: string;
   fetchFn?: typeof fetch;
   backoffDelayMs?: number;
+  /** Se llama cuando el token se renovó, para persistir el nuevo par. */
+  onTokenRefresh?: (tokens: { accessToken: string; refreshToken?: string }) => Promise<void> | void;
 };
 
 export class OfficialApiAdapterImpl implements OfficialApiAdapter {
@@ -71,6 +73,11 @@ export class OfficialApiAdapterImpl implements OfficialApiAdapter {
     if (data.refresh_token) {
       this.refreshToken = data.refresh_token;
     }
+
+    await this.config.onTokenRefresh?.({
+      accessToken: this.accessToken,
+      ...(this.refreshToken ? { refreshToken: this.refreshToken } : {}),
+    });
 
     return this.accessToken;
   }

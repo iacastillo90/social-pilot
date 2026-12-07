@@ -1,3 +1,5 @@
+import type { CredentialsStore } from "@social-pilot/core";
+
 import type { OfficialApiAdapter } from "./interfaces.js";
 import { OfficialApiAdapterImpl } from "./official-api/index.js";
 
@@ -14,4 +16,34 @@ export function createPublisherFromEnv(env: NodeJS.ProcessEnv = process.env): Of
     accessToken,
     ...(env.LINKEDIN_AUTHOR_URN ? { authorUrn: env.LINKEDIN_AUTHOR_URN } : {}),
   });
+}
+
+/**
+ * Devuelve una función que arma el adapter en cada ejecución. Las credenciales
+ * de LinkedIn guardadas desde el dashboard tienen prioridad sobre las variables
+ * de entorno. Si el token se renueva, el nuevo se guarda cifrado.
+ */
+export function createPublisherResolver(
+  credentials: CredentialsStore,
+  env: NodeJS.ProcessEnv = process.env,
+): () => Promise<OfficialApiAdapter | undefined> {
+  return async () => {
+    const stored = (await credentials.read()).networks.linkedin ?? {};
+    if (!stored.accessToken) {
+      return createPublisherFromEnv(env);
+    }
+    return new OfficialApiAdapterImpl({
+      accessToken: stored.accessToken,
+      ...(stored.refreshToken ? { refreshToken: stored.refreshToken } : {}),
+      ...(stored.clientId ? { clientId: stored.clientId } : {}),
+      ...(stored.clientSecret ? { clientSecret: stored.clientSecret } : {}),
+      ...(stored.authorUrn ? { authorUrn: stored.authorUrn } : {}),
+      onTokenRefresh: async (tokens) => {
+        await credentials.updateNetwork("linkedin", {
+          accessToken: tokens.accessToken,
+          ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
+        });
+      },
+    });
+  };
 }

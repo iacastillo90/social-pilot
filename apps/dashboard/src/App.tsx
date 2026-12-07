@@ -12,8 +12,17 @@ import {
   type Draft,
   type Quota,
 } from "./api";
+import { SettingsView } from "./Settings";
 
-type View = "resumen" | "aprobaciones" | "publicaciones" | "conversaciones" | "perfil" | "auditoria" | "cupos";
+type View =
+  | "resumen"
+  | "aprobaciones"
+  | "publicaciones"
+  | "conversaciones"
+  | "perfil"
+  | "auditoria"
+  | "cupos"
+  | "configuracion";
 
 const VIEWS: { id: View; label: string }[] = [
   { id: "resumen", label: "Resumen" },
@@ -23,6 +32,7 @@ const VIEWS: { id: View; label: string }[] = [
   { id: "perfil", label: "Cambios de perfil" },
   { id: "auditoria", label: "Auditoría" },
   { id: "cupos", label: "Cupos" },
+  { id: "configuracion", label: "Configuración" },
 ];
 
 const STATUS_LABEL: Record<ActionStatus, string> = {
@@ -55,7 +65,7 @@ const TYPE_LABEL: Record<string, string> = {
 const SECTION_LABEL: Record<string, string> = { headline: "Titular", about: "Acerca de", experience: "Experiencia" };
 
 function currentView(): View {
-  const id = window.location.hash.replace("#/", "") as View;
+  const id = window.location.hash.replace("#/", "").split("?")[0] as View;
   return VIEWS.some((v) => v.id === id) ? id : "resumen";
 }
 
@@ -154,8 +164,8 @@ function OverviewView({ go }: { go: (v: View) => void }) {
         )}
         {!data.publishingEnabled && (
           <p className="notice">
-            La publicación está desactivada porque falta <code>LINKEDIN_ACCESS_TOKEN</code>. Puedes revisar y aprobar
-            borradores, pero no se publicarán hasta configurar el token.
+            La publicación está desactivada porque LinkedIn no está conectado. Puedes revisar y aprobar borradores, y
+            conectar tu cuenta en <a href="#/configuracion">Configuración</a>.
           </p>
         )}
       </section>
@@ -310,7 +320,9 @@ function PostCard({
                 {busy === "execute" ? "Publicando…" : "Publicar en LinkedIn"}
               </button>
             ) : (
-              <span className="muted small">El asistente la publicará cuando haya token configurado.</span>
+              <span className="muted small">
+                Se publicará cuando conectes LinkedIn en <a href="#/configuracion">Configuración</a>.
+              </span>
             ))}
         </div>
       </footer>
@@ -662,6 +674,7 @@ export function App() {
         {view === "perfil" && <ProfileView />}
         {view === "auditoria" && <AuditView />}
         {view === "cupos" && <QuotaView />}
+        {view === "configuracion" && <SettingsView />}
       </main>
     </div>
   );

@@ -1,6 +1,7 @@
 export * from "./approvals/index.js";
 export * from "./audit/index.js";
 export * from "./config/index.js";
+export * from "./credentials/index.js";
 export * from "./drafts/index.js";
 export * from "./errors.js";
 export * from "./quota/index.js";
