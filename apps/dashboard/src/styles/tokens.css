@@ -1,0 +1,89 @@
+/*
+  Social Pilot · tokens
+  Sistema de diseño tomado de mac-talento360-demo: neutros cálidos, un solo color de
+  marca (azul marino) y color de estado solo donde comunica algo. Tema claro, oscuro
+  o del sistema con light-dark(). La fuente Geist se importa en main.tsx.
+*/
+
+:root {
+  color-scheme: light dark;
+
+  /* superficie */
+  --bg:        light-dark(#f7f6f3, #0f1013);
+  --surface:   light-dark(#ffffff, #16181c);
+  --surface-2: light-dark(#fbfaf8, #1b1d22);
+  --sunken:    light-dark(#f0eee9, #0b0c0e);
+  --hover:     light-dark(#f2f0eb, #1f2228);
+  --line:      light-dark(#e6e3dc, #25282e);
+  --line-2:    light-dark(#d6d2c9, #33373f);
+
+  /* tinta */
+  --ink:   light-dark(#17191e, #ecedef);
+  --ink-2: light-dark(#454951, #b9bdc5);
+  --muted: light-dark(#73767e, #8b9099);
+
+  /* marca: azul marino del logo */
+  --brand:       light-dark(#13294b, #dfe6f3);
+  --brand-hover: light-dark(#0c1d38, #ffffff);
+  --on-brand:    light-dark(#ffffff, #10213d);
+  --brand-tint:  light-dark(#e9edf4, #1d2433);
+  --brand-line:  light-dark(#c8d1e0, #34405a);
+  --logo:        light-dark(#13294b, #f2f4f8);
+
+  /* estados */
+  --ok:        light-dark(#2d6e4f, #7cc4a0);
+  --ok-bg:     light-dark(#e7f1eb, #16261e);
+  --warn:      light-dark(#8f5d12, #e0b26a);
+  --warn-bg:   light-dark(#f6eedf, #2a2215);
+  --bad:       light-dark(#a8382c, #f0968a);
+  --bad-bg:    light-dark(#f7e7e4, #2e1a18);
+  --info:      light-dark(#36507e, #a9bde0);
+  --info-bg:   light-dark(#e8edf5, #1a2130);
+  --person:    light-dark(#99461f, #f0a77f);
+  --person-bg: light-dark(#f6e8df, #2e1e16);
+
+  /* chat */
+  --bubble-in:  light-dark(#ffffff, #1e2126);
+  --bubble-bot: light-dark(#e9edf4, #1f2737);
+  --bubble-me:  light-dark(#f4e9e1, #2c2119);
+  --thread-bg:  light-dark(#f2f0eb, #0c0d10);
+
+  /* canales: tonos apagados, no los de cada marca */
+  --ch-whatsapp:  light-dark(#2d6e4f, #7cc4a0);
+  --ch-instagram: light-dark(#8e3b62, #e19bbd);
+  --ch-tiktok:    light-dark(#2b2d33, #d8dade);
+  --ch-facebook:  light-dark(#36507e, #a9bde0);
+  --ch-email:     light-dark(#5d5470, #c1b8d6);
+
+  /* forma */
+  --r-sm: 6px;
+  --r: 10px;
+  --r-lg: 14px;
+  --shadow-1: 0 1px 0 light-dark(rgba(23, 25, 30, .04), rgba(0, 0, 0, .3));
+  --shadow-pop: 0 12px 32px -8px light-dark(rgba(23, 25, 30, .18), rgba(0, 0, 0, .6)), 0 0 0 1px var(--line);
+
+  /* tipografía */
+  --font: 'Geist Variable', 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs: 14.5px;
+  --fs-md: 16px;
+  --fs-lg: 19px;
+  --fs-xl: clamp(24px, 2.4vw, 30px);
+
+  /* movimiento */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --t-press: 120ms;
+  --t-fast: 160ms;
+  --t: 220ms;
+  --t-slow: 320ms;
+
+  /* layout */
+  --side-w: 240px;
+  --top-h: 60px;
+  --tab-h: 62px;
+}
+:root[data-theme='light'] { color-scheme: light }
+:root[data-theme='dark'] { color-scheme: dark }
