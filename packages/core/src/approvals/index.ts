@@ -21,6 +21,8 @@ export type PendingAction = {
   rejectionReason?: string;
   editedAt?: string;
   editedBy?: string;
+  /** Hora en que el humano pidió publicarla. La ejecuta el programador de la API. */
+  scheduledFor?: string;
   executedAt?: string;
   result?: unknown;
   error?: string;
@@ -41,7 +43,15 @@ export type DecisionOptions = {
   expectedHash?: string;
   /** Solo para reject: por qué no sirvió. */
   reason?: string;
+  /**
+   * Solo para approve: publicar en esta fecha (ISO). La vigencia se extiende hasta
+   * una hora después, porque el humano eligió esa hora de forma explícita.
+   */
+  scheduledFor?: string;
 };
+
+/** Margen después de la hora programada para que el programador alcance a publicar. */
+export const SCHEDULE_GRACE_MS = 60 * 60 * 1000;
 
 export type EditOptions = {
   by?: string;
@@ -61,6 +71,8 @@ export interface ApprovalsStore {
    * nuevo con el hash nuevo. No aprueba nada.
    */
   edit(id: string, payload: unknown, options?: EditOptions): Promise<PendingAction>;
+  /** Quita la hora programada de una acción aprobada; sigue aprobada para publicarla a mano. */
+  unschedule(id: string): Promise<PendingAction>;
   /**
    * Reserva una acción aprobada para ejecutarla: verifica estado, vigencia e
    * integridad del hash y la pasa a "executing" de forma persistente, de modo que
@@ -164,8 +176,18 @@ class FileApprovalsStore implements ApprovalsStore {
       if (computePayloadHash(action.payload) !== action.payloadHash) {
         throw new Error(`Cannot approve action: payload integrity check failed`);
       }
+      let schedule: Partial<PendingAction> = {};
+      if (options.scheduledFor !== undefined) {
+        const at = new Date(options.scheduledFor);
+        if (Number.isNaN(at.getTime()) || at.getTime() <= now.getTime()) {
+          throw new Error(`Cannot approve action: scheduled time must be in the future`);
+        }
+        const until = new Date(Math.max(new Date(action.expiresAt).getTime(), at.getTime() + SCHEDULE_GRACE_MS));
+        schedule = { scheduledFor: at.toISOString(), expiresAt: until.toISOString() };
+      }
       return {
         ...action,
+        ...schedule,
         status: "approved",
         approvedAt: now.toISOString(),
         ...(options.by ? { approvedBy: options.by } : {}),
@@ -204,6 +226,17 @@ class FileApprovalsStore implements ApprovalsStore {
         editedAt: now.toISOString(),
         ...(options.by ? { editedBy: options.by } : {}),
       };
+    });
+  }
+
+  async unschedule(id: string): Promise<PendingAction> {
+    return this.mutate(id, (action) => {
+      if (action.status !== "approved" || !action.scheduledFor) {
+        throw new Error(`Cannot unschedule action: action is not scheduled`);
+      }
+      const { scheduledFor: _removed, ...rest } = action;
+      void _removed;
+      return rest;
     });
   }
 

@@ -54,6 +54,7 @@ const decisionSchema = z
     payloadHash: z.string().regex(/^[0-9a-f]{64}$/),
     reviewer: z.string().min(1).max(100).optional(),
     reason: z.string().min(1).max(200).optional(),
+    scheduledFor: z.string().datetime({ offset: true }).optional(),
   })
   .strict();
 
@@ -149,6 +150,8 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
     : undefined;
 
   const publishingEnabled = async () => Boolean(await service.getPublisher().catch(() => undefined));
+  const assistantConfigured = async () =>
+    Boolean((await deps.credentials?.readMasked().catch(() => undefined))?.llm.provider?.set);
 
   async function route(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -186,6 +189,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
         timezone: config.timezone,
         actionTtlMinutes: config.actionTtlMinutes,
         publishingEnabled: await publishingEnabled(),
+        assistantConfigured: await assistantConfigured(),
         authRequired: Boolean(deps.authToken),
       });
       return;
@@ -302,7 +306,16 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       if (method === "POST" && id && (verb === "approve" || verb === "reject")) {
         const body = decisionSchema.parse(await readJson(req));
         const by = `${body.reviewer ?? "sin nombre"} (dashboard)`;
-        const options = { by, expectedHash: body.payloadHash, ...(body.reason ? { reason: body.reason } : {}) };
+        if (verb === "reject" && body.scheduledFor) throw new HttpError(400, "scheduledFor only applies to approve");
+        if (body.scheduledFor && new Date(body.scheduledFor).getTime() > Date.now() + 30 * 864e5) {
+          throw new HttpError(400, "scheduledFor must be within 30 days");
+        }
+        const options = {
+          by,
+          expectedHash: body.payloadHash,
+          ...(body.reason ? { reason: body.reason } : {}),
+          ...(body.scheduledFor ? { scheduledFor: body.scheduledFor } : {}),
+        };
         const action = verb === "approve" ? await service.approve(id, options) : await service.reject(id, options);
         send(res, 200, present(action));
         return;
@@ -318,6 +331,12 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
           { by, expectedHash: body.payloadHash },
         );
         send(res, 200, present(action));
+        return;
+      }
+
+      if (method === "POST" && id && verb === "unschedule") {
+        await readJson(req);
+        send(res, 200, present(await deps.approvalsStore.unschedule(id)));
         return;
       }
 

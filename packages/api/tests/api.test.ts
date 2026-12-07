@@ -128,6 +128,31 @@ describe("dashboard API", () => {
     expect((await post(`${base}/drafts/nope/done`, {})).status).toBe(404);
   });
 
+  it("approves with a schedule, validates the time, and unschedules", async () => {
+    await start();
+    const created = await json(post(`${base}/posts`, { text: "Para el lunes", visibility: "PUBLIC" }));
+    const far = new Date(Date.now() + 40 * 864e5).toISOString();
+    expect((await post(`${base}/actions/${created.id}/approve`, { payloadHash: created.payloadHash, scheduledFor: far })).status).toBe(400);
+    expect((await post(`${base}/actions/${created.id}/approve`, { payloadHash: created.payloadHash, scheduledFor: "mañana" })).status).toBe(400);
+    expect((await post(`${base}/actions/${created.id}/reject`, { payloadHash: created.payloadHash, scheduledFor: far })).status).toBe(400);
+
+    const at = new Date(Date.now() + 2 * 864e5).toISOString();
+    const approved = await json(post(`${base}/actions/${created.id}/approve`, { payloadHash: created.payloadHash, scheduledFor: at }));
+    expect(approved.status).toBe("approved");
+    expect(approved.scheduledFor).toBe(at);
+    expect(adapter.calls).toHaveLength(0);
+
+    const un = await json(post(`${base}/actions/${created.id}/unschedule`, {}));
+    expect(un.scheduledFor).toBeUndefined();
+    expect((await post(`${base}/actions/${created.id}/unschedule`, {})).status).toBe(409);
+  });
+
+  it("reports whether the assistant is configured", async () => {
+    await start();
+    const config = await json(fetch(`${base}/config`));
+    expect(config.assistantConfigured).toBe(false);
+  });
+
   it("rejects a pending action", async () => {
     await start();
     const created = await json(post(`${base}/posts`, { text: "Hola", visibility: "PUBLIC" }));

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { humanError } from "../src/api";
-import { formatDay, isExpiringSoon, personName, timeLeft } from "../src/format";
+import { formatDay, formatWhen, isExpiringSoon, personName, scheduleSuggestions, timeLeft, toLocalInput } from "../src/format";
 
 describe("humanError", () => {
   it("translates backend errors into Spanish with a next step", () => {
@@ -45,5 +45,24 @@ describe("expiry", () => {
 
   it("formats a calendar day without shifting it by time zone", () => {
     expect(formatDay("2026-12-07")).toMatch(/7 de diciembre/);
+  });
+});
+
+describe("scheduling helpers", () => {
+  it("suggests tonight only when there is time left, plus tomorrow and Monday", () => {
+    const wedMorning = new Date(2026, 11, 9, 10, 0); // miércoles
+    expect(scheduleSuggestions(wedMorning).map((s) => s.label)).toEqual(["Hoy, 18:00", "Mañana, 9:00", "Lunes, 9:00"]);
+    const wedLate = new Date(2026, 11, 9, 17, 45);
+    expect(scheduleSuggestions(wedLate).map((s) => s.label)).toEqual(["Mañana, 9:00", "Lunes, 9:00"]);
+    const sundayNight = new Date(2026, 11, 13, 20, 0);
+    expect(scheduleSuggestions(sundayNight).map((s) => s.label)).toEqual(["Mañana, 9:00"]);
+    for (const s of scheduleSuggestions(wedMorning)) expect(s.at.getTime()).toBeGreaterThan(wedMorning.getTime());
+  });
+
+  it("formats when a post goes out in plain words", () => {
+    const now = new Date(2026, 11, 9, 10, 0);
+    expect(formatWhen(new Date(2026, 11, 9, 18, 0).toISOString(), now)).toMatch(/^hoy a las/);
+    expect(formatWhen(new Date(2026, 11, 10, 9, 0).toISOString(), now)).toMatch(/^mañana a las/);
+    expect(toLocalInput(new Date(2026, 0, 5, 7, 3))).toBe("2026-01-05T07:03");
   });
 });

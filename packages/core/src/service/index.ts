@@ -89,6 +89,8 @@ export class ActionService {
     threadId: string;
     message: string;
     tone?: "neutral" | "warm" | "direct" | undefined;
+    receivedMessage?: string | undefined;
+    contactName?: string | undefined;
   }): Promise<{ draft: string; note: string }> {
     await this.consumeDraftQuota("message_reply");
 
@@ -107,6 +109,8 @@ export class ActionService {
       input: input.message,
       draft,
       ...(input.tone ? { tone: input.tone } : {}),
+      ...(input.receivedMessage ? { receivedMessage: input.receivedMessage } : {}),
+      ...(input.contactName ? { contactName: input.contactName } : {}),
     };
     await this.deps.draftLog?.record(record);
 
@@ -117,6 +121,7 @@ export class ActionService {
     section: "headline" | "about" | "experience";
     proposedText: string;
     rationale?: string | undefined;
+    currentText?: string | undefined;
   }): Promise<{ draft: string; note: string }> {
     await this.consumeDraftQuota("profile_update");
 
@@ -131,6 +136,7 @@ export class ActionService {
       proposedText: input.proposedText,
       draft,
       ...(input.rationale ? { rationale: input.rationale } : {}),
+      ...(input.currentText ? { currentText: input.currentText } : {}),
     };
     await this.deps.draftLog?.record(record);
 
@@ -139,7 +145,12 @@ export class ActionService {
 
   async approve(id: string, options: DecisionOptions & { by: string }): Promise<PendingAction> {
     const action = await this.deps.approvalsStore.approve(id, options);
-    await this.audit(action, "approved", `User ${options.by} approve`, options.by);
+    await this.audit(
+      action,
+      "approved",
+      `User ${options.by} approve${action.scheduledFor ? ` (scheduled for ${action.scheduledFor})` : ""}`,
+      options.by,
+    );
     return action;
   }
 
@@ -162,6 +173,28 @@ export class ActionService {
     );
     await this.audit(action, "edited", `User ${options.by} edit`, options.by);
     return action;
+  }
+
+  /**
+   * Publica las acciones aprobadas cuya hora programada ya llegó. Si no hay
+   * LinkedIn conectado no hace nada: quedan aprobadas y se ven como pendientes de
+   * conexión. Devuelve cuántas publicó y los errores, que quedan auditados.
+   */
+  async executeDue(now = new Date()): Promise<{ executed: string[]; failed: { id: string; error: string }[] }> {
+    const due = (await this.deps.approvalsStore.list("approved")).filter(
+      (a) => a.scheduledFor && new Date(a.scheduledFor).getTime() <= now.getTime() && new Date(a.expiresAt) > now,
+    );
+    const result = { executed: [] as string[], failed: [] as { id: string; error: string }[] };
+    if (due.length === 0 || !(await this.getPublisher())) return result;
+    for (const action of due) {
+      try {
+        await this.execute(action.id, "programada");
+        result.executed.push(action.id);
+      } catch (error) {
+        result.failed.push({ id: action.id, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return result;
   }
 
   /**

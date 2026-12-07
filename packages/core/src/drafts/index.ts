@@ -17,6 +17,9 @@ export type MessageReplyDraft = {
   /** Texto de entrada que el agente usó (mensaje recibido o intención). */
   input: string;
   tone?: "neutral" | "warm" | "direct";
+  /** Mensaje recibido, si el agente lo entregó, para mostrar el contexto. */
+  receivedMessage?: string;
+  contactName?: string;
   draft: string;
   /** Cuándo el humano marcó la respuesta como enviada. */
   doneAt?: string;
@@ -29,6 +32,8 @@ export type ProfileUpdateDraft = {
   section: "headline" | "about" | "experience";
   proposedText: string;
   rationale?: string;
+  /** Texto que hay hoy en el perfil, si el humano o el agente lo entregó, para comparar. */
+  currentText?: string;
   draft: string;
   /** Cuándo el humano marcó el cambio como aplicado en LinkedIn. */
   doneAt?: string;

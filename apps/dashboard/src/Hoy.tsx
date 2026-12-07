@@ -1,8 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Check, Copy, PenLine, Send, X } from "lucide-react";
+import { CalendarClock, Check, CircleCheck, Circle, Copy, ExternalLink, PenLine, Send, X } from "lucide-react";
 
 import { api, getName, type Action, type AppConfig, type Draft, type PostPayload } from "./api";
-import { Empty, ErrorNote, Loading, Pill, isExpiringSoon, timeLeft, useLoad, type ToastFn } from "./ui";
+import {
+  Empty,
+  ErrorNote,
+  Loading,
+  Pill,
+  formatWhen,
+  isExpiringSoon,
+  scheduleSuggestions,
+  timeLeft,
+  toLocalInput,
+  useLoad,
+  type ToastFn,
+} from "./ui";
 
 /*
  * Hoy: una sola bandeja con todo lo que espera una decisión del cliente.
@@ -18,6 +30,7 @@ const TONE_LABEL: Record<string, string> = { warm: "Cálido", direct: "Directo",
 export const REJECT_REASONS = ["Muy largo", "No es mi tono", "Tema equivocado", "Tiene errores"];
 
 type Filter = "todo" | "posts" | "replies" | "profile";
+type Decision = "approve" | "reject" | "publish" | "schedule";
 
 type Item =
   | { key: string; kind: "post"; at: string; action: Action }
@@ -131,17 +144,44 @@ function PostPreview({ action, name, editing, onSave, onCancel }: {
   );
 }
 
+function SchedulePicker({ onPick, onCancel, publishing }: { onPick: (iso: string) => void; onCancel: () => void; publishing: boolean }) {
+  const suggestions = scheduleSuggestions();
+  const [custom, setCustom] = useState(toLocalInput(suggestions[0]?.at ?? new Date(Date.now() + 864e5)));
+  const min = toLocalInput(new Date(Date.now() + 5 * 60000));
+  const max = toLocalInput(new Date(Date.now() + 30 * 864e5));
+  const customDate = new Date(custom);
+  const valid = !Number.isNaN(customDate.getTime()) && customDate.getTime() > Date.now() + 60000 && customDate.getTime() < Date.now() + 30 * 864e5;
+  return (
+    <div className="schedule" role="group" aria-label="¿Cuándo la publico?">
+      <span className="muted">¿Cuándo la publico?</span>
+      {suggestions.map((s) => (
+        <button key={s.label} className="chip" onClick={() => onPick(s.at.toISOString())}>
+          {s.label}
+        </button>
+      ))}
+      <label className="sr" htmlFor="schedule-at">Otra fecha y hora</label>
+      <input id="schedule-at" type="datetime-local" value={custom} min={min} max={max} onChange={(e) => setCustom(e.target.value)} />
+      <button className="btn primary sm" disabled={!valid} onClick={() => onPick(customDate.toISOString())}>
+        Programar
+      </button>
+      <button className="link" onClick={onCancel}>Cancelar</button>
+      {!publishing && <small className="muted schedule-note">Conecta LinkedIn antes de esa hora para que se publique.</small>}
+    </div>
+  );
+}
+
 function PostItem({ action, config, name, first, onDecide, onEdited, toast }: {
   action: Action;
   config: AppConfig | null;
   name: string;
   first: boolean;
-  onDecide: (kind: "approve" | "reject" | "publish", reason?: string) => void;
+  onDecide: (kind: Decision, extra?: string) => void;
   onEdited: () => void;
   toast: ToastFn;
 }) {
   const [editing, setEditing] = useState(false);
   const [rejecting, setRejecting] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
   const publishing = Boolean(config?.publishingEnabled);
   const pending = action.status === "pending";
 
@@ -190,7 +230,10 @@ function PostItem({ action, config, name, first, onDecide, onEdited, toast }: {
       />
       {!editing && (
         <footer className="ic-a">
-          {pending && !rejecting && (
+          {pending && scheduling && (
+            <SchedulePicker publishing={publishing} onCancel={() => setScheduling(false)} onPick={(iso) => onDecide("schedule", iso)} />
+          )}
+          {pending && !rejecting && !scheduling && (
             <>
               <button className="btn ghost danger" onClick={() => setRejecting(true)}>
                 <X size={15} /> Rechazar
@@ -199,6 +242,9 @@ function PostItem({ action, config, name, first, onDecide, onEdited, toast }: {
                 <PenLine size={15} /> Editar
               </button>
               <span className="grow" />
+              <button className="btn ghost" onClick={() => setScheduling(true)}>
+                <CalendarClock size={15} /> Programar
+              </button>
               <button className="btn primary" onClick={() => onDecide(publishing ? "publish" : "approve")}>
                 {publishing ? <Send size={15} /> : <Check size={15} />} {publishing ? "Aprobar y publicar" : "Aprobar"}
               </button>
@@ -259,10 +305,16 @@ function ReplyItem({ draft, onDone, toast }: { draft: Extract<Draft, { kind: "me
   return (
     <article className="inbox-card s-reply" aria-label="Respuesta a un mensaje">
       <header className="ic-h">
-        <Pill tone="info">Respuesta para enviar</Pill>
+        <Pill tone="info">{draft.contactName ? `Respuesta para ${draft.contactName}` : "Respuesta para enviar"}</Pill>
         {draft.tone && <small className="muted">Tono {TONE_LABEL[draft.tone]?.toLowerCase() ?? draft.tone}</small>}
       </header>
-      <div className="bubble">{draft.draft}</div>
+      {draft.receivedMessage && (
+        <div className="bubble in" aria-label="Mensaje recibido">
+          <small>{draft.contactName ?? "Te escribieron"}</small>
+          {draft.receivedMessage}
+        </div>
+      )}
+      <div className="bubble me" aria-label="Respuesta sugerida">{draft.draft}</div>
       <p className="ic-note">LinkedIn no deja enviar mensajes desde aquí: cópiala, envíala en LinkedIn y márcala como enviada.</p>
       <footer className="ic-a">
         <CopyButton text={draft.draft} toast={toast} />
@@ -281,10 +333,26 @@ function ProfileItem({ draft, onDone, toast }: { draft: Extract<Draft, { kind: "
       <header className="ic-h">
         <Pill tone="ok">Cambio de perfil · {SECTION_LABEL[draft.section]}</Pill>
       </header>
-      <p className="post-text">{draft.proposedText}</p>
+      {draft.currentText ? (
+        <div className="compare">
+          <div>
+            <small>Hoy en tu perfil</small>
+            <p>{draft.currentText}</p>
+          </div>
+          <div className="new">
+            <small>Propuesto</small>
+            <p>{draft.proposedText}</p>
+          </div>
+        </div>
+      ) : (
+        <p className="post-text">{draft.proposedText}</p>
+      )}
       {draft.rationale && <p className="ic-note">Por qué: {draft.rationale}</p>}
       <footer className="ic-a">
         <CopyButton text={draft.proposedText} toast={toast} />
+        <a className="btn ghost" href="https://www.linkedin.com/in/me/" target="_blank" rel="noreferrer">
+          <ExternalLink size={15} /> Abrir mi perfil
+        </a>
         <span className="grow" />
         <button className="btn primary" onClick={onDone}>
           <Check size={15} /> Marcar como aplicado
@@ -351,6 +419,60 @@ function NewDraft({ onCreated, onClose, toast }: { onCreated: () => void; onClos
   );
 }
 
+/* ================= primera vez ================= */
+
+const GUIDE_KEY = "social-pilot.guide-hidden";
+
+function readGuideHidden(): boolean {
+  try {
+    return localStorage.getItem(GUIDE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function guideSteps(config: AppConfig | null, name: string, decidedOnce: boolean) {
+  return [
+    { done: Boolean(name), label: "Dinos tu nombre", hint: "Para saludarte y firmar tus aprobaciones.", href: "#/ajustes/general" },
+    { done: Boolean(config?.publishingEnabled), label: "Conecta LinkedIn", hint: "Para publicar lo que apruebes.", href: "#/ajustes/conexiones" },
+    { done: Boolean(config?.assistantConfigured), label: "Elige el asistente", hint: "El servicio que redacta por ti.", href: "#/ajustes/asistente" },
+    { done: decidedOnce, label: "Revisa tu primera publicación", hint: "Apruébala, edítala o recházala aquí abajo.", href: undefined },
+  ];
+}
+
+function Guide({ steps, onHide }: { steps: ReturnType<typeof guideSteps>; onHide: () => void }) {
+  const done = steps.filter((s) => s.done).length;
+  return (
+    <section className="panel guide" aria-label="Primeros pasos">
+      <div className="guide-h">
+        <div>
+          <h2>Primeros pasos</h2>
+          <small className="muted">
+            {done} de {steps.length} listos
+          </small>
+        </div>
+        <button className="link" onClick={onHide}>
+          Ocultar
+        </button>
+      </div>
+      <span className="track" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done} aria-label="Primeros pasos">
+        <i className="soft" style={{ width: `${(done / steps.length) * 100}%` }} />
+      </span>
+      <ol className="steps">
+        {steps.map((s) => (
+          <li key={s.label} className={s.done ? "done" : ""}>
+            {s.done ? <CircleCheck size={18} aria-hidden="true" /> : <Circle size={18} aria-hidden="true" />}
+            <span>
+              {s.href && !s.done ? <a href={s.href}>{s.label}</a> : <b>{s.label}</b>}
+              <small>{s.done ? "Listo" : s.hint}</small>
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 /* ================= vista ================= */
 
 export function HoyView({ config, onChanged, toast }: { config: AppConfig | null; onChanged: () => void; toast: ToastFn }) {
@@ -359,6 +481,7 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
   const [filter, setFilter] = useState<Filter>("todo");
   const [writing, setWriting] = useState(false);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const [guideHidden, setGuideHidden] = useState(readGuideHidden);
   const timers = useRef(new Map<string, { timer: number; commit: () => Promise<void> }>());
   const name = getName();
 
@@ -383,7 +506,7 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
   const items = useMemo<Item[]>(() => {
     const list: Item[] = [];
     for (const a of actions.data ?? []) {
-      if (a.type === "publish_post" && (a.status === "pending" || a.status === "approved")) {
+      if (a.type === "publish_post" && (a.status === "pending" || (a.status === "approved" && !a.scheduledFor))) {
         list.push({ key: `a:${a.id}`, kind: "post", at: a.createdAt, action: a });
       }
     }
@@ -457,9 +580,14 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
     [reload, toast],
   );
 
-  const decide = (a: Action) => (kind: "approve" | "reject" | "publish", reason?: string) => {
+  const decide = (a: Action) => (kind: Decision, extra?: string) => {
     const who = name || undefined;
-    if (kind === "reject") {
+    const reason = extra;
+    if (kind === "schedule" && extra) {
+      later(`a:${a.id}`, `Programada para ${formatWhen(extra)}.`, async () => {
+        await api.approve(a, who, extra);
+      });
+    } else if (kind === "reject") {
       later(`a:${a.id}`, reason ? `Rechazada: “${reason}”.` : "Rechazada.", async () => {
         await api.reject(a, who, reason);
       });
@@ -481,6 +609,9 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
       await api.setDraftDone(d, true);
     });
 
+  const decidedOnce = (actions.data ?? []).some((a) => a.approvedAt || a.rejectedAt);
+  const steps = guideSteps(config, name, decidedOnce);
+  const showGuide = Boolean(config) && !guideHidden && steps.some((st) => !st.done);
   const error = actions.error ?? drafts.error;
   const loading = !actions.data || !drafts.data;
   const firstPost = shown.find((i) => i.kind === "post" && i.action.status === "pending")?.key;
@@ -509,7 +640,21 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
         )}
       </header>
 
-      {config && !config.publishingEnabled && (
+      {showGuide && (
+        <Guide
+          steps={steps}
+          onHide={() => {
+            setGuideHidden(true);
+            try {
+              localStorage.setItem(GUIDE_KEY, "1");
+            } catch {
+              /* sin almacenamiento */
+            }
+          }}
+        />
+      )}
+
+      {config && !config.publishingEnabled && !showGuide && (
         <div className="callout">
           <div>
             <b>LinkedIn no está conectado</b>
