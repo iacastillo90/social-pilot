@@ -15,6 +15,7 @@ export function createPublisherFromEnv(env: NodeJS.ProcessEnv = process.env): Of
   return new OfficialApiAdapterImpl({
     accessToken,
     ...(env.LINKEDIN_AUTHOR_URN ? { authorUrn: env.LINKEDIN_AUTHOR_URN } : {}),
+    ...(env.LINKEDIN_API_VERSION ? { apiVersion: env.LINKEDIN_API_VERSION } : {}),
   });
 }
 
@@ -38,6 +39,7 @@ export function createPublisherResolver(
       ...(stored.clientId ? { clientId: stored.clientId } : {}),
       ...(stored.clientSecret ? { clientSecret: stored.clientSecret } : {}),
       ...(stored.authorUrn ? { authorUrn: stored.authorUrn } : {}),
+      ...(env.LINKEDIN_API_VERSION ? { apiVersion: env.LINKEDIN_API_VERSION } : {}),
       onTokenRefresh: async (tokens) => {
         await credentials.updateNetwork("linkedin", {
           accessToken: tokens.accessToken,
