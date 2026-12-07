@@ -32,3 +32,8 @@ function shutdown(): void {
 }
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
+
+// Un error inesperado se registra con contexto en vez de tumbar el contenedor en silencio.
+process.on("unhandledRejection", (reason) => {
+  console.error("[social-pilot api] unhandled rejection:", reason);
+});
