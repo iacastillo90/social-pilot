@@ -5,6 +5,10 @@
 #
 # Servidor MCP por stdio para el agente (comparte los mismos datos):
 #   docker compose run --rm -T mcp
+#
+# Servidor MCP por Streamable HTTP (mismos datos, sin `docker compose run`):
+#   docker compose --profile mcp up mcp-http
+#   endpoint: http://localhost:${MCP_HTTP_PORT:-8788}/mcp
 
 services:
   backend:
@@ -53,6 +57,28 @@ services:
       SOCIAL_PILOT_STORAGE_DIR: /data
     volumes:
       - social-pilot-data:/data
+
+  mcp-http:
+    build:
+      context: .
+      target: backend
+    profiles: ["mcp"]
+    command: ["node", "packages/mcp-server/dist/http-main.js"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SOCIAL_PILOT_STORAGE_DIR: /data
+      MCP_HTTP_HOST: 0.0.0.0
+      MCP_HTTP_PORT: 8788
+    ports:
+      # Solo en localhost: el MCP puede crear borradores y ejecutar acciones aprobadas.
+      - "127.0.0.1:${MCP_HTTP_PORT:-8788}:8788"
+    volumes:
+      - social-pilot-data:/data
+    restart: unless-stopped
 
 volumes:
   social-pilot-data:

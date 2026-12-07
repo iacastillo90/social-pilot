@@ -20,7 +20,7 @@
 packages/
 ├── core/          # Configuración, cupos, auditoría, cola, borradores y ActionService (reglas del flujo)
 ├── adapters/      # API oficial de LinkedIn, FakeAdapter para tests, navegador desactivado
-├── mcp-server/    # Servidor MCP por stdio (entrypoint: dist/main.js)
+├── mcp-server/    # Servidor MCP por stdio y por Streamable HTTP (dist/main.js, dist/http-main.js)
 ├── api/           # API HTTP del dashboard (node:http, sin framework)
 apps/
 ├── dashboard/     # Dashboard web (React + Vite, diseño de mac-talento360-demo, tema claro/oscuro), servido por nginx en Docker
@@ -44,6 +44,10 @@ docker compose exec backend node packages/api/dist/seed-demo.js
 
 # Servidor MCP por stdio para el agente, sobre los mismos datos:
 docker compose run --rm -T mcp
+
+# Servidor MCP por Streamable HTTP (sin `docker compose run`):
+docker compose --profile mcp up mcp-http
+# endpoint: http://localhost:8788/mcp
 ```
 
 Sin `LINKEDIN_ACCESS_TOKEN` todo funciona salvo publicar: el dashboard lo indica y la ejecución devuelve un
@@ -54,6 +58,8 @@ Para conectar un cliente MCP (por ejemplo OpenCode) al contenedor:
 ```json
 { "command": "docker", "args": ["compose", "-f", "/ruta/a/social-pilot/docker-compose.yml", "run", "--rm", "-T", "mcp"] }
 ```
+
+O por HTTP (Streamable HTTP, stateless), apuntando el cliente a `http://localhost:8788/mcp`.
 
 ## Credenciales desde el dashboard
 
@@ -83,6 +89,7 @@ corepack pnpm install
 corepack pnpm dev:api     # API en http://127.0.0.1:8787
 corepack pnpm dev:web     # dashboard en http://localhost:5173 (proxy de /api)
 corepack pnpm start:mcp   # servidor MCP por stdio
+corepack pnpm start:mcp:http   # servidor MCP por Streamable HTTP en http://127.0.0.1:8788/mcp
 ```
 
 ## Redes sociales soportadas
@@ -106,8 +113,9 @@ Para usar el adapter oficial de LinkedIn, configure las siguientes variables de 
 | `LINKEDIN_CLIENT_ID` / `CLIENT_ID` | No (requerido si hay refresh token) | Client ID de la app LinkedIn |
 | `LINKEDIN_CLIENT_SECRET` / `CLIENT_SECRET` | No (requerido si hay refresh token) | Client Secret de la app LinkedIn |
 | `LINKEDIN_AUTHOR_URN` | No | URN del autor. Si falta, se obtiene de `/v2/userinfo` (scopes `openid` y `profile`); si tampoco se puede, publicar falla con un error claro |
+| `LINKEDIN_API_VERSION` | No | Versión de la API de Marketing en `YYYYMM` enviada en `Linkedin-Version`. Default: `202611`; cada versión se soporta al menos un año |
 
-El adapter refresca el token automáticamente al recibir 401 y reintenta la publicación una vez. También maneja rate limiting (429) con backoff configurable.
+El adapter publica en `POST https://api.linkedin.com/rest/posts` (Posts API versionada). Refresca el token automáticamente al recibir 401 y reintenta la publicación una vez. También reintenta 429 (rate limit) y 409 (conflicto de escritura) con backoff configurable.
 
 ## Instalación
 

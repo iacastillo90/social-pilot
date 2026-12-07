@@ -11,7 +11,7 @@ Reglas que valen para todas las fases:
 - Cupos diarios, auditoría append-only y verificación de hash antes de ejecutar.
 - Sin secretos en el repo. Todo dato personal vive en el almacenamiento local del usuario.
 
-## Fase 1: Docker y dashboard sobre LinkedIn (en curso)
+## Fase 1: Docker y dashboard sobre LinkedIn (completada)
 
 Objetivo: levantar todo con `docker compose up` y operar el flujo desde el navegador.
 
@@ -23,10 +23,10 @@ Objetivo: levantar todo con `docker compose up` y operar el flujo desde el naveg
 - Dashboard web (`apps/dashboard`): resumen, cola de aprobaciones (aprobar, rechazar y publicar),
   historial de publicaciones, conversaciones, cambios de perfil, auditoría y cupos.
 - `docker-compose.yml` con backend, web y servidor MCP por stdio que comparten un volumen de datos.
-
-Pendiente dentro de la fase: migrar el adapter de `/v2/posts` a `/rest/posts` con cabecera
-`LinkedIn-Version`, y exponer el MCP también por HTTP (Streamable HTTP) para que el agente pilot-dev se
-conecte al contenedor sin `docker compose run`.
+- Servidor MCP por Streamable HTTP (`packages/mcp-server/src/http.ts`) para conectar el agente al
+  contenedor sin `docker compose run`.
+- Adapter oficial publicando en la Posts API versionada: `POST /rest/posts` con `Linkedin-Version`
+  (`YYYYMM`, default `202611`, configurable con `LINKEDIN_API_VERSION`).
 
 ## Fase 2: perfil a partir del CV e información pública
 
