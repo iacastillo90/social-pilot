@@ -60,6 +60,23 @@ describe("ActionService", () => {
     await fs.rm(dir, { recursive: true, force: true });
   });
 
+  it("records who decided as a structured actor in the audit log", async () => {
+    const { service, auditLog } = makeService();
+    const a = await service.draftPost({ text: "uno", visibility: "PUBLIC" });
+    const b = await service.draftPost({ text: "dos", visibility: "PUBLIC" });
+    await service.approve(a.id, { by: "Iván (dashboard)", expectedHash: a.payloadHash });
+    await service.reject(b.id, { by: "Iván (dashboard)", expectedHash: b.payloadHash });
+    const decisions = (await auditLog.readAll()).filter((e) => e.outcome === "approved" || e.outcome === "rejected");
+    expect(decisions.map((e) => e.actor)).toEqual(["Iván (dashboard)", "Iván (dashboard)"]);
+  });
+
+  it("writes message reply drafts in Spanish, without English boilerplate", async () => {
+    const { service } = makeService();
+    const warm = await service.draftMessageReply({ threadId: "t", message: "Nos vemos el jueves.", tone: "warm" });
+    expect(warm.draft).toBe("¡Hola!\n\nNos vemos el jueves.\n\nSaludos,");
+    expect(warm.draft).not.toMatch(/Hi there|Best regards|Hello/);
+  });
+
   it("calls LinkedIn before marking executed, then consumes quota and audits in order", async () => {
     const publisher = new RecordingPublisher();
     const { service, auditLog, quotaStore } = makeService(publisher);

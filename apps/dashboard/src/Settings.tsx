@@ -1,7 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 
-import { PageHeader, Pill } from "./ui";
+import { ErrorNote, Loading, PageHeader, Pill } from "./ui";
 import { settingsApi, type CredentialField, type MaskedField, type NetworkDefinition, type Patch, type Settings } from "./api";
 
 const OAUTH_RESULT: Record<string, string> = {
@@ -286,18 +286,30 @@ function NetworkCard({
 
 export function SettingsView({ toast, onSaved }: { toast: (t: string) => void; onSaved: () => void }) {
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Error | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const oauthResult = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("linkedin");
 
   useEffect(() => {
+    setError(null);
     settingsApi
       .get()
       .then(setSettings)
-      .catch((e: Error) => setError(e.message));
-  }, []);
+      .catch((e: Error) => setError(e));
+  }, [attempt]);
 
-  if (error) return <div className="page"><p className="form-err">No se pudo cargar la configuración: {error}</p></div>;
-  if (!settings) return null;
+  if (error)
+    return (
+      <div className="page narrow">
+        <ErrorNote error={error} onRetry={() => setAttempt((n) => n + 1)} />
+      </div>
+    );
+  if (!settings)
+    return (
+      <div className="page narrow">
+        <Loading label="Cargando la configuración" />
+      </div>
+    );
 
   const update = (s: Settings) => {
     setSettings(s);

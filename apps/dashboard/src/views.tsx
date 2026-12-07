@@ -1,8 +1,22 @@
 import { useState, type FormEvent } from "react";
 import { ArrowRight, Check, Copy, PenLine, Send, X } from "lucide-react";
 
-import { api, type Action, type ActionStatus, type AppConfig, type AuditEvent, type Draft, type Quota } from "./api";
-import { Empty, ErrorNote, Fingerprint, PageHeader, Pill, formatDate, timeLeft, useLoad, type Tone } from "./ui";
+import { api, humanError, type Action, type ActionStatus, type AppConfig, type AuditEvent, type Draft, type Quota } from "./api";
+import {
+  Empty,
+  ErrorNote,
+  Fingerprint,
+  Loading,
+  PageHeader,
+  Pill,
+  formatDate,
+  formatDay,
+  isExpiringSoon,
+  personName,
+  timeLeft,
+  useLoad,
+  type Tone,
+} from "./ui";
 
 export type Go = (view: string) => void;
 export type Toast = (text: string) => void;
@@ -34,13 +48,22 @@ const TYPE_LABEL: Record<string, string> = {
   profile_update: "Cambio de perfil",
 };
 
+/** Frase del registro en lenguaje del cliente: quién decidió, o el error traducido. */
+function auditDetail(e: AuditEvent): string {
+  const who = personName(e.actor);
+  if ((e.outcome === "approved" || e.outcome === "rejected") && who) return `por ${who}`;
+  if (e.outcome === "error" && e.detail) return humanError(e.detail);
+  if (e.outcome === "blocked_quota") return "se alcanzó el límite diario";
+  return "";
+}
+
 const SECTION_LABEL: Record<string, string> = { headline: "Titular", about: "Acerca de", experience: "Experiencia" };
 
 /* ================= Resumen ================= */
 
 export function OverviewView({ go }: { go: Go }) {
-  const { data, error } = useLoad(api.overview);
-  if (!data) return <div className="page"><ErrorNote error={error} /></div>;
+  const { data, error, reload } = useLoad(api.overview);
+  if (!data) return <div className="page">{error ? <ErrorNote error={error} onRetry={reload} /> : <Loading />}</div>;
   const pending = data.counts.pending ?? 0;
   const q = data.quota;
   const hr = new Date().getHours();
@@ -114,7 +137,7 @@ export function OverviewView({ go }: { go: Go }) {
                 <span>
                   <Pill tone={OUTCOME[e.outcome]?.tone ?? "mute"}>{OUTCOME[e.outcome]?.label ?? e.outcome}</Pill>{" "}
                   {TYPE_LABEL[e.actionType] ?? e.actionType}
-                  {e.detail ? <small className="muted"> · {e.detail}</small> : null}
+                  {auditDetail(e) ? <small className="muted"> · {auditDetail(e)}</small> : null}
                 </span>
               </li>
             ))}
@@ -224,7 +247,11 @@ function PostCard({
       <header>
         <Pill tone={s.tone}>{s.label}</Pill>
         <small className="muted">{action.payload.visibility === "PUBLIC" ? "Visible para todos" : "Solo contactos"}</small>
-        <small className="muted">{timeLeft(action.expiresAt)}</small>
+        {isExpiringSoon(action.expiresAt) ? (
+          <Pill tone="warn">{timeLeft(action.expiresAt)}</Pill>
+        ) : (
+          <small className="muted">{timeLeft(action.expiresAt)}</small>
+        )}
       </header>
       <p className="post-text">{action.payload.text}</p>
       <footer>
@@ -258,7 +285,7 @@ function PostCard({
 }
 
 export function ApprovalsView({ config, onChanged, toast }: { config: AppConfig | null; onChanged: () => void; toast: Toast }) {
-  const { data, error, reload: reloadQueue } = useLoad(api.actions);
+  const { data, error, loading, reload: reloadQueue } = useLoad(api.actions);
   const [reviewer, setReviewer] = useState(() => localStorage.getItem("social-pilot.reviewer") ?? "");
   const [writing, setWriting] = useState(false);
   const reload = () => {
@@ -292,7 +319,8 @@ export function ApprovalsView({ config, onChanged, toast }: { config: AppConfig 
         />
       </div>
       {writing && <NewDraft onCreated={reload} toast={toast} />}
-      <ErrorNote error={error} />
+      <ErrorNote error={error} onRetry={reload} />
+      {loading && !data && <Loading />}
       {data && queue.length === 0 && (
         <div className="panel">
           <Empty title="La cola está vacía">Cuando el asistente proponga una publicación, la verás aquí para aprobarla o rechazarla.</Empty>
@@ -310,12 +338,13 @@ export function ApprovalsView({ config, onChanged, toast }: { config: AppConfig 
 /* ================= Publicaciones ================= */
 
 export function PostsView() {
-  const { data, error } = useLoad(api.actions);
+  const { data, error, loading, reload } = useLoad(api.actions);
   const history = (data ?? []).filter((a) => ["executed", "failed", "rejected", "expired"].includes(a.status));
   return (
     <div className="page narrow">
       <PageHeader title="Publicaciones" lede="Lo publicado, lo rechazado y lo que venció sin decidirse, con quién lo aprobó." />
-      <ErrorNote error={error} />
+      <ErrorNote error={error} onRetry={reload} />
+      {loading && !data && <Loading />}
       {data && history.length === 0 ? (
         <div className="panel">
           <Empty title="Aún no hay publicaciones">Las publicaciones aprobadas y publicadas quedan registradas aquí.</Empty>
@@ -330,14 +359,14 @@ export function PostsView() {
               </div>
               <p className="post-text">{a.payload.text}</p>
               <div className="h-meta">
-                {a.approvedBy && <small>Aprobada por {a.approvedBy}</small>}
-                {a.rejectedBy && <small>Rechazada por {a.rejectedBy}</small>}
+                {personName(a.approvedBy) && <small>Aprobada por {personName(a.approvedBy)}</small>}
+                {personName(a.rejectedBy) && <small>Rechazada por {personName(a.rejectedBy)}</small>}
                 {a.result?.postUrn && (
                   <small>
                     Publicada como <code>{a.result.postUrn}</code>
                   </small>
                 )}
-                {a.error && <small className="miss">Error: {a.error}</small>}
+                {a.error && <small className="miss">No se publicó: {humanError(a.error)}</small>}
               </div>
             </li>
           ))}
@@ -364,14 +393,15 @@ function CopyButton({ text, toast }: { text: string; toast: Toast }) {
 }
 
 export function ConversationsView({ toast }: { toast: Toast }) {
-  const { data, error } = useLoad(() => api.drafts("message_reply"));
+  const { data, error, loading, reload } = useLoad(() => api.drafts("message_reply"));
   return (
     <div className="page narrow">
       <PageHeader
         title="Conversaciones"
         lede="Respuestas que el asistente redactó para tus conversaciones. LinkedIn no permite leer ni enviar mensajes por su API para cuentas personales, así que cópialas y envíalas tú."
       />
-      <ErrorNote error={error} />
+      <ErrorNote error={error} onRetry={reload} />
+      {loading && !data && <Loading />}
       {data && data.length === 0 && (
         <div className="panel">
           <Empty title="Sin conversaciones todavía">Cuando pidas al asistente que responda un mensaje, el borrador aparecerá aquí.</Empty>
@@ -398,14 +428,15 @@ export function ConversationsView({ toast }: { toast: Toast }) {
 }
 
 export function ProfileView({ toast }: { toast: Toast }) {
-  const { data, error } = useLoad(() => api.drafts("profile_update"));
+  const { data, error, loading, reload } = useLoad(() => api.drafts("profile_update"));
   return (
     <div className="page narrow">
       <PageHeader
         title="Cambios de perfil"
         lede="Sugerencias del asistente para tu perfil. Se aplican a mano en LinkedIn: la API oficial no permite editar el perfil."
       />
-      <ErrorNote error={error} />
+      <ErrorNote error={error} onRetry={reload} />
+      {loading && !data && <Loading />}
       {data && data.length === 0 && (
         <div className="panel">
           <Empty title="Sin cambios sugeridos">Cuando el asistente proponga un nuevo titular, extracto o experiencia, lo verás aquí.</Empty>
@@ -435,11 +466,12 @@ export function ProfileView({ toast }: { toast: Toast }) {
 /* ================= Auditoría y cupos ================= */
 
 export function AuditView() {
-  const { data, error } = useLoad(api.audit);
+  const { data, error, loading, reload } = useLoad(api.audit);
   return (
     <div className="page">
       <PageHeader title="Auditoría" lede="Registro que solo crece: cada borrador, decisión y publicación queda anotado y no se puede borrar desde aquí." />
-      <ErrorNote error={error} />
+      <ErrorNote error={error} onRetry={reload} />
+      {loading && !data && <Loading />}
       {data && data.length === 0 && (
         <div className="panel">
           <Empty title="El registro está vacío">Todavía no ocurrió nada.</Empty>
@@ -464,7 +496,7 @@ export function AuditView() {
                     <Pill tone={OUTCOME[e.outcome]?.tone ?? "mute"}>{OUTCOME[e.outcome]?.label ?? e.outcome}</Pill>
                   </td>
                   <td data-l="Tipo">{TYPE_LABEL[e.actionType] ?? e.actionType}</td>
-                  <td className="muted" data-l="Detalle">{e.detail ?? ""}</td>
+                  <td className="muted" data-l="Detalle">{auditDetail(e)}</td>
                 </tr>
               ))}
             </tbody>
@@ -476,13 +508,13 @@ export function AuditView() {
 }
 
 export function QuotaView() {
-  const { data, error } = useLoad<Quota>(api.quota);
-  if (!data) return <div className="page"><ErrorNote error={error} /></div>;
+  const { data, error, reload } = useLoad<Quota>(api.quota);
+  if (!data) return <div className="page">{error ? <ErrorNote error={error} onRetry={reload} /> : <Loading />}</div>;
   return (
     <div className="page narrow">
       <PageHeader
         title="Cupos"
-        lede={`Límites diarios para el ${data.date}, hora de ${data.timezone}. Se reinician a medianoche. Al llegar al límite, el asistente no puede crear más borradores de ese tipo hasta el día siguiente.`}
+        lede={`Límites de hoy, ${formatDay(data.date)}. Se reinician a medianoche. Las publicaciones cuentan cuando se publican; las respuestas y los cambios de perfil, cuando el asistente los redacta.`}
       />
       <section className="panel">
         <ul className="bars quota">

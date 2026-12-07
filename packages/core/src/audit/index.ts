@@ -20,6 +20,8 @@ export type AuditEvent = {
   actionType: ActionType;
   outcome: AuditOutcome;
   detail?: string;
+  /** Quién tomó la decisión (approve/reject), para mostrarlo sin interpretar `detail`. */
+  actor?: string;
 };
 
 export interface AuditLog {

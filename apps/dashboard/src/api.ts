@@ -26,6 +26,7 @@ export type AuditEvent = {
   actionType: ActionType;
   outcome: string;
   detail?: string;
+  actor?: string;
 };
 
 export type Quota = {
@@ -73,6 +74,31 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Traduce los errores del backend (en inglés, porque también los lee el agente por MCP)
+ * a un mensaje que el cliente entienda y que diga qué hacer.
+ */
+const ERRORS: [RegExp, string][] = [
+  [/quota (reached|limit)/i, "Llegaste al límite diario de este tipo de acción. Podrás seguir mañana o subir el límite en la configuración."],
+  [/has expired/i, "Esta publicación venció sin decidirse. Pídele al asistente que la vuelva a proponer."],
+  [/hash does not match|integrity check failed/i, "El texto cambió después de que lo revisaste. Vuelve a leerlo antes de decidir."],
+  [/not in "pending" status/i, "Esta publicación ya se decidió en otra pestaña. Actualiza la página."],
+  [/A human must approve it first/i, "Primero tienes que aprobarla."],
+  [/Only "approved" actions can be executed|not in "approved" status/i, "Solo se pueden publicar publicaciones aprobadas."],
+  [/No adapter configured|Missing or empty OAuth access token/i, "LinkedIn no está conectado. Conéctalo en Configuración para publicar."],
+  [/LinkedIn API error \(401\)|token refresh failed/i, "LinkedIn rechazó la conexión. Vuelve a conectar tu cuenta en Configuración."],
+  [/LinkedIn API (error|request failed)/i, "LinkedIn no respondió bien. Inténtalo de nuevo en unos minutos."],
+  [/Action not found/i, "No encontramos esta publicación. Puede que se haya borrado o vencido."],
+  [/Missing or invalid dashboard token/i, "Tu sesión no es válida. Vuelve a ingresar el token del dashboard."],
+  [/Failed to fetch|NetworkError|Load failed/i, "No hay conexión con el servidor. Revisa que Social Pilot esté encendido."],
+];
+
+export function humanError(message: string, status?: number): string {
+  for (const [pattern, text] of ERRORS) if (pattern.test(message)) return text;
+  if (status && status >= 500) return "El servidor tuvo un problema. Inténtalo de nuevo en unos minutos.";
+  return message;
+}
+
 const TOKEN_KEY = "social-pilot.token";
 
 export function getToken(): string {
@@ -89,10 +115,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(`/api${path}`, { ...init, headers });
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, { ...init, headers });
+  } catch (e) {
+    throw new ApiError(0, humanError((e as Error).message));
+  }
   const data = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) {
-    throw new ApiError(res.status, data.error ?? `Error ${res.status}`);
+    throw new ApiError(res.status, humanError(data.error ?? `Error ${res.status}`, res.status));
   }
   return data as T;
 }

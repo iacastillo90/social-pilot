@@ -20,7 +20,7 @@
   /* tinta */
   --ink:   light-dark(#17191e, #ecedef);
   --ink-2: light-dark(#454951, #b9bdc5);
-  --muted: light-dark(#73767e, #8b9099);
+  --muted: light-dark(#62656d, #8b9099);
 
   /* marca: azul marino del logo */
   --brand:       light-dark(#13294b, #dfe6f3);

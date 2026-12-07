@@ -98,3 +98,14 @@
 .toast svg { flex: none; color: light-dark(#8fd3b0, #2d6e4f) }
 .toast[data-leaving] { opacity: 0; transform: translateY(-6px) scale(0.98) }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-10px) scale(0.98) } }
+
+/* ---- carga y error ---- */
+.skel { display: grid; gap: 14px }
+.skel i { display: block; height: 18px; border-radius: 6px; background: var(--sunken); animation: skel 1.4s var(--ease-in-out) infinite }
+.skel i.h { height: 34px; width: 40% }
+.skel i.b { height: 120px }
+.skel i:nth-child(3) { width: 70% }
+@keyframes skel { 50% { opacity: .5 } }
+@media (prefers-reduced-motion: reduce) { .skel i { animation: none } }
+.load-err { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; border-radius: var(--r); background: var(--bad-bg); color: var(--bad); font-size: var(--fs-sm) }
+.load-err span { flex: 1 1 18em }
