@@ -77,6 +77,63 @@ export type AppConfig = {
   actionTtlMinutes: number;
   publishingEnabled: boolean;
   authRequired: boolean;
+  mediaMode?: string;
+};
+
+/* ---------- Media & Profile types ---------- */
+
+export type MediaKind = "cv" | "profile_photo" | "post_image";
+
+export type MediaAsset = {
+  id: string;
+  kind: MediaKind;
+  filename: string;
+  contentType: string;
+  size: number;
+  sha256: string;
+  createdAt: string;
+  backend: "file" | "minio";
+};
+
+export type MediaListResponse = { assets: MediaAsset[]; mode: string };
+
+export type ProfileFieldName = "name" | "headline" | "about" | "location" | "skills" | "links";
+
+export type ProfileField = { value: string; source: string; updatedAt: string };
+
+export type DesiredProfile = {
+  headline: string;
+  about: string;
+  location: string;
+  skills: string;
+  roles: string;
+  updatedAt: string;
+};
+
+export type Profile = Record<ProfileFieldName, ProfileField> & {
+  cv?: { mediaId: string; filename: string; importedAt: string; chars: number };
+  desired: DesiredProfile;
+  updatedAt: string;
+};
+
+export type ProfileSuggestion = {
+  id: string;
+  field: ProfileFieldName;
+  label: string;
+  severity: "missing" | "improve";
+  before: string;
+  after: string;
+  reason: string;
+};
+
+export type ProfileResponse = { profile: Profile; suggestions: ProfileSuggestion[] };
+
+export type CvImportResult = {
+  profile: Profile;
+  filled: ProfileFieldName[];
+  skipped: ProfileFieldName[];
+  extraction: { chars: number; fields: ProfileFieldName[] };
+  suggestions: ProfileSuggestion[];
 };
 
 export class ApiError extends Error {
@@ -142,6 +199,24 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
+async function requestBlob(path: string, init: RequestInit = {}): Promise<Blob> {
+  const headers: Record<string, string> = { Accept: "*/*" };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, { ...init, headers });
+  } catch (e) {
+    throw new ApiError(0, humanError((e as Error).message));
+  }
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new ApiError(res.status, humanError(data.error ?? `Error ${res.status}`, res.status));
+  }
+  return res.blob();
+}
+
 export const api = {
   config: () => request<AppConfig>("/config"),
   overview: () => request<Overview>("/overview"),
@@ -170,6 +245,31 @@ export const api = {
       body: JSON.stringify({ payloadHash: a.payloadHash, ...(reviewer ? { reviewer } : {}), ...(reason ? { reason } : {}) }),
     }),
   execute: (a: Action) => request<Action>(`/actions/${a.id}/execute`, { method: "POST", body: "{}" }),
+
+  /* ---------- Media ---------- */
+  media: {
+    list: (kind?: MediaKind) =>
+      request<MediaListResponse>(`/media${kind ? `?kind=${kind}` : ""}`),
+    upload: (kind: MediaKind, file: File) => {
+      const form = new FormData();
+      form.set("kind", kind);
+      form.set("file", file);
+      return request<MediaAsset>("/media", { method: "POST", body: form });
+    },
+    remove: (id: string) => request<{ ok: boolean }>(`/media/${id}`, { method: "DELETE" }),
+    blob: (id: string) => requestBlob(`/media/${id}`),
+  },
+
+  /* ---------- Profile ---------- */
+  profile: {
+    get: () => request<ProfileResponse>("/profile"),
+    save: (patch: Partial<Record<ProfileFieldName, string>>) =>
+      request<ProfileResponse>("/profile", { method: "PUT", body: JSON.stringify(patch) }),
+    saveDesired: (patch: Partial<Omit<DesiredProfile, "updatedAt">>) =>
+      request<ProfileResponse>("/profile/desired", { method: "PUT", body: JSON.stringify(patch) }),
+    importCv: (mediaId: string) =>
+      request<CvImportResult>(`/profile/cv/${mediaId}`, { method: "POST", body: "{}" }),
+  },
 };
 
 /* ---------- Configuración y credenciales ---------- */
