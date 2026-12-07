@@ -48,6 +48,9 @@ docker compose run --rm -T mcp
 # Servidor MCP por Streamable HTTP (sin `docker compose run`):
 docker compose --profile mcp up mcp-http
 # endpoint: http://localhost:8788/mcp
+
+# Opcional: guardar CVs y fotos en MinIO en vez del volumen (MINIO_ENDPOINT=minio en .env):
+docker compose --profile minio up --build -d
 ```
 
 Sin `LINKEDIN_ACCESS_TOKEN` todo funciona salvo publicar: el dashboard lo indica y la ejecución devuelve un
