@@ -9,10 +9,16 @@
 # Servidor MCP por Streamable HTTP (mismos datos, sin `docker compose run`):
 #   docker compose --profile mcp up mcp-http
 #   endpoint: http://localhost:${MCP_HTTP_PORT:-8788}/mcp
+#
+# Archivos (CVs, fotos): por defecto se guardan en el volumen social-pilot-data.
+# Para usar MinIO (S3 compatible), define MINIO_ENDPOINT=minio en .env y levanta:
+#   docker compose --profile minio up --build -d
+# MinIO ya no publica imágenes en Docker Hub; se usa quay.io/minio/minio.
 
 services:
   minio:
-    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
+    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
+    profiles: ["minio"]
     command: server /data --console-address ":9001"
     env_file:
       - path: .env
@@ -36,7 +42,7 @@ services:
         required: false
     environment:
       SOCIAL_PILOT_STORAGE_DIR: /data
-      MINIO_ENDPOINT: minio
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-}
       MINIO_PORT: 9000
       MINIO_USE_SSL: "false"
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-socialpilot}
@@ -46,7 +52,9 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
-      - minio
+      minio:
+        condition: service_started
+        required: false
     volumes:
       - social-pilot-data:/data
     restart: unless-stopped
@@ -92,7 +100,7 @@ services:
         required: false
     environment:
       SOCIAL_PILOT_STORAGE_DIR: /data
-      MINIO_ENDPOINT: minio
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-}
       MINIO_PORT: 9000
       MINIO_USE_SSL: "false"
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-socialpilot}
