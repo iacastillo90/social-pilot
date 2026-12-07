@@ -102,8 +102,9 @@ Para usar el adapter oficial de LinkedIn, configure las siguientes variables de 
 | `LINKEDIN_CLIENT_ID` / `CLIENT_ID` | No (requerido si hay refresh token) | Client ID de la app LinkedIn |
 | `LINKEDIN_CLIENT_SECRET` / `CLIENT_SECRET` | No (requerido si hay refresh token) | Client Secret de la app LinkedIn |
 | `LINKEDIN_AUTHOR_URN` | No | URN del autor. Si falta, se obtiene de `/v2/userinfo` (scopes `openid` y `profile`); si tampoco se puede, publicar falla con un error claro |
+| `LINKEDIN_API_VERSION` | No | Versión de la API de Marketing en `YYYYMM` enviada en `Linkedin-Version`. Default: `202611`; cada versión se soporta al menos un año |
 
-El adapter refresca el token automáticamente al recibir 401 y reintenta la publicación una vez. También maneja rate limiting (429) con backoff configurable.
+El adapter publica en `POST https://api.linkedin.com/rest/posts` (Posts API versionada). Refresca el token automáticamente al recibir 401 y reintenta la publicación una vez. También reintenta 429 (rate limit) y 409 (conflicto de escritura) con backoff configurable.
 
 ## Instalación
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { NotImplementedError } from "@social-pilot/core";
 
-import { BrowserAdapterImpl, OfficialApiAdapterImpl } from "@social-pilot/adapters";
+import { DEFAULT_LINKEDIN_API_VERSION, BrowserAdapterImpl, OfficialApiAdapterImpl } from "@social-pilot/adapters";
 
 describe("BrowserAdapter", () => {
   describe("read", () => {
@@ -28,7 +28,7 @@ describe("BrowserAdapter", () => {
 
 describe("OfficialApiAdapterImpl", () => {
   describe("publishPost", () => {
-    it("successfully publishes post to LinkedIn v2 API", async () => {
+    it("successfully publishes post to the LinkedIn REST Posts API", async () => {
       const calls: Array<{ url: string; options: RequestInit }> = [];
       const mockFetch = async (input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
         calls.push({ url: String(input), options: init ?? {} });
@@ -43,7 +43,7 @@ describe("OfficialApiAdapterImpl", () => {
 
       const adapter = new OfficialApiAdapterImpl({
         accessToken: "test-token",
-        apiVersion: "v2",
+        apiVersion: "202611",
         authorUrn: "urn:li:person:12345",
         fetchFn: mockFetch as typeof fetch,
       });
@@ -57,16 +57,27 @@ describe("OfficialApiAdapterImpl", () => {
       expect(calls).toHaveLength(1);
       const call0 = calls[0];
       expect(call0).toBeDefined();
-      expect(call0!.url).toBe("https://api.linkedin.com/v2/posts");
+      expect(call0!.url).toBe("https://api.linkedin.com/rest/posts");
       expect(call0!.options.method).toBe("POST");
       const headers = call0!.options.headers as Record<string, string>;
       expect(headers["Authorization"]).toBe("Bearer test-token");
       expect(headers["Content-Type"]).toBe("application/json");
+      expect(headers["X-Restli-Protocol-Version"]).toBe("2.0.0");
+      expect(headers["Linkedin-Version"]).toBe("202611");
 
       const body = JSON.parse(String(call0!.options.body));
-      expect(body.author).toBe("urn:li:person:12345");
-      expect(body.commentary).toBe("Hello world");
-      expect(body.visibility).toBe("PUBLIC");
+      expect(body).toEqual({
+        author: "urn:li:person:12345",
+        commentary: "Hello world",
+        visibility: "PUBLIC",
+        distribution: {
+          feedDistribution: "MAIN_FEED",
+          targetEntities: [],
+          thirdPartyDistributionChannels: [],
+        },
+        lifecycleState: "PUBLISHED",
+        isReshareDisabledByAuthor: false,
+      });
     });
 
     it("refreshes access token automatically on 401 Unauthorized and retries post", async () => {
@@ -106,7 +117,7 @@ describe("OfficialApiAdapterImpl", () => {
         refreshToken: "test-refresh-token",
         clientId: "test-client-id",
         clientSecret: "test-client-secret",
-        apiVersion: "v2",
+        apiVersion: "202611",
         authorUrn: "urn:li:person:12345",
         fetchFn: mockFetch as typeof fetch,
       });
@@ -119,9 +130,9 @@ describe("OfficialApiAdapterImpl", () => {
       expect(result).toEqual({ postUrn: "urn:li:share:111222333" });
       expect(calls).toHaveLength(3);
       const [c0, c1, c2] = calls;
-      expect(c0?.url).toBe("https://api.linkedin.com/v2/posts");
+      expect(c0?.url).toBe("https://api.linkedin.com/rest/posts");
       expect(c1?.url).toBe("https://www.linkedin.com/oauth/v2/accessToken");
-      expect(c2?.url).toBe("https://api.linkedin.com/v2/posts");
+      expect(c2?.url).toBe("https://api.linkedin.com/rest/posts");
       expect((c2?.options.headers as Record<string, string>)["Authorization"]).toBe(
         "Bearer new-access-token",
       );
@@ -145,7 +156,7 @@ describe("OfficialApiAdapterImpl", () => {
 
       const adapter = new OfficialApiAdapterImpl({
         accessToken: "test-token",
-        apiVersion: "v2",
+        apiVersion: "202611",
         authorUrn: "urn:li:person:12345",
         fetchFn: mockFetch as typeof fetch,
         backoffDelayMs: 1,
@@ -160,6 +171,98 @@ describe("OfficialApiAdapterImpl", () => {
       expect(attempts).toBe(2);
     });
 
+    it("retries 409 CONFLICT with backoff", async () => {
+      let attempts = 0;
+      const mockFetch = async (): Promise<Response> => {
+        attempts++;
+        if (attempts === 1) {
+          return new Response(JSON.stringify({ message: "Write conflict" }), { status: 409 });
+        }
+        return new Response(JSON.stringify({ id: "urn:li:share:409retry" }), {
+          status: 201,
+          headers: { "x-restli-id": "urn:li:share:409retry" },
+        });
+      };
+
+      const adapter = new OfficialApiAdapterImpl({
+        accessToken: "test-token",
+        apiVersion: "202611",
+        authorUrn: "urn:li:person:12345",
+        fetchFn: mockFetch as typeof fetch,
+        backoffDelayMs: 1,
+      });
+
+      const result = await adapter.publishPost({ text: "Conflict test", visibility: "PUBLIC" });
+
+      expect(result).toEqual({ postUrn: "urn:li:share:409retry" });
+      expect(attempts).toBe(2);
+    });
+
+    it("uses the default API version when none is configured", async () => {
+      const saved = process.env.LINKEDIN_API_VERSION;
+      delete process.env.LINKEDIN_API_VERSION;
+      let version: string | undefined;
+      const mockFetch = async (_input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
+        version = (init?.headers as Record<string, string>)["Linkedin-Version"];
+        return new Response("{}", { status: 201, headers: { "x-restli-id": "urn:li:share:1" } });
+      };
+
+      try {
+        const adapter = new OfficialApiAdapterImpl({
+          accessToken: "test-token",
+          authorUrn: "urn:li:person:12345",
+          fetchFn: mockFetch as typeof fetch,
+        });
+        await adapter.publishPost({ text: "Default version", visibility: "PUBLIC" });
+        expect(version).toBe(DEFAULT_LINKEDIN_API_VERSION);
+      } finally {
+        if (saved !== undefined) process.env.LINKEDIN_API_VERSION = saved;
+      }
+    });
+
+    it("honors LINKEDIN_API_VERSION from the environment", async () => {
+      const saved = process.env.LINKEDIN_API_VERSION;
+      process.env.LINKEDIN_API_VERSION = "202601";
+      let version: string | undefined;
+      const mockFetch = async (_input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
+        version = (init?.headers as Record<string, string>)["Linkedin-Version"];
+        return new Response("{}", { status: 201, headers: { "x-restli-id": "urn:li:share:1" } });
+      };
+
+      try {
+        const adapter = new OfficialApiAdapterImpl({
+          accessToken: "test-token",
+          authorUrn: "urn:li:person:12345",
+          fetchFn: mockFetch as typeof fetch,
+        });
+        await adapter.publishPost({ text: "Env version", visibility: "PUBLIC" });
+        expect(version).toBe("202601");
+      } finally {
+        if (saved === undefined) delete process.env.LINKEDIN_API_VERSION;
+        else process.env.LINKEDIN_API_VERSION = saved;
+      }
+    });
+
+    it("rejects a non-YYYYMM version before calling LinkedIn", async () => {
+      let called = false;
+      const mockFetch = async (): Promise<Response> => {
+        called = true;
+        return new Response("{}", { status: 201 });
+      };
+
+      const adapter = new OfficialApiAdapterImpl({
+        accessToken: "test-token",
+        apiVersion: "v2",
+        authorUrn: "urn:li:person:12345",
+        fetchFn: mockFetch as typeof fetch,
+      });
+
+      await expect(adapter.publishPost({ text: "Bad version", visibility: "PUBLIC" })).rejects.toThrow(
+        'Invalid LinkedIn API version "v2": expected YYYYMM (e.g. 202611).',
+      );
+      expect(called).toBe(false);
+    });
+
     it("throws visible error on 400 Bad Request", async () => {
       const mockFetch = async (): Promise<Response> => {
         return new Response(JSON.stringify({ message: "Invalid payload format" }), { status: 400 });
@@ -167,7 +270,7 @@ describe("OfficialApiAdapterImpl", () => {
 
       const adapter = new OfficialApiAdapterImpl({
         accessToken: "test-token",
-        apiVersion: "v2",
+        apiVersion: "202611",
         authorUrn: "urn:li:person:12345",
         fetchFn: mockFetch as typeof fetch,
       });
@@ -187,7 +290,7 @@ describe("OfficialApiAdapterImpl", () => {
 
       const adapter = new OfficialApiAdapterImpl({
         accessToken: "test-token",
-        apiVersion: "v2",
+        apiVersion: "202611",
         authorUrn: "urn:li:person:12345",
         fetchFn: mockFetch as typeof fetch,
       });
@@ -206,7 +309,7 @@ describe("OfficialApiAdapterImpl with missing token", () => {
   it("throws explicit error when token is empty", async () => {
     const adapter = new OfficialApiAdapterImpl({
       accessToken: "",
-      apiVersion: "v2",
+      apiVersion: "202611",
     });
 
     await expect(
@@ -220,7 +323,7 @@ describe("OfficialApiAdapterImpl with missing token", () => {
   it("throws explicit error when token is whitespace only", async () => {
     const adapter = new OfficialApiAdapterImpl({
       accessToken: "   ",
-      apiVersion: "v2",
+      apiVersion: "202611",
     });
 
     await expect(

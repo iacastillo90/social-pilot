@@ -34,6 +34,7 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 - `LINKEDIN_CLIENT_ID` / `CLIENT_ID` — Client ID de la app LinkedIn (requerido si hay refresh token)
 - `LINKEDIN_CLIENT_SECRET` / `CLIENT_SECRET` — Client Secret de la app LinkedIn (requerido si hay refresh token)
 - `LINKEDIN_AUTHOR_URN` — URN del autor (opcional; si falta se obtiene de `/v2/userinfo`, que requiere los scopes `openid` y `profile`)
+- `LINKEDIN_API_VERSION` — Versión de la API de Marketing en `YYYYMM` para `Linkedin-Version` (opcional; default `202611`). Se publica en `POST /rest/posts`.
 
 - Credenciales desde el dashboard: `packages/core/src/credentials` (cifradas, AES-256-GCM, clave `SOCIAL_PILOT_SECRET_KEY` o `secret.key`). Tienen prioridad sobre las variables de entorno. Nunca devolverlas completas por la API.
 

@@ -1,5 +1,13 @@
 import type { OfficialApiAdapter, PublishPostInput, PublishPostResult } from "../interfaces.js";
 
+/**
+ * Versión de la API de Marketing de LinkedIn en formato YYYYMM. LinkedIn exige
+ * la cabecera `Linkedin-Version` en cada request y no aplica una por defecto.
+ * 202611 es la última versión documentada; se puede sobreescribir con
+ * `LINKEDIN_API_VERSION`. Cada versión se soporta al menos un año.
+ */
+export const DEFAULT_LINKEDIN_API_VERSION = "202611";
+
 export type OfficialApiConfig = {
   accessToken: string;
   refreshToken?: string;
@@ -8,6 +16,7 @@ export type OfficialApiConfig = {
   tokenUrl?: string;
   baseUrl?: string;
   authorUrn?: string;
+  /** Versión de la API (YYYYMM). Default: LINKEDIN_API_VERSION o 202611. */
   apiVersion?: string;
   fetchFn?: typeof fetch;
   backoffDelayMs?: number;
@@ -32,6 +41,15 @@ export class OfficialApiAdapterImpl implements OfficialApiAdapter {
     if (!token || token.trim() === "") {
       throw new Error("Missing or empty OAuth access token. Set ACCESS_TOKEN environment variable.");
     }
+  }
+
+  /** LinkedIn exige YYYYMM; falla visible si la versión configurada no cumple. */
+  private resolveApiVersion(): string {
+    const version = this.config.apiVersion ?? process.env.LINKEDIN_API_VERSION ?? DEFAULT_LINKEDIN_API_VERSION;
+    if (!/^\d{6}$/.test(version)) {
+      throw new Error(`Invalid LinkedIn API version "${version}": expected YYYYMM (e.g. 202611).`);
+    }
+    return version;
   }
 
   private async refreshAccessToken(fetchImpl: typeof fetch): Promise<string> {
@@ -116,10 +134,11 @@ export class OfficialApiAdapterImpl implements OfficialApiAdapter {
 
   async publishPost(input: PublishPostInput): Promise<PublishPostResult> {
     this.validateConfig();
+    const apiVersion = this.resolveApiVersion();
 
     const fetchImpl = this.config.fetchFn ?? globalThis.fetch;
     const baseUrl = (this.config.baseUrl ?? "https://api.linkedin.com").replace(/\/+$/, "");
-    const postsUrl = `${baseUrl}/v2/posts`;
+    const postsUrl = `${baseUrl}/rest/posts`;
     const author = await this.resolveAuthorUrn(fetchImpl, baseUrl);
 
     const postPayload = {
@@ -147,6 +166,7 @@ export class OfficialApiAdapterImpl implements OfficialApiAdapter {
           Authorization: `Bearer ${this.accessToken}`,
           "Content-Type": "application/json",
           "X-Restli-Protocol-Version": "2.0.0",
+          "Linkedin-Version": apiVersion,
         },
         body: JSON.stringify(postPayload),
       });
@@ -161,7 +181,7 @@ export class OfficialApiAdapterImpl implements OfficialApiAdapter {
         }
       }
 
-      if (res.status === 429 && attempts < maxRetries) {
+      if ((res.status === 429 || res.status === 409) && attempts < maxRetries) {
         const delay = this.config.backoffDelayMs ?? 1000;
         await new Promise((r) => setTimeout(r, delay));
         continue;
@@ -170,9 +190,18 @@ export class OfficialApiAdapterImpl implements OfficialApiAdapter {
       if (!res.ok) {
         let errorMessage = res.statusText;
         try {
-          const errData = (await res.json()) as { message?: string; errorDetailType?: string };
+          const errData = (await res.json()) as {
+            message?: string;
+            errorDetailType?: string;
+            serviceErrorCode?: number;
+            code?: string;
+          };
           if (errData.message) {
             errorMessage = errData.message;
+            const detail = errData.serviceErrorCode ?? errData.code ?? errData.errorDetailType;
+            if (detail !== undefined) {
+              errorMessage += ` (${String(detail)})`;
+            }
           }
         } catch {
           const text = await res.text().catch(() => "");

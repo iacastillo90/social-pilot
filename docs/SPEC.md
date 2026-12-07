@@ -59,7 +59,7 @@ El servidor MCP se expone por stdio (`dist/main.js`) y por Streamable HTTP en mo
 
 Estados de acción: `pending`, `approved`, `rejected`, `executed`, `expired`.
 
-> **Nota:** `OfficialApiAdapterImpl` usa OAuth 2.0 real con refresh token automático. Al recibir 401, refresca el token usando `refresh_token`, `client_id` y `client_secret` y reintenta la publicación una vez. También maneja 429 con backoff configurable.
+> **Nota:** `OfficialApiAdapterImpl` usa OAuth 2.0 real con refresh token automático y publica en `POST /rest/posts` de la Posts API versionada, con las cabeceras `X-Restli-Protocol-Version: 2.0.0` y `Linkedin-Version: YYYYMM` (default `202611`, configurable con `LINKEDIN_API_VERSION`). Al recibir 401, refresca el token usando `refresh_token`, `client_id` y `client_secret` y reintenta la publicación una vez. También maneja 429 (rate limit) y 409 (conflicto de escritura) con backoff configurable.
 
 ## 4. Visión y roadmap (NO INICIAR en esta etapa)
 
