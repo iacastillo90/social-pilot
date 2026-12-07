@@ -1,7 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 
-import type { QuotaAction } from "../types.js";
+import { QUOTA_ACTIONS, type QuotaAction } from "../types.js";
 
 export type AppConfig = {
   timezone: string;
@@ -25,14 +25,47 @@ export const DEFAULT_CONFIG: AppConfig = {
   },
 };
 
+const QUOTA_ENV: Record<QuotaAction, string> = {
+  publish_post: "SOCIAL_PILOT_QUOTA_PUBLISH_POST",
+  message_reply: "SOCIAL_PILOT_QUOTA_MESSAGE_REPLY",
+  profile_update: "SOCIAL_PILOT_QUOTA_PROFILE_UPDATE",
+};
+
+function envInt(name: string): number | undefined {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") {
+    return undefined;
+  }
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`Invalid ${name}: expected a non-negative integer`);
+  }
+  return value;
+}
+
+/**
+ * Configuración efectiva: valores por defecto, luego variables de entorno
+ * (SOCIAL_PILOT_*), luego overrides explícitos.
+ */
 export function loadConfig(overrides: AppConfigOverrides = {}): AppConfig {
   const { quota, ...rest } = overrides;
-  const envStorageDir = process.env.SOCIAL_PILOT_STORAGE_DIR;
-  const storageDir = envStorageDir ?? DEFAULT_CONFIG.storageDir;
+
+  const envQuota: Partial<Record<QuotaAction, number>> = {};
+  for (const action of QUOTA_ACTIONS) {
+    const value = envInt(QUOTA_ENV[action]);
+    if (value !== undefined) {
+      envQuota[action] = value;
+    }
+  }
+  const envTtl = envInt("SOCIAL_PILOT_ACTION_TTL_MINUTES");
+  const envTimezone = process.env.SOCIAL_PILOT_TIMEZONE;
+
   return {
     ...DEFAULT_CONFIG,
-    storageDir,
+    storageDir: process.env.SOCIAL_PILOT_STORAGE_DIR ?? DEFAULT_CONFIG.storageDir,
+    ...(envTimezone ? { timezone: envTimezone } : {}),
+    ...(envTtl !== undefined ? { actionTtlMinutes: envTtl } : {}),
     ...rest,
-    quota: { ...DEFAULT_CONFIG.quota, ...quota },
+    quota: { ...DEFAULT_CONFIG.quota, ...envQuota, ...quota },
   };
 }

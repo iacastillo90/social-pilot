@@ -75,13 +75,45 @@ export class OfficialApiAdapterImpl implements OfficialApiAdapter {
     return this.accessToken;
   }
 
+  private resolvedAuthorUrn?: string;
+
+  /**
+   * URN del autor. Usa LINKEDIN_AUTHOR_URN si está configurado; si no, lo obtiene
+   * de /v2/userinfo (OpenID Connect, scopes openid + profile) como
+   * urn:li:person:{sub}. Nunca inventa un URN: si no se puede resolver, falla.
+   */
+  private async resolveAuthorUrn(fetchImpl: typeof fetch, baseUrl: string): Promise<string> {
+    const configured = this.config.authorUrn ?? process.env.LINKEDIN_AUTHOR_URN;
+    if (configured) {
+      return configured;
+    }
+    if (this.resolvedAuthorUrn) {
+      return this.resolvedAuthorUrn;
+    }
+    const res = await fetchImpl(`${baseUrl}/v2/userinfo`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${this.accessToken}` },
+    });
+    if (!res.ok) {
+      throw new Error(
+        `Cannot resolve author URN (userinfo ${res.status}). Set LINKEDIN_AUTHOR_URN or grant the openid and profile scopes.`,
+      );
+    }
+    const data = (await res.json().catch(() => ({}))) as { sub?: unknown };
+    if (typeof data.sub !== "string" || data.sub.trim() === "") {
+      throw new Error("Cannot resolve author URN: userinfo response has no sub. Set LINKEDIN_AUTHOR_URN.");
+    }
+    this.resolvedAuthorUrn = `urn:li:person:${data.sub}`;
+    return this.resolvedAuthorUrn;
+  }
+
   async publishPost(input: PublishPostInput): Promise<PublishPostResult> {
     this.validateConfig();
 
     const fetchImpl = this.config.fetchFn ?? globalThis.fetch;
     const baseUrl = (this.config.baseUrl ?? "https://api.linkedin.com").replace(/\/+$/, "");
     const postsUrl = `${baseUrl}/v2/posts`;
-    const author = this.config.authorUrn ?? process.env.LINKEDIN_AUTHOR_URN ?? "urn:li:person:me";
+    const author = await this.resolveAuthorUrn(fetchImpl, baseUrl);
 
     const postPayload = {
       author,

@@ -1,10 +1,10 @@
 import { z } from "zod";
 
-import { ACTION_TYPES, QUOTA_ACTIONS } from "../types.js";
+import { ACTION_TYPES, PENDING_ACTION_STATUSES, QUOTA_ACTIONS } from "../types.js";
 
 const actionIdSchema = z.string().min(1);
 const visibilitySchema = z.enum(["PUBLIC", "CONNECTIONS"]);
-const pendingStatusSchema = z.enum(["pending", "approved", "rejected", "executed", "expired"]);
+const pendingStatusSchema = z.enum(PENDING_ACTION_STATUSES);
 const quotaActionSchema = z.enum(QUOTA_ACTIONS);
 
 export const linkedinGetQuotaStatusInputSchema = z.object({}).strict();

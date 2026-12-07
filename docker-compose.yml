@@ -1,0 +1,51 @@
+# Levanta el backend (API + almacenamiento) y el dashboard web.
+#   cp .env.example .env   # opcional: token de LinkedIn, cupos, zona horaria
+#   docker compose up --build
+#   abrir http://localhost:8080
+#
+# Servidor MCP por stdio para el agente (comparte los mismos datos):
+#   docker compose run --rm -T mcp
+
+services:
+  backend:
+    build:
+      context: .
+      target: backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SOCIAL_PILOT_STORAGE_DIR: /data
+    volumes:
+      - social-pilot-data:/data
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      target: web
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      # Solo en localhost: el dashboard puede aprobar y publicar.
+      - "127.0.0.1:${DASHBOARD_PORT:-8080}:80"
+    restart: unless-stopped
+
+  mcp:
+    build:
+      context: .
+      target: backend
+    profiles: ["mcp"]
+    command: ["node", "packages/mcp-server/dist/main.js"]
+    stdin_open: true
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SOCIAL_PILOT_STORAGE_DIR: /data
+    volumes:
+      - social-pilot-data:/data
+
+volumes:
+  social-pilot-data:

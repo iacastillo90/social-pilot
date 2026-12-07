@@ -1,6 +1,6 @@
 # social-pilot
 
-**Estado**: Fase A completa. Implementado configuración, cupos, auditoría, cola de acciones, CLI de aprobación, servidor MCP con 6 herramientas, y adapter oficial de LinkedIn con OAuth 2.0.
+**Estado**: Fase 1 del [roadmap](docs/ROADMAP.md): servidor MCP, API HTTP y dashboard web, todo levantable con Docker. Cupos, auditoría, cola de aprobación humana y adapter oficial de LinkedIn con OAuth 2.0.
 
 ## Qué es
 
@@ -10,7 +10,7 @@
 
 ### Principios clave
 
-1. **Aprobación humana**: ninguna herramienta MCP ejecuta acciones directamente. El usuario aprueba mediante una CLI (`scripts/approve.ts`).
+1. **Aprobación humana**: ninguna herramienta MCP aprueba acciones. El usuario aprueba desde el dashboard web o la CLI (`scripts/approve.ts`), y la aprobación queda atada al hash del contenido que vio.
 2. **Cupo y auditoría**: acciones pendientes tienen cupos (límite de publicaciones por día/hora) y un historial append-only de auditoría.
 3. **Adapter por red**: cada red social tiene su propio adapter implementando una interfaz común. Los adapters de navegador están desactivados por los Términos de Servicio.
 
@@ -18,18 +18,50 @@
 
 ```
 packages/
-├── core/          # Configuración, cupos, auditoría, tipos y esquemas Zod
-├── adapters/      # Interfaces oficiales por red social
-│   └── opencode-local/  # Adaptador local para OpenCode (en desarrollo)
-├── mcp-server/    # Contratos de las herramientas MCP
+├── core/          # Configuración, cupos, auditoría, cola, borradores y ActionService (reglas del flujo)
+├── adapters/      # API oficial de LinkedIn, FakeAdapter para tests, navegador desactivado
+├── mcp-server/    # Servidor MCP por stdio (entrypoint: dist/main.js)
+├── api/           # API HTTP del dashboard (node:http, sin framework)
+apps/
+├── dashboard/     # Dashboard web (React + Vite), servido por nginx en Docker
 scripts/
-├── approve.ts     # CLI de aprobación humana única
-skills/            # Guías por área
+├── approve.ts     # CLI de aprobación humana
 docs/
+├── ROADMAP.md     # Fases 1 a 5
 ├── SPEC.md        # Especificación técnica
-├── TAREAS.md      # Roadmap de implementación
-├── README.md      # (este archivo)
-└── AGENTS.md      # Instrucciones para el agente
+└── TAREAS.md      # Backlog de la fase A
+```
+
+## Inicio rápido con Docker
+
+```bash
+cp .env.example .env        # opcional: token de LinkedIn, cupos, zona horaria, DASHBOARD_TOKEN
+docker compose up --build   # backend + dashboard
+# abrir http://localhost:8080
+
+# Datos de ejemplo para ver el dashboard con contenido (no llama a LinkedIn):
+docker compose exec backend node packages/api/dist/seed-demo.js
+
+# Servidor MCP por stdio para el agente, sobre los mismos datos:
+docker compose run --rm -T mcp
+```
+
+Sin `LINKEDIN_ACCESS_TOKEN` todo funciona salvo publicar: el dashboard lo indica y la ejecución devuelve un
+error visible. El dashboard solo escucha en `127.0.0.1`; si lo expones en la red, define `DASHBOARD_TOKEN`.
+
+Para conectar un cliente MCP (por ejemplo OpenCode) al contenedor:
+
+```json
+{ "command": "docker", "args": ["compose", "-f", "/ruta/a/social-pilot/docker-compose.yml", "run", "--rm", "-T", "mcp"] }
+```
+
+## Desarrollo sin Docker
+
+```bash
+corepack pnpm install
+corepack pnpm dev:api     # API en http://127.0.0.1:8787
+corepack pnpm dev:web     # dashboard en http://localhost:5173 (proxy de /api)
+corepack pnpm start:mcp   # servidor MCP por stdio
 ```
 
 ## Redes sociales soportadas
@@ -52,7 +84,7 @@ Para usar el adapter oficial de LinkedIn, configure las siguientes variables de 
 | `LINKEDIN_REFRESH_TOKEN` / `REFRESH_TOKEN` | No (recomendado) | Refresh token para renovación automática en 401 |
 | `LINKEDIN_CLIENT_ID` / `CLIENT_ID` | No (requerido si hay refresh token) | Client ID de la app LinkedIn |
 | `LINKEDIN_CLIENT_SECRET` / `CLIENT_SECRET` | No (requerido si hay refresh token) | Client Secret de la app LinkedIn |
-| `LINKEDIN_AUTHOR_URN` | No (default: `urn:li:person:me`) | URN del autor para publicaciones |
+| `LINKEDIN_AUTHOR_URN` | No | URN del autor. Si falta, se obtiene de `/v2/userinfo` (scopes `openid` y `profile`); si tampoco se puede, publicar falla con un error claro |
 
 El adapter refresca el token automáticamente al recibir 401 y reintenta la publicación una vez. También maneja rate limiting (429) con backoff configurable.
 

@@ -1,5 +1,11 @@
 #!/usr/bin/env node
-import { createApprovalsStore, createAuditLog, NotImplementedError } from "../packages/core/src/index.js";
+import {
+  ActionService,
+  createApprovalsStore,
+  createAuditLog,
+  createQuotaStore,
+  NotImplementedError,
+} from "../packages/core/src/index.js";
 
 const USAGE = `Usage: corepack pnpm run approve <command> [actionId]
 
@@ -9,7 +15,7 @@ Commands:
   approve <actionId>   Approve a pending action
   reject <actionId>    Reject a pending action
 
-Only a human runs this command. The MCP server never approves actions.`;
+Only a human runs this command (or uses the web dashboard). The MCP server never approves actions.`;
 
 const currentUser = () => process.env.USER ?? process.env.USERNAME ?? "unknown";
 
@@ -51,20 +57,16 @@ async function main(): Promise<void> {
         process.exitCode = 2;
         return;
       }
-      const audit = createAuditLog();
+      const service = new ActionService({
+        approvalsStore: store,
+        auditLog: createAuditLog(),
+        quotaStore: createQuotaStore(),
+      });
       const action =
         command === "approve"
-          ? await store.approve(actionId)
-          : await store.reject(actionId);
-      
-      await audit.append({
-        timestamp: new Date().toISOString(),
-        actionId: action.id,
-        actionType: action.type,
-        outcome: action.status as "approved" | "rejected",
-        detail: `User ${currentUser()} ${command}`,
-      });
-      
+          ? await service.approve(actionId, { by: currentUser() })
+          : await service.reject(actionId, { by: currentUser() });
+
       console.log(JSON.stringify(action, null, 2));
       return;
     }

@@ -1,0 +1,127 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- respuestas JSON en tests */
+import fs from "node:fs/promises";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { FakeAdapter } from "@social-pilot/adapters";
+import { createApprovalsStore, createAuditLog, createDraftLog, FileQuotaStore } from "@social-pilot/core";
+
+import { createApiServer } from "@social-pilot/api";
+
+const json = async (r: Response | Promise<Response>): Promise<any> => (await r).json();
+
+describe("dashboard API", () => {
+  let dir: string;
+  let base: string;
+  let close: () => Promise<void>;
+  let adapter: FakeAdapter;
+
+  async function start(authToken?: string) {
+    adapter = new FakeAdapter();
+    const server = createApiServer({
+      approvalsStore: createApprovalsStore(dir),
+      auditLog: createAuditLog(dir),
+      quotaStore: new FileQuotaStore(dir, { publish_post: 5, message_reply: 5, profile_update: 5 }, "America/Santiago"),
+      draftLog: createDraftLog(dir),
+      publisher: adapter,
+      authToken,
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+    close = () => new Promise((resolve) => server.close(() => resolve()));
+  }
+
+  const post = (url: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+
+  beforeEach(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), "api-test-"));
+  });
+
+  afterEach(async () => {
+    await close?.();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it("runs the full human-in-the-loop flow: draft → approve with hash → execute", async () => {
+    await start();
+
+    const created = await json(post(`${base}/posts`, { text: "Hola LinkedIn", visibility: "PUBLIC" }));
+    expect(created.status).toBe("pending");
+
+    const executeEarly = await post(`${base}/actions/${created.id}/execute`, {});
+    expect(executeEarly.status).toBe(409);
+    expect(adapter.calls).toHaveLength(0);
+
+    const approved = await post(`${base}/actions/${created.id}/approve`, { payloadHash: created.payloadHash, reviewer: "ivan" });
+    expect(approved.status).toBe(200);
+    expect((await json(approved)).approvedBy).toBe("ivan (dashboard)");
+
+    const executed = await json(post(`${base}/actions/${created.id}/execute`, {}));
+    expect(executed.status).toBe("executed");
+    expect(executed.result).toEqual({ postUrn: "urn:li:share:fake-1" });
+    expect(adapter.calls).toHaveLength(1);
+
+    const audit = await json(fetch(`${base}/audit`));
+    expect(audit.events.map((e: { outcome: string }) => e.outcome)).toEqual(["executed", "executing", "approved", "pending"]);
+
+    const quota = await json(fetch(`${base}/quota`));
+    expect(quota.used.publish_post).toBe(1);
+  });
+
+  it("refuses an approval whose hash does not match what was shown", async () => {
+    await start();
+    const created = await json(post(`${base}/posts`, { text: "Hola", visibility: "PUBLIC" }));
+
+    const res = await post(`${base}/actions/${created.id}/approve`, { payloadHash: "0".repeat(64) });
+    expect(res.status).toBe(409);
+    const action = await json(fetch(`${base}/actions/${created.id}`));
+    expect(action.status).toBe("pending");
+  });
+
+  it("rejects a pending action", async () => {
+    await start();
+    const created = await json(post(`${base}/posts`, { text: "Hola", visibility: "PUBLIC" }));
+    const res = await post(`${base}/actions/${created.id}/reject`, { payloadHash: created.payloadHash });
+    expect((await json(res)).status).toBe("rejected");
+    expect((await post(`${base}/actions/${created.id}/execute`, {})).status).toBe(409);
+  });
+
+  it("requires JSON for writes and rejects unknown fields", async () => {
+    await start();
+    const form = await fetch(`${base}/posts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: "text=hola&visibility=PUBLIC",
+    });
+    expect(form.status).toBe(415);
+
+    const extra = await post(`${base}/posts`, { text: "Hola", visibility: "PUBLIC", confirm: true });
+    expect(extra.status).toBe(400);
+  });
+
+  it("enforces the dashboard token when configured", async () => {
+    await start("s3cret");
+    expect((await fetch(`${base}/health`)).status).toBe(200);
+    expect((await fetch(`${base}/actions`)).status).toBe(401);
+    expect((await fetch(`${base}/actions`, { headers: { Authorization: "Bearer wrong!" } })).status).toBe(401);
+    expect((await fetch(`${base}/actions`, { headers: { Authorization: "Bearer s3cret" } })).status).toBe(200);
+  });
+
+  it("lists drafts and reports an overview", async () => {
+    await start();
+    const drafts = createDraftLog(dir);
+    await drafts.record({ kind: "message_reply", threadId: "t1", input: "Hola", draft: "Hello,\n\nHola" });
+    await drafts.record({ kind: "profile_update", section: "headline", proposedText: "Ingeniero", draft: "Ingeniero" });
+
+    const conv = await json(fetch(`${base}/drafts?kind=message_reply`));
+    expect(conv.drafts).toHaveLength(1);
+    const overview = await json(fetch(`${base}/overview`));
+    expect(overview.conversations).toBe(1);
+    expect(overview.profileChanges).toBe(1);
+    expect(overview.publishingEnabled).toBe(true);
+  });
+});

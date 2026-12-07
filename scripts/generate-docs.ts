@@ -44,7 +44,7 @@ function generateDoc() {
   let currentCategory = ''
   
   for (const entity of ENTITIES) {
-    const category = entity.type.split(' ')[0]
+    const category = entity.type.split(' ')[0] ?? ''
     if (category !== currentCategory) {
       currentCategory = category
       md += `## ${category}\n\n`

@@ -33,10 +33,10 @@ Referencias: [Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/co
 
 1. La aprobación es humana y real, no un parámetro. Ninguna herramienta MCP recibe `confirm=true` ni equivalente.
 2. Toda herramienta que produce un efecto crea una acción pendiente con: `id`, `type`, `payload`, hash SHA-256 del payload, `expiresAt`, `status: "pending"`.
-3. Solo un humano aprueba. La única vía es `scripts/approve.ts`; el servidor MCP no puede aprobar, rechazar ni ejecutar por sí mismo.
-4. `linkedin_execute_approved` solo ejecuta acciones con estado `approved` y dentro del TTL. Cualquier otro estado es un error explícito.
+3. Solo un humano aprueba. Las vías son la CLI `scripts/approve.ts` y el dashboard web (`packages/api` + `apps/dashboard`), que envía el hash que el humano vio; si no coincide, la decisión se rechaza. El servidor MCP no puede aprobar ni rechazar.
+4. `linkedin_execute_approved` solo ejecuta acciones con estado `approved`, dentro del TTL y cuyo payload sigue coincidiendo con el hash aprobado. La acción pasa a `executing` (bloqueo persistente entre procesos), se consume el cupo, se llama a LinkedIn y solo con respuesta exitosa queda `executed` con el URN real. Si LinkedIn falla, queda `failed`, se devuelve el cupo y se audita el error.
 5. Nunca simular éxito. Si falta OAuth, red, permiso o implementación, se devuelve un error visible; no se inventan URNs, IDs ni resultados.
-6. Cupos configurables por acción, con zona horaria explícita y corte antes de consumir.
+6. Cupos configurables por acción, con zona horaria explícita y corte antes de consumir. `draft_post` comprueba el cupo sin consumirlo; la ejecución lo consume. Los borradores de mensajes y perfil consumen su cupo al generarse.
 7. Auditoría append-only de cada transición: pendiente, aprobada, rechazada, ejecutada, bloqueada por cupo, expirada o error.
 8. Sin `pkill`, `killall`, `fuser` ni kills por nombre. Procesos propios se controlan por PID o PGID verificado.
 9. Sin secretos en el repositorio ni en logs. Los tokens viven fuera del repo y se cargan por entorno.

@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { createApprovalsStore, createAuditLog } from "@social-pilot/core";
+import { createApprovalsStore, createAuditLog, createDraftLog, FileQuotaStore, loadConfig } from "@social-pilot/core";
 
 import { createToolHandlers, type Adapter, type ToolHandlers } from "../src/index.js";
 import { FakeAdapter } from "@social-pilot/adapters";
@@ -27,7 +27,13 @@ describe("MCP Server", () => {
   });
 
   function createTestHandlers(adapter?: Adapter): ToolHandlers {
-    return createToolHandlers({ approvalsStore, auditLog, ...(adapter ? { adapter } : {}) } as { approvalsStore: ReturnType<typeof createApprovalsStore>; auditLog: ReturnType<typeof createAuditLog>; adapter?: Adapter });
+    return createToolHandlers({
+      approvalsStore,
+      auditLog,
+      quotaStore: new FileQuotaStore(tempDir, loadConfig().quota, "America/Santiago"),
+      draftLog: createDraftLog(tempDir),
+      adapter,
+    });
   }
 
   describe("linkedin_draft_post", () => {
