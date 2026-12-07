@@ -70,6 +70,20 @@ describe("ActionService", () => {
     expect(decisions.map((e) => e.actor)).toEqual(["Iván (dashboard)", "Iván (dashboard)"]);
   });
 
+  it("edits a pending post only, re-hashing it and auditing who edited", async () => {
+    const { service, auditLog, approvalsStore } = makeService();
+    const a = await service.draftPost({ text: "uno", visibility: "PUBLIC" });
+    const edited = await service.editPost(a.id, { text: "uno, corregido", visibility: "PUBLIC" }, { by: "Iván", expectedHash: a.payloadHash });
+    expect(edited.status).toBe("pending");
+    expect(edited.payloadHash).toBe(computePayloadHash({ text: "uno, corregido", visibility: "PUBLIC" }));
+    expect((await auditLog.readAll()).at(-1)).toMatchObject({ outcome: "edited", actor: "Iván" });
+    await expect(
+      service.editPost(a.id, { text: "otra", visibility: "PUBLIC" }, { by: "Iván", expectedHash: a.payloadHash }),
+    ).rejects.toThrow(/hash does not match/);
+    await service.approve(a.id, { by: "Iván", expectedHash: edited.payloadHash });
+    await expect(approvalsStore.edit(a.id, { text: "x", visibility: "PUBLIC" })).rejects.toThrow(/not in "pending"/);
+  });
+
   it("writes message reply drafts in Spanish, without English boilerplate", async () => {
     const { service } = makeService();
     const warm = await service.draftMessageReply({ threadId: "t", message: "Nos vemos el jueves.", tone: "warm" });

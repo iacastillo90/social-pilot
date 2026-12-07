@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, Monitor, Moon, Sun } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, CircleAlert, Monitor, Moon, Sun } from "lucide-react";
 
 export type Tone = "mute" | "ok" | "warn" | "bad" | "info" | "person" | "live";
 
@@ -16,27 +16,6 @@ export function BrandMark({ size = 28 }: { size?: number }) {
       <rect x="16" y="2" width="5" height="22" rx="2" fill="var(--ok)" />
       <rect x="23" y="11" width="3" height="13" rx="1.5" fill="var(--person)" />
     </svg>
-  );
-}
-
-/**
- * Huella visual del hash SHA-256: 16 celdas derivadas de los primeros bytes. Si el
- * texto cambia, la huella cambia y salta a la vista.
- */
-export function Fingerprint({ hash }: { hash: string }) {
-  const cells = useMemo(
-    () => Array.from({ length: 16 }, (_, i) => parseInt(hash.slice(i * 2, i * 2 + 2), 16)),
-    [hash],
-  );
-  return (
-    <span className="fingerprint" title={`Huella SHA-256 ${hash}`}>
-      <span className="fp-cells" aria-hidden="true">
-        {cells.map((byte, i) => (
-          <i key={i} style={{ background: `hsl(${Math.round((byte / 255) * 360)} 42% ${i % 2 ? 40 : 56}%)` }} />
-        ))}
-      </span>
-      <code className="num">{hash.slice(0, 12)}</code>
-    </span>
   );
 }
 
@@ -69,9 +48,9 @@ const THEMES: [Theme, typeof Sun, string][] = [
   ["system", Monitor, "Sistema"],
 ];
 
-export function ThemeToggle({ theme, setTheme }: { theme: Theme; setTheme: (t: Theme) => void }) {
+export function ThemeToggle({ theme, setTheme, labels = false }: { theme: Theme; setTheme: (t: Theme) => void; labels?: boolean }) {
   return (
-    <div className="seg-theme" role="radiogroup" aria-label="Tema">
+    <div className={`seg-theme ${labels ? "wide" : ""}`} role="radiogroup" aria-label="Tema">
       {THEMES.map(([k, Icon, label]) => (
         <button
           key={k}
@@ -83,28 +62,55 @@ export function ThemeToggle({ theme, setTheme }: { theme: Theme; setTheme: (t: T
           title={label}
         >
           <Icon size={15} strokeWidth={1.75} />
-          <span className="sr">{label}</span>
+          <span className={labels ? "" : "sr"}>{label}</span>
         </button>
       ))}
     </div>
   );
 }
 
-type Toast = { id: string; text: string; leaving?: boolean };
+export type ToastOptions = {
+  /** Botón dentro del aviso, por ejemplo "Deshacer". */
+  action?: { label: string; onClick: () => void };
+  tone?: "ok" | "error";
+  ms?: number;
+};
+export type ToastFn = (text: string, options?: ToastOptions) => void;
+
+type Toast = { id: string; text: string; leaving?: boolean } & ToastOptions;
 
 export function useToasts() {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const toast = useCallback((text: string) => {
-    const id = Math.random().toString(36).slice(2);
-    setToasts((t) => [...t.slice(-2), { id, text }]);
-    window.setTimeout(() => setToasts((t) => t.map((x) => (x.id === id ? { ...x, leaving: true } : x))), 3400);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3600);
+  const dismiss = useCallback((id: string) => {
+    setToasts((t) => t.map((x) => (x.id === id ? { ...x, leaving: true } : x)));
+    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 200);
   }, []);
+  const toast = useCallback<ToastFn>(
+    (text, options = {}) => {
+      const id = Math.random().toString(36).slice(2);
+      setToasts((t) => [...t.slice(-2), { id, text, ...options }]);
+      window.setTimeout(() => dismiss(id), options.ms ?? (options.action ? 5000 : 3400));
+    },
+    [dismiss],
+  );
   const view = (
     <div className="toasts" role="status" aria-live="polite">
       {toasts.map((t) => (
-        <div key={t.id} className="toast" data-leaving={t.leaving || undefined}>
-          <Check size={15} strokeWidth={2.25} /> {t.text}
+        <div key={t.id} className={`toast ${t.tone === "error" ? "err" : ""}`} data-leaving={t.leaving || undefined}>
+          {t.tone === "error" ? <CircleAlert size={15} strokeWidth={2.25} /> : <Check size={15} strokeWidth={2.25} />}
+          <span>{t.text}</span>
+          {t.action && (
+            <button
+              type="button"
+              className="toast-act"
+              onClick={() => {
+                t.action?.onClick();
+                dismiss(t.id);
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
         </div>
       ))}
     </div>

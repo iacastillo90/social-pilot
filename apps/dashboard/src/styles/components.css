@@ -88,7 +88,10 @@
 .overlay[data-state='closed'] .drawer { transition-duration: 200ms }
 .drawer-b { overflow: auto; padding: 4px 20px 24px }
 
-.toasts { position: fixed; z-index: 150; right: 20px; top: calc(var(--top-h) + 10px); display: grid; gap: 8px; justify-items: end; pointer-events: none }
+.toasts { position: fixed; z-index: 150; right: 20px; top: 20px; display: grid; gap: 8px; justify-items: end; pointer-events: none }
+.toast { pointer-events: auto }
+.toast.err svg { color: light-dark(#f0968a, #a8382c) }
+.toast-act { margin-left: 6px; padding: 4px 8px; border: 0; border-radius: 6px; background: light-dark(rgba(255,255,255,.14), rgba(0,0,0,.08)); color: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: 2px }
 .toast {
   display: flex; align-items: center; gap: 9px; max-width: 380px; padding: 11px 15px; border-radius: var(--r);
   background: light-dark(#17191e, #ecedef); color: light-dark(#f4f4f5, #17191e); font-size: var(--fs-sm); font-weight: 500;

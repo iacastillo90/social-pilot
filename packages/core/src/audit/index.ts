@@ -8,6 +8,7 @@ export type AuditOutcome =
   | "pending"
   | "approved"
   | "rejected"
+  | "edited"
   | "executing"
   | "executed"
   | "blocked_quota"
@@ -22,6 +23,8 @@ export type AuditEvent = {
   detail?: string;
   /** Quién tomó la decisión (approve/reject), para mostrarlo sin interpretar `detail`. */
   actor?: string;
+  /** Motivo del rechazo, si el humano eligió uno. */
+  reason?: string;
 };
 
 export interface AuditLog {

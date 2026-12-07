@@ -53,6 +53,16 @@ const decisionSchema = z
   .object({
     payloadHash: z.string().regex(/^[0-9a-f]{64}$/),
     reviewer: z.string().min(1).max(100).optional(),
+    reason: z.string().min(1).max(200).optional(),
+  })
+  .strict();
+
+const editSchema = z
+  .object({
+    payloadHash: z.string().regex(/^[0-9a-f]{64}$/),
+    reviewer: z.string().min(1).max(100).optional(),
+    text: linkedinDraftPostInputSchema.shape.text,
+    visibility: linkedinDraftPostInputSchema.shape.visibility,
   })
   .strict();
 
@@ -200,6 +210,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
         publishingEnabled: await publishingEnabled(),
         conversations: drafts.filter((d) => d.kind === "message_reply").length,
         profileChanges: drafts.filter((d) => d.kind === "profile_update").length,
+        openDrafts: drafts.filter((d) => !d.doneAt).length,
         recentAudit: audit.slice(-8).reverse(),
       });
       return;
@@ -246,6 +257,18 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       return;
     }
 
+    if (method === "POST" && parts[1] === "drafts" && parts[2] && (parts[3] === "done" || parts[3] === "undone") && parts.length === 4) {
+      // El humano marca que ya aplicó a mano (o deshace). No llama a LinkedIn.
+      await readJson(req);
+      try {
+        send(res, 200, await deps.draftLog.setDone(parts[2], parts[3] === "done"));
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("Draft not found")) throw new HttpError(404, error.message);
+        throw error;
+      }
+      return;
+    }
+
     if (key === "POST /posts") {
       // Crea un borrador pendiente desde el dashboard. No aprueba nada.
       const body = linkedinDraftPostInputSchema.parse(await readJson(req));
@@ -279,8 +302,21 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       if (method === "POST" && id && (verb === "approve" || verb === "reject")) {
         const body = decisionSchema.parse(await readJson(req));
         const by = `${body.reviewer ?? "sin nombre"} (dashboard)`;
-        const options = { by, expectedHash: body.payloadHash };
+        const options = { by, expectedHash: body.payloadHash, ...(body.reason ? { reason: body.reason } : {}) };
         const action = verb === "approve" ? await service.approve(id, options) : await service.reject(id, options);
+        send(res, 200, present(action));
+        return;
+      }
+
+      if (method === "PUT" && id && !verb) {
+        // Corrección humana del texto: la acción sigue pendiente con un hash nuevo.
+        const body = editSchema.parse(await readJson(req));
+        const by = `${body.reviewer ?? "sin nombre"} (dashboard)`;
+        const action = await service.editPost(
+          id,
+          { text: body.text, visibility: body.visibility },
+          { by, expectedHash: body.payloadHash },
+        );
         send(res, 200, present(action));
         return;
       }

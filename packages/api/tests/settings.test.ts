@@ -121,7 +121,7 @@ describe("settings API", () => {
 
     const ok = await fetch(`${base}/oauth/linkedin/callback?code=thecode&state=${state}`, { redirect: "manual" });
     expect(ok.status).toBe(302);
-    expect(ok.headers.get("location")).toBe("http://localhost:8090/#/configuracion?linkedin=ok");
+    expect(ok.headers.get("location")).toBe("http://localhost:8090/#/ajustes/conexiones?linkedin=ok");
 
     const reused = await fetch(`${base}/oauth/linkedin/callback?code=thecode&state=${state}`, { redirect: "manual" });
     expect(reused.headers.get("location")).toContain("linkedin=estado-invalido");

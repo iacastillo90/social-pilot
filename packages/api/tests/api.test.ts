@@ -82,6 +82,52 @@ describe("dashboard API", () => {
     expect(action.status).toBe("pending");
   });
 
+  it("lets the human edit a pending post: new hash, still pending, old hash no longer approves", async () => {
+    await start();
+    const created = await json(post(`${base}/posts`, { text: "Borrador con eror", visibility: "PUBLIC" }));
+    const put = (body: unknown) =>
+      fetch(`${base}/actions/${created.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+    const edited = await put({ payloadHash: created.payloadHash, reviewer: "ivan", text: "Borrador sin error", visibility: "CONNECTIONS" });
+    expect(edited.status).toBe(200);
+    const body = await json(edited);
+    expect(body.status).toBe("pending");
+    expect(body.payload).toEqual({ text: "Borrador sin error", visibility: "CONNECTIONS" });
+    expect(body.payloadHash).not.toBe(created.payloadHash);
+    expect(body.editedBy).toBe("ivan (dashboard)");
+
+    const stale = await post(`${base}/actions/${created.id}/approve`, { payloadHash: created.payloadHash });
+    expect(stale.status).toBe(409);
+    const ok = await post(`${base}/actions/${created.id}/approve`, { payloadHash: body.payloadHash });
+    expect(ok.status).toBe(200);
+
+    const afterApproval = await put({ payloadHash: body.payloadHash, text: "otra cosa", visibility: "PUBLIC" });
+    expect(afterApproval.status).toBe(409);
+    expect((await put({ payloadHash: body.payloadHash, text: "x", visibility: "PUBLIC", extra: 1 })).status).toBe(400);
+  });
+
+  it("stores the rejection reason in the action and the audit log", async () => {
+    await start();
+    const created = await json(post(`${base}/posts`, { text: "Muy largo", visibility: "PUBLIC" }));
+    const res = await json(post(`${base}/actions/${created.id}/reject`, { payloadHash: created.payloadHash, reason: "Muy largo" }));
+    expect(res.rejectionReason).toBe("Muy largo");
+    const audit = await json(fetch(`${base}/audit`));
+    expect(audit.events[0]).toMatchObject({ outcome: "rejected", reason: "Muy largo" });
+  });
+
+  it("marks a draft as done and undoes it", async () => {
+    const draftLog = createDraftLog(dir);
+    const draft = await draftLog.record({ kind: "message_reply", threadId: "t1", input: "hola", draft: "Hola, gracias" });
+    await start();
+    const done = await json(post(`${base}/drafts/${draft.id}/done`, {}));
+    expect(done.doneAt).toEqual(expect.any(String));
+    const overview = await json(fetch(`${base}/overview`));
+    expect(overview.openDrafts).toBe(0);
+    const undone = await json(post(`${base}/drafts/${draft.id}/undone`, {}));
+    expect(undone.doneAt).toBeUndefined();
+    expect((await post(`${base}/drafts/nope/done`, {})).status).toBe(404);
+  });
+
   it("rejects a pending action", async () => {
     await start();
     const created = await json(post(`${base}/posts`, { text: "Hola", visibility: "PUBLIC" }));

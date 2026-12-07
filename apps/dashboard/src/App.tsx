@@ -1,45 +1,46 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  Bell,
-  ClipboardCheck,
-  Gauge,
-  LayoutGrid,
-  MessagesSquare,
-  ScrollText,
-  Send,
-  Settings as SettingsIcon,
-  UserRoundPen,
-} from "lucide-react";
+import { CalendarDays, Inbox, Settings as SettingsIcon } from "lucide-react";
 
 import { api, ApiError, getToken, setToken, type AppConfig } from "./api";
+import { HoyView } from "./Hoy";
 import { SettingsView } from "./Settings";
-import { BrandMark, ThemeToggle, useTheme, useToasts } from "./ui";
-import {
-  ApprovalsView,
-  AuditView,
-  ConversationsView,
-  OverviewView,
-  PostsView,
-  ProfileView,
-  QuotaView,
-} from "./views";
+import { BrandMark, useTheme, useToasts } from "./ui";
+import { CalendarView } from "./views";
 
+/*
+ * Tres destinos, cada uno responde a una pregunta del cliente:
+ * qué me toca hoy, qué se publicó, y cómo está configurado.
+ */
 const NAV = [
-  { id: "resumen", label: "Resumen", short: "Resumen", icon: LayoutGrid },
-  { id: "aprobaciones", label: "Aprobaciones", short: "Aprobar", icon: ClipboardCheck },
-  { id: "publicaciones", label: "Publicaciones", short: "Posts", icon: Send },
-  { id: "conversaciones", label: "Conversaciones", short: "Chats", icon: MessagesSquare },
-  { id: "perfil", label: "Cambios de perfil", short: "Perfil", icon: UserRoundPen },
-  { id: "auditoria", label: "Auditoría", short: "Auditoría", icon: ScrollText },
-  { id: "cupos", label: "Cupos", short: "Cupos", icon: Gauge },
-  { id: "configuracion", label: "Configuración", short: "Ajustes", icon: SettingsIcon },
+  { id: "hoy", label: "Hoy", icon: Inbox },
+  { id: "calendario", label: "Calendario", icon: CalendarDays },
+  { id: "ajustes", label: "Ajustes", icon: SettingsIcon },
 ] as const;
 
 type View = (typeof NAV)[number]["id"];
 
-function currentView(): View {
-  const id = window.location.hash.replace("#/", "").split("?")[0];
-  return (NAV.find((n) => n.id === id)?.id ?? "resumen") as View;
+/** Rutas anteriores al rediseño, para que enlaces guardados sigan funcionando. */
+const LEGACY: Record<string, string> = {
+  resumen: "hoy",
+  aprobaciones: "hoy",
+  conversaciones: "hoy",
+  perfil: "hoy",
+  publicaciones: "calendario",
+  configuracion: "ajustes/conexiones",
+  auditoria: "ajustes/actividad",
+  cupos: "ajustes/limites",
+};
+
+function parseHash(): { view: View; sub: string } {
+  const [path = "", query] = window.location.hash.replace(/^#\/?/, "").split("?");
+  const [first = "", second = ""] = path.split("/");
+  const legacy = LEGACY[first];
+  if (legacy) {
+    window.history.replaceState(null, "", `#/${legacy}${query ? `?${query}` : ""}`);
+    return parseHash();
+  }
+  const view = (NAV.find((n) => n.id === first)?.id ?? "hoy") as View;
+  return { view, sub: second };
 }
 
 function TokenGate({ onSaved }: { onSaved: () => void }) {
@@ -56,9 +57,9 @@ function TokenGate({ onSaved }: { onSaved: () => void }) {
       >
         <BrandMark size={36} />
         <h1>Entrar a Social Pilot</h1>
-        <label htmlFor="token">Token del dashboard</label>
+        <label htmlFor="token">Clave de acceso</label>
         <input id="token" type="password" value={value} onChange={(e) => setValue(e.target.value)} autoFocus />
-        <p className="fine">Es el valor de DASHBOARD_TOKEN configurado en el servidor.</p>
+        <p className="fine">Te la entregó quien instaló Social Pilot.</p>
         <button className="btn primary block">Entrar</button>
       </form>
     </div>
@@ -66,17 +67,18 @@ function TokenGate({ onSaved }: { onSaved: () => void }) {
 }
 
 export function App() {
-  const [theme, setTheme] = useTheme();
-  const [view, setView] = useState<View>(currentView);
+  useTheme();
+  const [route, setRoute] = useState(parseHash);
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [authError, setAuthError] = useState(false);
   const [pending, setPending] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const { toast, view: toastView } = useToasts();
+  const { view, sub } = route;
 
   useEffect(() => {
     const onHash = () => {
-      setView(currentView());
+      setRoute(parseHash());
       window.scrollTo({ top: 0 });
     };
     window.addEventListener("hashchange", onHash);
@@ -99,10 +101,13 @@ export function App() {
 
   useEffect(loadConfig, [attempt, view, loadConfig]);
 
+  /** Cuenta lo que espera al cliente en Hoy: publicaciones por decidir y borradores sin aplicar. */
   const refreshPending = useCallback(() => {
-    api
-      .actions("pending")
-      .then((a) => setPending(a.length))
+    Promise.all([api.actions(), api.drafts()])
+      .then(([actions, drafts]) => {
+        const posts = actions.filter((a) => a.status === "pending" || a.status === "approved").length;
+        setPending(posts + drafts.filter((d) => !d.doneAt).length);
+      })
       .catch(() => undefined);
   }, []);
 
@@ -113,11 +118,10 @@ export function App() {
     return () => window.clearInterval(t);
   }, [config, view, refreshPending]);
 
-  const go = (v: string) => {
-    window.location.hash = `#/${v}`;
-  };
-
   if (authError) return <TokenGate onSaved={() => setAttempt((n) => n + 1)} />;
+
+  const badge = (id: View) =>
+    id === "hoy" && pending > 0 ? <em aria-label={`${pending} esperan tu revisión`}>{pending}</em> : null;
 
   return (
     <div className="shell">
@@ -137,14 +141,14 @@ export function App() {
             <a key={n.id} href={`#/${n.id}`} className={view === n.id ? "on" : ""} aria-current={view === n.id ? "page" : undefined} title={n.label}>
               <n.icon size={18} strokeWidth={1.75} />
               <span className="nav-l">{n.label}</span>
-              {n.id === "aprobaciones" && pending > 0 && <em aria-label={`${pending} esperan tu revisión`}>{pending}</em>}
+              {badge(n.id)}
             </a>
           ))}
         </nav>
-        <div className="side-status">
+        <a className="side-status" href="#/ajustes/conexiones">
           <span className={`dot ${config?.publishingEnabled ? "on" : ""}`} aria-hidden="true" />
           <span className="nav-l">{config?.publishingEnabled ? "Conectado a LinkedIn" : "LinkedIn sin conectar"}</span>
-        </div>
+        </a>
       </aside>
 
       <div className="main">
@@ -153,38 +157,21 @@ export function App() {
             <BrandMark size={24} />
             <b>Social Pilot</b>
           </div>
-          <div className="top-r">
-            <ThemeToggle theme={theme} setTheme={setTheme} />
-            <button
-              className="icon-btn bell"
-              onClick={() => go("aprobaciones")}
-              aria-label={`Esperan tu revisión: ${pending}`}
-              title="Esperan tu revisión"
-            >
-              <Bell size={18} strokeWidth={1.75} />
-              {pending > 0 && <i />}
-            </button>
-          </div>
         </header>
 
         <main id="main" className={`view view-${view}`} key={view}>
-          {view === "resumen" && <OverviewView go={go} />}
-          {view === "aprobaciones" && <ApprovalsView config={config} onChanged={refreshPending} toast={toast} />}
-          {view === "publicaciones" && <PostsView />}
-          {view === "conversaciones" && <ConversationsView toast={toast} />}
-          {view === "perfil" && <ProfileView toast={toast} />}
-          {view === "auditoria" && <AuditView />}
-          {view === "cupos" && <QuotaView />}
-          {view === "configuracion" && <SettingsView toast={toast} onSaved={loadConfig} />}
+          {view === "hoy" && <HoyView config={config} onChanged={refreshPending} toast={toast} />}
+          {view === "calendario" && <CalendarView />}
+          {view === "ajustes" && <SettingsView tab={sub} toast={toast} onSaved={loadConfig} />}
         </main>
       </div>
 
-      <nav className="tabbar scroll-x" aria-label="Navegación">
+      <nav className="tabbar" aria-label="Navegación">
         {NAV.map((n) => (
           <a key={n.id} href={`#/${n.id}`} className={view === n.id ? "on" : ""} aria-current={view === n.id ? "page" : undefined}>
             <n.icon size={20} strokeWidth={1.75} />
-            <span>{n.short}</span>
-            {n.id === "aprobaciones" && pending > 0 && <em>{pending}</em>}
+            <span>{n.label}</span>
+            {badge(n.id)}
           </a>
         ))}
       </nav>

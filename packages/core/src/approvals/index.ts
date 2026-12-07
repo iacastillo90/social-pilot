@@ -17,6 +17,10 @@ export type PendingAction = {
   approvedBy?: string;
   rejectedAt?: string;
   rejectedBy?: string;
+  /** Motivo opcional que el humano eligió al rechazar (para enseñar al asistente). */
+  rejectionReason?: string;
+  editedAt?: string;
+  editedBy?: string;
   executedAt?: string;
   result?: unknown;
   error?: string;
@@ -35,6 +39,14 @@ export type DecisionOptions = {
    * acción, la decisión se rechaza: el payload cambió después de mostrarse.
    */
   expectedHash?: string;
+  /** Solo para reject: por qué no sirvió. */
+  reason?: string;
+};
+
+export type EditOptions = {
+  by?: string;
+  /** Hash del texto que el humano tenía en pantalla al editar. */
+  expectedHash?: string;
 };
 
 export interface ApprovalsStore {
@@ -43,6 +55,12 @@ export interface ApprovalsStore {
   list(status?: PendingActionStatus): Promise<PendingAction[]>;
   approve(id: string, options?: DecisionOptions): Promise<PendingAction>;
   reject(id: string, options?: DecisionOptions): Promise<PendingAction>;
+  /**
+   * Reemplaza el payload de una acción pendiente con el texto que corrigió el
+   * humano. Recalcula el hash: la acción sigue pendiente y hay que aprobarla de
+   * nuevo con el hash nuevo. No aprueba nada.
+   */
+  edit(id: string, payload: unknown, options?: EditOptions): Promise<PendingAction>;
   /**
    * Reserva una acción aprobada para ejecutarla: verifica estado, vigencia e
    * integridad del hash y la pasa a "executing" de forma persistente, de modo que
@@ -163,6 +181,28 @@ class FileApprovalsStore implements ApprovalsStore {
         status: "rejected",
         rejectedAt: now.toISOString(),
         ...(options.by ? { rejectedBy: options.by } : {}),
+        ...(options.reason ? { rejectionReason: options.reason } : {}),
+      };
+    });
+  }
+
+  async edit(id: string, payload: unknown, options: EditOptions = {}): Promise<PendingAction> {
+    return this.mutate(id, (action, now) => {
+      if (action.status !== "pending") {
+        throw new Error(`Cannot edit action: action is not in "pending" status`);
+      }
+      if (isExpired(action, now)) {
+        throw new Error(`Cannot edit action: action has expired`);
+      }
+      if (options.expectedHash !== undefined && options.expectedHash !== action.payloadHash) {
+        throw new Error(`Cannot edit action: payload hash does not match what was reviewed`);
+      }
+      return {
+        ...action,
+        payload,
+        payloadHash: computePayloadHash(payload),
+        editedAt: now.toISOString(),
+        ...(options.by ? { editedBy: options.by } : {}),
       };
     });
   }
