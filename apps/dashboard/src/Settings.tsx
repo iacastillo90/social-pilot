@@ -1,5 +1,7 @@
+import { ChevronDown } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 
+import { PageHeader, Pill } from "./ui";
 import { settingsApi, type CredentialField, type MaskedField, type NetworkDefinition, type Patch, type Settings } from "./api";
 
 const OAUTH_RESULT: Record<string, string> = {
@@ -17,11 +19,13 @@ function CredentialForm({
   values,
   onSave,
   extra,
+  toast,
 }: {
   fields: CredentialField[];
   values: Record<string, MaskedField>;
   onSave: (patch: Patch) => Promise<void>;
   extra?: ReactNode;
+  toast: (t: string) => void;
 }) {
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [cleared, setCleared] = useState<Set<string>>(new Set());
@@ -42,7 +46,8 @@ function CredentialForm({
       await onSave(patch);
       setDraft({});
       setCleared(new Set());
-      setStatus({ kind: "ok", text: "Guardado." });
+      setStatus(null);
+      toast("Credenciales guardadas");
     } catch (err) {
       setStatus({ kind: "error", text: (err as Error).message });
     } finally {
@@ -76,30 +81,30 @@ function CredentialForm({
               {current.set && !isCleared && field.secret && (
                 <button
                   type="button"
-                  className="btn ghost small"
+                  className="btn ghost"
                   onClick={() => setCleared(new Set(cleared).add(field.key))}
                 >
                   Borrar
                 </button>
               )}
             </div>
-            {isCleared && <span className="small error-text">Se borrará al guardar.</span>}
-            {field.help && <span className="small muted">{field.help}</span>}
+            {isCleared && <small className="miss">Se borrará al guardar.</small>}
+            {field.help && <small className="muted">{field.help}</small>}
           </div>
         );
       })}
-      <div className="row">
+      <div className="form-actions">
         <button className="btn primary" disabled={busy || !dirty}>
           {busy ? "Guardando…" : "Guardar"}
         </button>
         {extra}
-        {status && <span className={status.kind === "ok" ? "ok-text small" : "error-text small"}>{status.text}</span>}
       </div>
+      {status && <p className="form-err">{status.text}</p>}
     </form>
   );
 }
 
-function LlmSection({ settings, onChange }: { settings: Settings; onChange: (s: Settings) => void }) {
+function LlmSection({ settings, onChange, toast }: { settings: Settings; onChange: (s: Settings) => void; toast: (t: string) => void }) {
   const llm = settings.credentials.llm;
   const [provider, setProvider] = useState(llm.provider?.value ?? "");
   const [test, setTest] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -133,12 +138,14 @@ function LlmSection({ settings, onChange }: { settings: Settings; onChange: (s: 
   }
 
   return (
-    <section className="settings-block">
-      <h2>Modelo de lenguaje</h2>
-      <p className="muted explain">
-        El proveedor y la API key que usará el asistente para redactar y conversar. Puedes usar tu propia key o el
-        gateway FreeLLMAPI que corre en tu equipo.
-      </p>
+    <section className="settings-block panel">
+      <div className="sec-h">
+        <h2>Modelo de lenguaje</h2>
+        <p className="muted">
+          El proveedor y la API key que usará el asistente para redactar y conversar. Puedes usar tu propia key o el
+          gateway FreeLLMAPI que corre en tu equipo.
+        </p>
+      </div>
       <div className="field">
         <label htmlFor="llm-provider">Proveedor</label>
         <select id="llm-provider" value={provider} onChange={(e) => void changeProvider(e.target.value)}>
@@ -150,10 +157,10 @@ function LlmSection({ settings, onChange }: { settings: Settings; onChange: (s: 
           ))}
         </select>
         {provider === "freellmapi" && (
-          <span className="small muted">
+          <small className="muted">
             Desde Docker, tu equipo se alcanza como host.docker.internal. Si FreeLLMAPI escucha en otro puerto, cambia la
             URL base.
-          </span>
+          </small>
         )}
       </div>
       {provider && (
@@ -170,6 +177,7 @@ function LlmSection({ settings, onChange }: { settings: Settings; onChange: (s: 
           ]}
           values={llm}
           onSave={async (patch) => onChange(await settingsApi.saveLlm(patch))}
+          toast={toast}
           extra={
             <button type="button" className="btn ghost" disabled={testing} onClick={runTest}>
               {testing ? "Probando…" : "Probar conexión"}
@@ -177,7 +185,7 @@ function LlmSection({ settings, onChange }: { settings: Settings; onChange: (s: 
           }
         />
       )}
-      {test && <p className={test.kind === "ok" ? "ok-text" : "error-note"}>{test.text}</p>}
+      {test && <p className={test.kind === "ok" ? "ok-text" : "form-err"}>{test.text}</p>}
     </section>
   );
 }
@@ -189,10 +197,10 @@ function LinkedinExtras({ settings }: { settings: Settings }) {
 
   return (
     <div className="linkedin-extra">
-      <p className="small muted">
+      <p className="muted">
         Registra esta URL de redirección en tu app de LinkedIn (pestaña Auth): <code>{settings.linkedinRedirectUri}</code>
       </p>
-      <div className="row">
+      <div className="form-actions">
         <button
           type="button"
           className="btn primary"
@@ -225,7 +233,7 @@ function LinkedinExtras({ settings }: { settings: Settings }) {
           Probar token
         </button>
       </div>
-      {msg && <p className={msg.kind === "ok" ? "ok-text" : "error-note"}>{msg.text}</p>}
+      {msg && <p className={msg.kind === "ok" ? "ok-text" : "form-err"}>{msg.text}</p>}
     </div>
   );
 }
@@ -234,10 +242,12 @@ function NetworkCard({
   network,
   settings,
   onChange,
+  toast,
 }: {
   network: NetworkDefinition;
   settings: Settings;
   onChange: (s: Settings) => void;
+  toast: (t: string) => void;
 }) {
   const values = settings.credentials.networks[network.id] ?? {};
   const configured = Object.values(values).some((v) => v.set);
@@ -245,18 +255,19 @@ function NetworkCard({
   const [open, setOpen] = useState(network.supported);
 
   return (
-    <article className={`network-card ${network.supported ? "" : "later"}`}>
+    <article className={`panel network-card ${network.supported ? "" : "later"}`}>
       <header>
         <button type="button" className="network-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
           <h3>{network.label}</h3>
-          <span className={`badge ${network.supported ? (connected ? "approved" : "pending") : "expired"}`}>
+          <Pill tone={network.supported ? (connected ? "ok" : "person") : "mute"}>
             {network.supported ? (connected ? "Conectada" : "Sin conectar") : configured ? "Próximamente, con datos guardados" : "Próximamente"}
-          </span>
+          </Pill>
+          <ChevronDown size={16} className={`chev ${open ? "up" : ""}`} aria-hidden="true" />
         </button>
       </header>
       {open && (
         <>
-          <p className="small muted">
+          <p className="muted net-api">
             {network.api}.
             {!network.supported && " Puedes guardar las credenciales desde ya; se usarán cuando se active esta red."}
           </p>
@@ -265,6 +276,7 @@ function NetworkCard({
             fields={network.fields}
             values={values}
             onSave={async (patch) => onChange(await settingsApi.saveNetwork(network.id, patch))}
+            toast={toast}
           />
         </>
       )}
@@ -272,7 +284,7 @@ function NetworkCard({
   );
 }
 
-export function SettingsView() {
+export function SettingsView({ toast, onSaved }: { toast: (t: string) => void; onSaved: () => void }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState("");
   const oauthResult = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("linkedin");
@@ -284,32 +296,45 @@ export function SettingsView() {
       .catch((e: Error) => setError(e.message));
   }, []);
 
-  if (error) return <p className="error-note">No se pudo cargar la configuración: {error}</p>;
+  if (error) return <div className="page"><p className="form-err">No se pudo cargar la configuración: {error}</p></div>;
   if (!settings) return null;
 
+  const update = (s: Settings) => {
+    setSettings(s);
+    onSaved();
+  };
+
   return (
-    <>
+    <div className="page narrow">
+      <PageHeader
+        title="Configuración"
+        lede={
+          <>
+            Tus credenciales se guardan cifradas en tu equipo y nunca se vuelven a mostrar completas.
+            {settings.encryption === "file-key" &&
+              " Para más seguridad, define SOCIAL_PILOT_SECRET_KEY en .env: así la clave no vive junto a los datos."}
+          </>
+        }
+      />
       {oauthResult && (
-        <p className={oauthResult === "ok" ? "notice ok" : "notice"}>{OAUTH_RESULT[oauthResult] ?? oauthResult}</p>
+        <div className={oauthResult === "ok" ? "callout ok" : "callout"}>
+          <div>{OAUTH_RESULT[oauthResult] ?? oauthResult}</div>
+        </div>
       )}
-      <p className="muted explain">
-        Las credenciales se guardan cifradas en tu equipo y nunca se muestran completas otra vez.
-        {settings.encryption === "file-key" &&
-          " Para más seguridad, define SOCIAL_PILOT_SECRET_KEY en .env: así la clave no vive junto a los datos."}
-      </p>
-      <LlmSection settings={settings} onChange={setSettings} />
+      <LlmSection settings={settings} onChange={update} toast={toast} />
       <section className="settings-block">
-        <h2>Redes sociales</h2>
-        <p className="muted explain">
-          Solo se usan las APIs oficiales de cada red. Las credenciales guardadas aquí tienen prioridad sobre las
-          variables de entorno.
-        </p>
+        <div className="sec-h">
+          <h2>Redes sociales</h2>
+          <p className="muted">
+            Solo se usan las APIs oficiales de cada red. Lo que guardes aquí tiene prioridad sobre las variables de entorno.
+          </p>
+        </div>
         <div className="networks">
           {settings.networks.map((n) => (
-            <NetworkCard key={n.id} network={n} settings={settings} onChange={setSettings} />
+            <NetworkCard key={n.id} network={n} settings={settings} onChange={update} toast={toast} />
           ))}
         </div>
       </section>
-    </>
+    </div>
   );
 }

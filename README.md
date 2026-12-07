@@ -23,7 +23,7 @@ packages/
 ├── mcp-server/    # Servidor MCP por stdio (entrypoint: dist/main.js)
 ├── api/           # API HTTP del dashboard (node:http, sin framework)
 apps/
-├── dashboard/     # Dashboard web (React + Vite), servido por nginx en Docker
+├── dashboard/     # Dashboard web (React + Vite, diseño de mac-talento360-demo, tema claro/oscuro), servido por nginx en Docker
 scripts/
 ├── approve.ts     # CLI de aprobación humana
 docs/

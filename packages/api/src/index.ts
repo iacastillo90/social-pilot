@@ -278,7 +278,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
 
       if (method === "POST" && id && (verb === "approve" || verb === "reject")) {
         const body = decisionSchema.parse(await readJson(req));
-        const by = `${body.reviewer ?? "dashboard"} (dashboard)`;
+        const by = `${body.reviewer ?? "sin nombre"} (dashboard)`;
         const options = { by, expectedHash: body.payloadHash };
         const action = verb === "approve" ? await service.approve(id, options) : await service.reject(id, options);
         send(res, 200, present(action));
