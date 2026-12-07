@@ -37,7 +37,7 @@ docs/
 ```bash
 cp .env.example .env        # opcional: token de LinkedIn, cupos, zona horaria, DASHBOARD_TOKEN
 docker compose up --build   # backend + dashboard
-# abrir http://localhost:8080
+# abrir http://localhost:8090
 
 # Datos de ejemplo para ver el dashboard con contenido (no llama a LinkedIn):
 docker compose exec backend node packages/api/dist/seed-demo.js

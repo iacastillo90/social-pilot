@@ -1,7 +1,7 @@
 # Levanta el backend (API + almacenamiento) y el dashboard web.
 #   cp .env.example .env   # opcional: token de LinkedIn, cupos, zona horaria
 #   docker compose up --build
-#   abrir http://localhost:8080
+#   abrir http://localhost:8090
 #
 # Servidor MCP por stdio para el agente (comparte los mismos datos):
 #   docker compose run --rm -T mcp
@@ -29,7 +29,7 @@ services:
         condition: service_healthy
     ports:
       # Solo en localhost: el dashboard puede aprobar y publicar.
-      - "127.0.0.1:${DASHBOARD_PORT:-8080}:80"
+      - "127.0.0.1:${DASHBOARD_PORT:-8090}:80"
     restart: unless-stopped
 
   mcp:

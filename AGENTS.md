@@ -24,7 +24,7 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 - `corepack pnpm install`
 - `corepack pnpm verify`
 - `corepack pnpm run approve <list|show|approve|reject> [id]`
-- `docker compose up --build` (dashboard en http://localhost:8080)
+- `docker compose up --build` (dashboard en http://localhost:8090)
 - `corepack pnpm run seed:demo` (datos de ejemplo, sin red)
 
 ## Variables de entorno (LinkedIn OAuth 2.0)
