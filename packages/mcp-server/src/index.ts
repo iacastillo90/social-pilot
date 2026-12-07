@@ -126,8 +126,10 @@ export function createToolHandlers(deps: ServerDependencies): ToolHandlers {
 const TOOL_DESCRIPTIONS: Record<keyof ToolHandlers, string> = {
   linkedin_get_quota_status: "Get the current daily quota status for LinkedIn actions",
   linkedin_draft_post: "Draft a LinkedIn post (creates a pending action; a human must approve it)",
-  linkedin_draft_message_reply: "Draft a message reply (returns draft text for the human to apply)",
-  linkedin_draft_profile_update: "Draft a profile update (returns draft text for the human to apply)",
+  linkedin_draft_message_reply:
+    "Draft a message reply (returns draft text for the human to apply). Pass receivedMessage and contactName when known so the human sees the context.",
+  linkedin_draft_profile_update:
+    "Draft a profile update (returns draft text for the human to apply). Pass currentText when the user shared it so the dashboard can compare.",
   linkedin_list_pending_actions: "List actions and their approval status",
   linkedin_execute_approved: "Execute an action a human already approved",
 };

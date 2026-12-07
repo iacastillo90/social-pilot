@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { createPublisherResolver } from "@social-pilot/adapters";
 import {
+  ActionService,
   createApprovalsStore,
   createAuditLog,
   createCredentialsStore,
@@ -22,11 +23,15 @@ const authToken = process.env.DASHBOARD_TOKEN?.trim() || undefined;
 const mediaStore = createMediaStore();
 const profileStore = createProfileStore();
 
-const server = createApiServer({
+const stores = {
   approvalsStore: createApprovalsStore(),
   auditLog: createAuditLog(),
   quotaStore: createQuotaStore(),
   draftLog: createDraftLog(),
+};
+
+const server = createApiServer({
+  ...stores,
   mediaStore,
   profileStore,
   resolvePublisher,
@@ -46,7 +51,22 @@ server.listen(port, host, async () => {
   );
 });
 
+// Publica lo que el humano aprobó con hora programada. Revisa cada 30 s.
+const scheduler = new ActionService({ ...stores, resolvePublisher });
+const SCHEDULER_MS = Number(process.env.SOCIAL_PILOT_SCHEDULER_MS ?? 30000);
+const schedulerTimer = setInterval(() => {
+  scheduler
+    .executeDue()
+    .then((r) => {
+      if (r.executed.length) console.log(`[social-pilot api] published ${r.executed.length} scheduled post(s)`);
+      for (const f of r.failed) console.error(`[social-pilot api] scheduled post ${f.id} failed: ${f.error}`);
+    })
+    .catch((error: unknown) => console.error("[social-pilot api] scheduler error:", error));
+}, SCHEDULER_MS);
+schedulerTimer.unref();
+
 function shutdown(): void {
+  clearInterval(schedulerTimer);
   server.close(() => process.exit(0));
 }
 process.on("SIGTERM", shutdown);

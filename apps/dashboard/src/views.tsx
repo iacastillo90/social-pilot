@@ -1,8 +1,21 @@
 import { useState } from "react";
-import { ExternalLink, ShieldCheck } from "lucide-react";
+import { CalendarClock, ExternalLink, Send, ShieldCheck } from "lucide-react";
 
-import { api, humanError, type ActionStatus, type AuditEvent, type Quota } from "./api";
-import { Empty, ErrorNote, Loading, PageHeader, Pill, formatDate, formatDay, personName, useLoad, type Tone } from "./ui";
+import { api, humanError, type Action, type ActionStatus, type AppConfig, type AuditEvent, type Quota } from "./api";
+import {
+  Empty,
+  ErrorNote,
+  Loading,
+  PageHeader,
+  Pill,
+  formatDate,
+  formatDay,
+  formatWhen,
+  personName,
+  useLoad,
+  type ToastFn,
+  type Tone,
+} from "./ui";
 
 export const STATUS: Record<ActionStatus, { label: string; tone: Tone }> = {
   pending: { label: "Esperando revisión", tone: "person" },
@@ -59,8 +72,56 @@ const HISTORY_FILTERS: [HistoryFilter, string][] = [
   ["failed", "Con error"],
 ];
 
-export function CalendarView() {
+/** Una semana desde hoy: lo programado y lo publicado, por día. */
+function WeekStrip({ actions }: { actions: Action[] }) {
+  const today = new Date();
+  const days = Array.from({ length: 7 }, (_, i) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + i));
+  const sameDay = (iso: string | undefined, d: Date) => {
+    if (!iso) return false;
+    const x = new Date(iso);
+    return x.getFullYear() === d.getFullYear() && x.getMonth() === d.getMonth() && x.getDate() === d.getDate();
+  };
+  return (
+    <ol className="week" aria-label="Próximos 7 días">
+      {days.map((d, i) => {
+        const scheduled = actions.filter((a) => a.status === "approved" && sameDay(a.scheduledFor, d));
+        const published = actions.filter((a) => a.status === "executed" && sameDay(a.executedAt, d));
+        const items = [
+          ...published.map((a) => ({ a, at: a.executedAt ?? "", kind: "ok" as const })),
+          ...scheduled.map((a) => ({ a, at: a.scheduledFor ?? "", kind: "info" as const })),
+        ].sort((x, y) => x.at.localeCompare(y.at));
+        return (
+          <li key={d.toISOString()} className={i === 0 ? "today" : ""}>
+            <span className="wd">{i === 0 ? "Hoy" : d.toLocaleDateString("es", { weekday: "short" })}</span>
+            <span className="dn num">{d.getDate()}</span>
+            {items.map(({ a, at, kind }) => (
+              <span key={a.id} className={`slot ${kind}`} title={a.payload.text}>
+                {new Date(at).toLocaleTimeString("es", { hour: "numeric", minute: "2-digit" })}
+              </span>
+            ))}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export function CalendarView({ config, toast }: { config: AppConfig | null; toast: ToastFn }) {
   const { data, error, loading, reload } = useLoad(api.actions);
+  const scheduled = (data ?? [])
+    .filter((a) => a.status === "approved" && a.scheduledFor)
+    .sort((x, y) => (x.scheduledFor ?? "").localeCompare(y.scheduledFor ?? ""));
+
+  async function run(fn: () => Promise<unknown>, ok: string) {
+    try {
+      await fn();
+      toast(ok);
+    } catch (e) {
+      toast((e as Error).message, { tone: "error" });
+    } finally {
+      void reload();
+    }
+  }
   const [filter, setFilter] = useState<HistoryFilter>("todo");
   const history = (data ?? []).filter((a) => ["executed", "failed", "rejected", "expired"].includes(a.status));
   const shown = history.filter((a) => filter === "todo" || a.status === filter);
@@ -68,9 +129,37 @@ export function CalendarView() {
 
   return (
     <div className="page narrow">
-      <PageHeader title="Calendario" lede="Lo que se publicó, lo que rechazaste y lo que venció sin decidirse." />
+      <PageHeader title="Calendario" lede="Lo que se publicará esta semana y todo lo que ya pasó por tus manos." />
       <ErrorNote error={error} onRetry={reload} />
       {loading && !data && <Loading />}
+      {data && <WeekStrip actions={data} />}
+      {scheduled.length > 0 && (
+        <section className="panel sched">
+          <h2>Programadas</h2>
+          <ul>
+            {scheduled.map((a) => (
+              <li key={a.id}>
+                <span className="when">
+                  <CalendarClock size={15} aria-hidden="true" /> {formatWhen(a.scheduledFor ?? "")}
+                </span>
+                <p>{a.payload.text}</p>
+                <div className="sched-a">
+                  {!config?.publishingEnabled && <small className="miss">Conecta LinkedIn antes de esa hora.</small>}
+                  <button className="btn ghost sm" onClick={() => run(() => api.unschedule(a), "Programación cancelada. La publicación volvió a Hoy.")}>
+                    Cancelar programación
+                  </button>
+                  {config?.publishingEnabled && (
+                    <button className="btn primary sm" onClick={() => run(() => api.execute(a), "Publicada en LinkedIn")}>
+                      <Send size={14} /> Publicar ahora
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <h2 className="sub-h">Historial</h2>
       {history.length > 0 && (
         <div className="chips" role="group" aria-label="Mostrar">
           {HISTORY_FILTERS.map(([k, label]) =>
@@ -84,7 +173,7 @@ export function CalendarView() {
       )}
       {data && history.length === 0 ? (
         <div className="panel">
-          <Empty title="Aún no hay publicaciones">Cuando apruebes y publiques, quedarán aquí con un enlace a LinkedIn.</Empty>
+          <Empty title="Aún no hay historial">Cuando apruebes y publiques, quedarán aquí con un enlace a LinkedIn.</Empty>
         </div>
       ) : (
         shown.length > 0 && (

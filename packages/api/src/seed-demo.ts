@@ -38,10 +38,13 @@ await service.draftMessageReply({
   threadId: "demo-1",
   message: "[Ejemplo] Gracias por escribir. Me encantaría conversar sobre el proyecto la próxima semana.",
   tone: "warm",
+  contactName: "Camila (ejemplo)",
+  receivedMessage: "[Ejemplo] Hola, vi tu publicación sobre agentes. ¿Te interesaría conversar sobre un proyecto?",
 });
 await service.draftProfileUpdate({
   section: "headline",
   proposedText: "[Ejemplo] Ingeniero de software · IoT y automatización con agentes",
+  currentText: "[Ejemplo] Ingeniero de software",
   rationale: "Ejemplo: resume en una línea los dos temas que más publicas.",
 });
 

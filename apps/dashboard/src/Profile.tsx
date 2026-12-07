@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ArrowDown, ArrowUp, Check, Copy, FileText, Image, PenLine, Plus, Save, Trash2, type LucideIcon } from "lucide-react";
 
-import { api, type ApiError, type MediaAsset, type MediaKind, type Profile, type ProfileFieldName, type ProfileSuggestion } from "./api";
+import { api, ApiError, type MediaAsset, type MediaKind, type Profile, type ProfileFieldName, type ProfileSuggestion } from "./api";
 import { BrandMark, Empty, Loading, PageHeader, Pill, type ToastFn } from "./ui";
 
 const MEDIA_KIND_LABEL: Record<MediaKind, string> = { cv: "CV", profile_photo: "Foto de perfil", post_image: "Imagen para post" };
@@ -32,7 +32,7 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [p, m] = await Promise.all([api.profile(), api.media.list()]);
+      const [p, m] = await Promise.all([api.profile.get(), api.media.list()]);
       setProfile(p.profile);
       setSuggestions(p.suggestions);
       setMedia(m.assets);
@@ -60,24 +60,14 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
     if (uploadingKind) return;
     setUploadingKind(kind);
     try {
-      const form = new FormData();
-      form.set("kind", kind);
-      form.set("file", file);
-      const asset = await api.media.upload(form);
+      const asset = await api.media.upload(kind, file);
       setMedia((prev) => [asset, ...prev]);
       toast(`Subido: ${asset.filename}`);
       if (kind === "cv") {
-        const res = await fetch(`${api.profile.importCv(asset.id)}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: "{}",
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setProfile(data.profile);
-          setSuggestions(data.suggestions);
-          toast("CV importado y analizado", { tone: "ok" });
-        }
+        const data = await api.profile.importCv(asset.id);
+        setProfile(data.profile);
+        setSuggestions(data.suggestions);
+        toast("CV importado y analizado", { tone: "ok" });
       }
     } catch (e) {
       toast(e instanceof ApiError ? e.message : "Error al subir", { tone: "error" });
@@ -114,13 +104,7 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
 
   async function handleImportCv(assetId: string) {
     try {
-      const res = await fetch(`${api.profile.importCv(assetId)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
-      if (!res.ok) throw new Error((await res.json()).error ?? "Error");
-      const data = await res.json();
+      const data = await api.profile.importCv(assetId);
       setProfile(data.profile);
       setSuggestions(data.suggestions);
       toast("CV importado y analizado", { tone: "ok" });
@@ -194,7 +178,7 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
       <Plus size={28} className="dropzone-icon" aria-hidden="true" />
       <span>{label}</span>
       <small>{accept}</small>
-      {uploadingKind === kind && <Loading size={20} />}
+      {uploadingKind === kind && <Loading />}
     </label>
   );
 
@@ -202,7 +186,7 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
     const KindIcon = MEDIA_KIND_ICON[kind];
     return (
       <div className="media-grid">
-        {assets.length === 0 && <Empty text={`No hay ${MEDIA_KIND_LABEL[kind].toLowerCase()}s subidos`} />}
+        {assets.length === 0 && <Empty title={`No hay ${MEDIA_KIND_LABEL[kind].toLowerCase()}s subidos`}>Súbelos con el botón de arriba.</Empty>}
         {assets.map((asset) => (
           <article key={asset.id} className="media-card panel">
             <header className="media-card-h">
@@ -219,7 +203,7 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
                 {objectUrls[asset.id] ? (
                   <img src={objectUrls[asset.id]} alt={asset.filename} loading="lazy" />
                 ) : (
-                  <Loading size={40} />
+                  <Loading />
                 )}
               </div>
             ) : null}
@@ -270,7 +254,7 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
             <div className="field-edit-actions">
               <button type="button" className="btn ghost" onClick={() => setEditField(null)}>Cancelar</button>
               <button type="submit" className="btn primary" disabled={saving === field}>
-                {saving === field ? <Loading size={14} /> : <Save size={14} />}
+                <Save size={14} />
               </button>
             </div>
           </form>
@@ -342,12 +326,12 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
   };
 
   if (loading) {
-    return <Loading full text="Cargando perfil..." />;
+    return <Loading label="Cargando perfil" />;
   }
 
   return (
     <div className="page narrow" data-view="perfil">
-      <PageHeader title="Perfil y materiales" subtitle="CV, fotos e imágenes para tus publicaciones. Define cómo quieres que te vean en LinkedIn." actions={
+      <PageHeader title="Perfil y materiales" lede="CV, fotos e imágenes para tus publicaciones. Define cómo quieres que te vean en LinkedIn." action={
         <BrandMark size={36} />
       } />
 
@@ -365,7 +349,7 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
         <div className="materials-list">
           <h3>CVs ({cvAssets.length})</h3>
           {mediaList(cvAssets, "cv", (
-            <button className="btn ghost" onClick={() => handleImportCv(cvAssets[0]?.id)}>
+            <button className="btn ghost" onClick={() => cvAssets[0] && handleImportCv(cvAssets[0].id)}>
               <ArrowDown size={14} /> Importar
             </button>
           ))}
@@ -381,7 +365,7 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
       {/* Perfil actual */}
       {profile && (
         <section className="sec">
-          <PageHeader title="Perfil actual" subtitle="Cada dato guarda su fuente (manual, del CV, de LinkedIn) y cuándo se actualizó." actions={
+          <PageHeader title="Perfil actual" lede="Cada dato guarda su fuente (manual, del CV, de LinkedIn) y cuándo se actualizó." action={
             <button className="btn ghost" onClick={() => startEdit("name")}>
               <PenLine size={14} /> Editar todo
             </button>
@@ -394,9 +378,9 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
 
       {/* Perfil deseado */}
       <section className="sec">
-        <PageHeader title="Perfil deseado" subtitle="Define cómo quieres que te vean en LinkedIn. Estos valores guían las sugerencias." actions={
+        <PageHeader title="Perfil deseado" lede="Define cómo quieres que te vean en LinkedIn. Estos valores guían las sugerencias." action={
           <button className="btn primary" onClick={saveDesired} disabled={desiredSaving}>
-            {desiredSaving ? <Loading size={14} /> : <Save size={14} />} Guardar metas
+            <Save size={14} /> {desiredSaving ? "Guardando…" : "Guardar metas"}
           </button>
         } />
         <form onSubmit={(e) => { e.preventDefault(); saveDesired(); }} className="desired-form">
@@ -410,9 +394,9 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
 
       {/* Sugerencias */}
       <section className="sec">
-        <PageHeader title="Sugerencias de mejora" subtitle="Comparación entre tu perfil actual y el perfil deseado. Cada tarjeta muestra antes / cómo quedaría." />
+        <PageHeader title="Sugerencias de mejora" lede="Comparación entre tu perfil actual y el perfil deseado. Cada tarjeta muestra antes / cómo quedaría." />
         {suggestions.length === 0 ? (
-          <Empty text="Tu perfil ya coincide con lo que buscas" sub="Carga tu CV y define tu perfil deseado para ver sugerencias" icon={Check} />
+          <Empty title="Tu perfil ya coincide con lo que buscas">Carga tu CV y define tu perfil deseado para ver sugerencias.</Empty>
         ) : (
           <div className="suggestions-list">
             {suggestions.map((s) => suggestionCard(s))}

@@ -72,10 +72,13 @@ En **Ajustes** puedes cargar:
 ## Cómo se usa el dashboard
 
 - **Hoy**: una sola bandeja con lo que espera tu decisión. Las publicaciones se ven como en LinkedIn y se pueden **editar** antes de aprobar (el texto editado recibe un hash nuevo y queda pendiente). Con LinkedIn conectado, **Aprobar y publicar** hace las dos cosas. Rechazar pide un motivo opcional. Toda decisión espera 5 segundos con **Deshacer** antes de enviarse. Las respuestas a mensajes y los cambios de perfil se copian, se aplican a mano en LinkedIn y se marcan como hechos.
-- **Calendario**: lo publicado, rechazado, vencido o con error, con enlace a LinkedIn.
+- **Calendario**: los próximos 7 días, las publicaciones **programadas** (con *Cancelar programación* y, con LinkedIn conectado, *Publicar ahora*) y el historial de lo publicado, rechazado, vencido o con error, con enlace a LinkedIn.
+- **Programar**: desde Hoy, una publicación se aprueba para una fecha y hora (sugerencias de hoy 18:00, mañana 9:00 y lunes 9:00, o cualquier hora entre 5 minutos y 30 días). Aprobar sigue siendo la decisión humana; a esa hora la API la publica sola si LinkedIn está conectado. Si no lo está, la publicación espera hasta una hora después y luego vence.
+- **Contexto**: las respuestas muestran el mensaje recibido y a quién van (`receivedMessage`, `contactName`), y los cambios de perfil comparan el texto actual con el propuesto (`currentText`). LinkedIn no deja leer el perfil por API, así que esos campos los entrega el agente o la persona.
+- **Primeros pasos**: una guía de cuatro pasos (nombre, LinkedIn, asistente, primera decisión) que se oculta sola al completarse o con *Ocultar*.
 - **Ajustes**: Conexiones, Asistente, General (tu nombre y el tema), Actividad (auditoría) y Límites (cupos).
 
-API usada por estas vistas, además de las existentes: `PUT /api/actions/:id` (editar una acción pendiente, con el hash que viste), `reason` opcional en `POST /api/actions/:id/reject`, y `POST /api/drafts/:id/done` o `/undone`. La auditoría registra `actor` (quién decidió), `reason` y el resultado `edited`.
+API usada por estas vistas, además de las existentes: `PUT /api/actions/:id` (editar una acción pendiente, con el hash que viste), `reason` opcional en `POST /api/actions/:id/reject`, y `POST /api/drafts/:id/done` o `/undone`. La auditoría registra `actor` (quién decidió), `reason` y el resultado `edited`. Para programar: `scheduledFor` opcional (ISO 8601 con zona) en `POST /api/actions/:id/approve`, y `POST /api/actions/:id/unschedule` para quitarle la hora a una programada (sigue aprobada y vuelve a Hoy). `GET /api/config` agrega `assistantConfigured`. La API revisa las programadas cada 30 segundos; cámbialo con `SOCIAL_PILOT_SCHEDULER_MS`.
 
 Las credenciales se guardan cifradas (AES-256-GCM) en `credentials.enc.json` dentro del volumen y la API solo las devuelve enmascaradas. La clave es `SOCIAL_PILOT_SECRET_KEY` si la defines en `.env` (recomendado) o, si no, una clave aleatoria en `secret.key` del mismo volumen. Lo guardado en el dashboard tiene prioridad sobre las variables de entorno.
 

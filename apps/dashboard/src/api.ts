@@ -18,6 +18,7 @@ export type Action = {
   rejectionReason?: string;
   editedAt?: string;
   editedBy?: string;
+  scheduledFor?: string;
   executedAt?: string;
   result?: { postUrn?: string } | null;
   error?: string;
@@ -49,6 +50,8 @@ export type Draft =
       threadId: string;
       input: string;
       tone?: string;
+      receivedMessage?: string;
+      contactName?: string;
       draft: string;
       doneAt?: string;
     }
@@ -59,6 +62,7 @@ export type Draft =
       section: "headline" | "about" | "experience";
       proposedText: string;
       rationale?: string;
+      currentText?: string;
       draft: string;
       doneAt?: string;
     };
@@ -76,6 +80,7 @@ export type AppConfig = {
   timezone: string;
   actionTtlMinutes: number;
   publishingEnabled: boolean;
+  assistantConfigured?: boolean;
   authRequired: boolean;
   mediaMode?: string;
 };
@@ -234,11 +239,16 @@ export const api = {
       body: JSON.stringify({ payloadHash: a.payloadHash, ...payload, ...(reviewer ? { reviewer } : {}) }),
     }),
   createPost: (payload: PostPayload) => request<Action>("/posts", { method: "POST", body: JSON.stringify(payload) }),
-  approve: (a: Action, reviewer?: string) =>
+  approve: (a: Action, reviewer?: string, scheduledFor?: string) =>
     request<Action>(`/actions/${a.id}/approve`, {
       method: "POST",
-      body: JSON.stringify({ payloadHash: a.payloadHash, ...(reviewer ? { reviewer } : {}) }),
+      body: JSON.stringify({
+        payloadHash: a.payloadHash,
+        ...(reviewer ? { reviewer } : {}),
+        ...(scheduledFor ? { scheduledFor } : {}),
+      }),
     }),
+  unschedule: (a: Action) => request<Action>(`/actions/${a.id}/unschedule`, { method: "POST", body: "{}" }),
   reject: (a: Action, reviewer?: string, reason?: string) =>
     request<Action>(`/actions/${a.id}/reject`, {
       method: "POST",

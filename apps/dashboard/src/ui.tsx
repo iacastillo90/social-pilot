@@ -200,4 +200,4 @@ export function PageHeader({ title, lede, action, date }: { title: string; lede?
   );
 }
 
-export { formatDate, formatDay, isExpiringSoon, personName, timeLeft } from "./format";
+export { formatDate, formatDay, formatWhen, isExpiringSoon, personName, scheduleSuggestions, timeLeft, toLocalInput } from "./format";

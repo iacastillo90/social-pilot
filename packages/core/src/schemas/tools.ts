@@ -41,6 +41,10 @@ export const linkedinDraftMessageReplyInputSchema = z
     threadId: z.string().min(1),
     message: z.string().min(1).max(3000),
     tone: z.enum(["neutral", "warm", "direct"]).optional(),
+    /** Mensaje que recibió el usuario, para mostrarlo como contexto junto a la respuesta. */
+    receivedMessage: z.string().max(3000).optional(),
+    /** Nombre de la persona que escribió, si se conoce. */
+    contactName: z.string().max(100).optional(),
   })
   .strict();
 
@@ -56,6 +60,8 @@ export const linkedinDraftProfileUpdateInputSchema = z
     section: z.enum(["headline", "about", "experience"]),
     proposedText: z.string().min(1).max(3000),
     rationale: z.string().max(1000).optional(),
+    /** Texto actual de esa sección, si el usuario lo compartió, para mostrar la comparación. */
+    currentText: z.string().max(3000).optional(),
   })
   .strict();
 

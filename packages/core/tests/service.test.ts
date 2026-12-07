@@ -84,11 +84,58 @@ describe("ActionService", () => {
     await expect(approvalsStore.edit(a.id, { text: "x", visibility: "PUBLIC" })).rejects.toThrow(/not in "pending"/);
   });
 
+  it("schedules an approval: needs a future time, extends validity, and publishes only when due", async () => {
+    const publisher = new RecordingPublisher();
+    const { service, approvalsStore } = makeService(publisher);
+    const a = await service.draftPost({ text: "programada", visibility: "PUBLIC" });
+    const b = await service.draftPost({ text: "sin hora", visibility: "PUBLIC" });
+
+    await expect(
+      service.approve(a.id, { by: "Iván", expectedHash: a.payloadHash, scheduledFor: new Date(Date.now() - 1000).toISOString() }),
+    ).rejects.toThrow(/future/);
+
+    const at = new Date(Date.now() + 3 * 864e5);
+    const approved = await service.approve(a.id, { by: "Iván", expectedHash: a.payloadHash, scheduledFor: at.toISOString() });
+    expect(approved.scheduledFor).toBe(at.toISOString());
+    expect(new Date(approved.expiresAt).getTime()).toBe(at.getTime() + 60 * 60 * 1000);
+    await service.approve(b.id, { by: "Iván", expectedHash: b.payloadHash });
+
+    expect((await service.executeDue(new Date())).executed).toEqual([]);
+    const later = await service.executeDue(new Date(at.getTime() + 1000));
+    expect(later.executed).toEqual([a.id]);
+    expect(publisher.calls.map((c) => c.text)).toEqual(["programada"]);
+    expect((await approvalsStore.get(b.id))?.status).toBe("approved");
+  });
+
+  it("does not publish scheduled posts without LinkedIn, and can unschedule", async () => {
+    const { service, approvalsStore } = makeService();
+    const a = await service.draftPost({ text: "x", visibility: "PUBLIC" });
+    const at = new Date(Date.now() + 60_000);
+    await service.approve(a.id, { by: "Iván", expectedHash: a.payloadHash, scheduledFor: at.toISOString() });
+    expect(await service.executeDue(new Date(at.getTime() + 1000))).toEqual({ executed: [], failed: [] });
+    const un = await approvalsStore.unschedule(a.id);
+    expect(un.scheduledFor).toBeUndefined();
+    expect(un.status).toBe("approved");
+    await expect(approvalsStore.unschedule(a.id)).rejects.toThrow(/not scheduled/);
+  });
+
+  it("keeps the current profile text for comparison when given", async () => {
+    const { service, draftLog } = makeService();
+    await service.draftProfileUpdate({ section: "headline", proposedText: "Nuevo", currentText: "Viejo" });
+    expect((await draftLog.list("profile_update"))[0]).toMatchObject({ proposedText: "Nuevo", currentText: "Viejo" });
+  });
+
   it("writes message reply drafts in Spanish, without English boilerplate", async () => {
     const { service } = makeService();
     const warm = await service.draftMessageReply({ threadId: "t", message: "Nos vemos el jueves.", tone: "warm" });
     expect(warm.draft).toBe("¡Hola!\n\nNos vemos el jueves.\n\nSaludos,");
     expect(warm.draft).not.toMatch(/Hi there|Best regards|Hello/);
+  });
+
+  it("keeps the received message and contact name as context for a reply", async () => {
+    const { service, draftLog } = makeService();
+    await service.draftMessageReply({ threadId: "t", message: "El jueves me sirve.", receivedMessage: "¿Nos juntamos el jueves?", contactName: "Camila" });
+    expect((await draftLog.list("message_reply"))[0]).toMatchObject({ receivedMessage: "¿Nos juntamos el jueves?", contactName: "Camila" });
   });
 
   it("calls LinkedIn before marking executed, then consumes quota and audits in order", async () => {

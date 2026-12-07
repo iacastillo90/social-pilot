@@ -106,7 +106,7 @@ export function App() {
   const refreshPending = useCallback(() => {
     Promise.all([api.actions(), api.drafts()])
       .then(([actions, drafts]) => {
-        const posts = actions.filter((a) => a.status === "pending" || a.status === "approved").length;
+        const posts = actions.filter((a) => a.status === "pending" || (a.status === "approved" && !a.scheduledFor)).length;
         setPending(posts + drafts.filter((d) => !d.doneAt).length);
       })
       .catch(() => undefined);
@@ -163,7 +163,7 @@ export function App() {
         <main id="main" className={`view view-${view}`} key={view}>
           {view === "hoy" && <HoyView config={config} onChanged={refreshPending} toast={toast} />}
           {view === "perfil" && <ProfileView toast={toast} />}
-          {view === "calendario" && <CalendarView />}
+          {view === "calendario" && <CalendarView config={config} toast={toast} />}
           {view === "ajustes" && <SettingsView tab={sub} toast={toast} onSaved={loadConfig} />}
         </main>
       </div>
