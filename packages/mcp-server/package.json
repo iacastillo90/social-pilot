@@ -15,7 +15,8 @@
     "build": "tsc -b",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "start": "node dist/main.js"
+    "start": "node dist/main.js",
+    "start:http": "node dist/http-main.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0",

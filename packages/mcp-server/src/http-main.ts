@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+/**
+ * Entrypoint del servidor MCP por Streamable HTTP. Uso:
+ *   node packages/mcp-server/dist/http-main.js
+ * Variables: MCP_HTTP_PORT (default 8788), MCP_HTTP_HOST (default 127.0.0.1).
+ * Mismo modelo de aprobación que stdio: ninguna herramienta aprueba; un humano
+ * aprueba desde la CLI o el dashboard.
+ */
+import { createPublisherResolver } from "@social-pilot/adapters";
+import {
+  createApprovalsStore,
+  createAuditLog,
+  createCredentialsStore,
+  createDraftLog,
+  createQuotaStore,
+} from "@social-pilot/core";
+
+import { startMcpHttpServer } from "./http.js";
+
+const port = Number(process.env.MCP_HTTP_PORT ?? "8788");
+if (!Number.isInteger(port) || port < 0 || port > 65535) {
+  throw new Error(`MCP_HTTP_PORT must be an integer between 0 and 65535, got "${process.env.MCP_HTTP_PORT}"`);
+}
+
+const host = process.env.MCP_HTTP_HOST ?? "127.0.0.1";
+const resolvePublisher = createPublisherResolver(createCredentialsStore());
+
+const running = await startMcpHttpServer(
+  {
+    approvalsStore: createApprovalsStore(),
+    auditLog: createAuditLog(),
+    quotaStore: createQuotaStore(),
+    draftLog: createDraftLog(),
+    resolvePublisher,
+  },
+  { port, host },
+);
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    void running
+      .close()
+      .then(() => process.exit(0))
+      .catch(() => process.exit(1));
+  });
+}
+
+const publishing = await resolvePublisher().then(Boolean).catch(() => false);
+console.error(
+  `[linkedin-assistant] MCP server ready on http://${running.host}:${running.port}${running.path} (publishing ${
+    publishing ? "enabled" : "disabled"
+  })`,
+);
