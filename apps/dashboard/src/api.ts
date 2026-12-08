@@ -282,6 +282,67 @@ export const api = {
   },
 };
 
+/* ---------- Perfil formal (Fase 2) ---------- */
+
+export type FindingSource = "github" | "devto" | "website" | "wikipedia" | "manual";
+export type InsightKind = "summary" | "headline" | "experience" | "education" | "skill" | "achievement" | "topic" | "interest" | "tone";
+
+export type PersonaSources = {
+  consent: boolean;
+  consentAt: string | null;
+  github: string;
+  devto: string;
+  wikipedia: string;
+  urls: string[];
+  updatedAt: string;
+};
+
+export type Finding = { id: string; source: FindingSource; url: string; title: string; text: string; fetchedAt: string };
+
+export type Insight = {
+  id: string;
+  kind: InsightKind;
+  text: string;
+  sources: string[];
+  origin: "llm" | "manual";
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type EditorialPlan = { topics: string[]; postsPerWeek: number; tone: string; audience: string; language: string; updatedAt: string };
+
+export type Persona = {
+  sources: PersonaSources;
+  findings: Finding[];
+  insights: Insight[];
+  plan: EditorialPlan;
+  cv: { filename: string; importedAt: string; chars: number } | null;
+  synthesis: { at: string; model: string } | null;
+  updatedAt: string;
+};
+
+type PersonaResponse = { persona: Persona };
+const personaReq = <T = PersonaResponse>(path: string, method = "GET", body?: unknown) =>
+  request<T>(`/persona${path}`, method === "GET" ? {} : { method, body: JSON.stringify(body ?? {}) });
+
+export const personaApi = {
+  get: () => personaReq(""),
+  saveSources: (patch: Partial<Pick<PersonaSources, "consent" | "github" | "devto" | "wikipedia" | "urls">>) =>
+    personaReq("/sources", "PUT", patch),
+  research: () =>
+    personaReq<PersonaResponse & { found: number; errors: { source: FindingSource; target: string; message: string }[] }>("/research", "POST"),
+  addNote: (note: { title: string; text: string; url?: string }) => personaReq("/findings", "POST", note),
+  removeFinding: (id: string) => personaReq(`/findings/${encodeURIComponent(id)}`, "DELETE"),
+  forgetCv: () => personaReq("/cv", "DELETE"),
+  synthesize: () => personaReq<PersonaResponse & { added: number; discarded: number }>("/synthesize", "POST"),
+  addInsight: (kind: InsightKind, text: string) => personaReq("/insights", "POST", { kind, text }),
+  updateInsight: (id: string, text: string) => personaReq(`/insights/${encodeURIComponent(id)}`, "PUT", { text }),
+  removeInsight: (id: string) => personaReq(`/insights/${encodeURIComponent(id)}`, "DELETE"),
+  savePlan: (patch: Partial<Omit<EditorialPlan, "updatedAt">>) => personaReq("/plan", "PUT", patch),
+  generateDrafts: (count: number, topic?: string) =>
+    personaReq<{ created: Action[]; errors: string[] }>("/drafts", "POST", { count, ...(topic ? { topic } : {}) }),
+};
+
 /* ---------- Configuración y credenciales ---------- */
 
 export type MaskedField = { set: boolean; value?: string; masked?: string };

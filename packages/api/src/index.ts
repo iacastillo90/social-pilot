@@ -5,6 +5,9 @@ import { z } from "zod";
 
 import { createSettings, SettingsError } from "./settings.js";
 import { CvExtractionError, extractCvText, type CvExtractors } from "./cv.js";
+import { createLlmClient, LlmError, type LlmClient } from "./llm.js";
+import { createPersonaService, PersonaError } from "./persona.js";
+import { createResearcher, ResearchError, type ResearchDeps } from "./research.js";
 import {
   MediaError,
   MAX_MEDIA_BYTES,
@@ -15,6 +18,9 @@ import {
 import {
   ActionService,
   compareProfile,
+  FINDING_SOURCES,
+  INSIGHT_KINDS,
+  PersonaNotFoundError,
   linkedinDraftPostInputSchema,
   loadConfig,
   PENDING_ACTION_STATUSES,
@@ -26,6 +32,8 @@ import {
   type DraftLog,
   type PendingAction,
   type PostPublisher,
+  type Persona,
+  type PersonaStore,
   type ProfileStore,
   type QuotaStore,
   type AuditLog,
@@ -39,6 +47,12 @@ export type ApiDependencies = {
   mediaStore?: MediaStore | undefined;
   profileStore?: ProfileStore | undefined;
   cvExtractors?: CvExtractors | undefined;
+  /** Perfil formal (Fase 2): CV, información pública, síntesis y plan editorial. */
+  personaStore?: PersonaStore | undefined;
+  /** LLM a usar; por defecto el configurado en Ajustes > Asistente. */
+  llm?: LlmClient | undefined;
+  /** Solo para tests: URLs de las APIs públicas y hosts locales permitidos. */
+  research?: Omit<ResearchDeps, "fetchFn"> | undefined;
   publisher?: PostPublisher | undefined;
   /** Arma el adapter en cada ejecución (credenciales guardadas o variables de entorno). */
   resolvePublisher?: (() => Promise<PostPublisher | undefined>) | undefined;
@@ -101,6 +115,41 @@ const desiredProfileSchema = z
     skills: z.string().max(2000).optional(),
     roles: z.string().max(1000).optional(),
   })
+  .strict();
+
+const personaSourcesSchema = z
+  .object({
+    consent: z.boolean().optional(),
+    github: z.string().max(100).optional(),
+    devto: z.string().max(100).optional(),
+    wikipedia: z.string().max(200).optional(),
+    urls: z.array(z.string().max(500)).max(10).optional(),
+  })
+  .strict();
+
+const manualFindingSchema = z
+  .object({
+    title: z.string().min(1).max(300),
+    text: z.string().min(1).max(4000),
+    url: z.union([z.string().url().max(1000), z.literal("")]).optional(),
+  })
+  .strict();
+
+const insightCreateSchema = z.object({ kind: z.enum(INSIGHT_KINDS), text: z.string().min(1).max(2000) }).strict();
+const insightUpdateSchema = z.object({ text: z.string().min(1).max(2000) }).strict();
+
+const planSchema = z
+  .object({
+    topics: z.array(z.string().max(120)).max(20).optional(),
+    postsPerWeek: z.number().int().min(0).max(14).optional(),
+    tone: z.string().max(500).optional(),
+    audience: z.string().max(500).optional(),
+    language: z.string().max(20).optional(),
+  })
+  .strict();
+
+const generateDraftsSchema = z
+  .object({ count: z.number().int().min(1).max(5).optional(), topic: z.string().min(1).max(120).optional() })
   .strict();
 
 const statusSchema = z.enum(PENDING_ACTION_STATUSES).optional();
@@ -228,6 +277,16 @@ function narrowDesiredProfile(body: unknown): Partial<Omit<DesiredProfile, "upda
   return out;
 }
 
+/** El perfil formal tal como lo ve el dashboard: sin el texto completo del CV. */
+function presentPersona(persona: Persona) {
+  const { cv, ...rest } = persona;
+  return {
+    ...rest,
+    cv: cv ? { filename: cv.filename, importedAt: cv.importedAt, chars: cv.text.length } : null,
+    findingSources: FINDING_SOURCES,
+  };
+}
+
 /**
  * API HTTP del dashboard. Expone lectura del estado y las decisiones humanas
  * (aprobar, rechazar, ejecutar) sobre las mismas reglas que el servidor MCP.
@@ -252,6 +311,21 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
         ...(deps.linkedinUrls?.api ? { linkedinApiUrl: deps.linkedinUrls.api } : {}),
       })
     : undefined;
+
+  const llm: LlmClient | undefined =
+    deps.llm ?? (deps.credentials ? createLlmClient({ credentials: deps.credentials, ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}) }) : undefined);
+  const researcher = createResearcher({ ...(deps.research ?? {}), ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}) });
+  const personaService =
+    deps.personaStore && llm
+      ? createPersonaService({
+          personaStore: deps.personaStore,
+          profileStore: deps.profileStore,
+          llm,
+          service,
+          approvalsStore: deps.approvalsStore,
+          quotaStore: deps.quotaStore,
+        })
+      : undefined;
 
   const publishingEnabled = async () => Boolean(await service.getPublisher().catch(() => undefined));
   const assistantConfigured = async () =>
@@ -403,9 +477,103 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       if (asset.kind !== "cv") throw new HttpError(400, "Media asset is not a CV");
       const text = await extractCvText(body, asset.contentType, deps.cvExtractors);
       const result = await deps.profileStore.importCv(text, { mediaId: asset.id, filename: asset.filename });
+      await deps.personaStore?.setCv({ text, filename: asset.filename });
       const suggestions = compareProfile(result.profile);
       send(res, 200, { ...result, suggestions });
       return;
+    }
+
+    /* ---------- Perfil formal (Fase 2) ---------- */
+
+    if (parts[1] === "persona") {
+      const store = deps.personaStore;
+      if (!store) throw new HttpError(501, "Persona store not configured");
+      const sub = parts.slice(2);
+      const reply = async (status = 200, extra: Record<string, unknown> = {}) =>
+        send(res, status, { persona: presentPersona(await store.get()), ...extra });
+
+      if (method === "GET" && sub.length === 0) return reply();
+
+      if (method === "PUT" && sub[0] === "sources" && sub.length === 1) {
+        const body = personaSourcesSchema.parse(await readJson(req));
+        await store.setSources({
+          ...(body.consent !== undefined ? { consent: body.consent } : {}),
+          ...(body.github !== undefined ? { github: body.github } : {}),
+          ...(body.devto !== undefined ? { devto: body.devto } : {}),
+          ...(body.wikipedia !== undefined ? { wikipedia: body.wikipedia } : {}),
+          ...(body.urls !== undefined ? { urls: body.urls } : {}),
+        });
+        return reply();
+      }
+
+      if (method === "POST" && sub[0] === "research" && sub.length === 1) {
+        await readJson(req);
+        const persona = await store.get();
+        const result = await researcher.run(persona.sources);
+        if (result.sources.length > 0) await store.replaceFindings(result.sources, result.findings);
+        return reply(200, { found: result.findings.length, errors: result.errors });
+      }
+
+      if (method === "POST" && sub[0] === "findings" && sub.length === 1) {
+        const body = manualFindingSchema.parse(await readJson(req));
+        await store.addFinding({ source: "manual", title: body.title, text: body.text, url: body.url ?? "" });
+        return reply(201);
+      }
+
+      if (method === "DELETE" && sub[0] === "findings" && sub[1] && sub.length === 2) {
+        await store.removeFinding(sub[1]);
+        return reply();
+      }
+
+      if (method === "DELETE" && sub[0] === "cv" && sub.length === 1) {
+        await store.clearCv();
+        return reply();
+      }
+
+      if (method === "POST" && sub[0] === "synthesize" && sub.length === 1) {
+        await readJson(req);
+        if (!personaService) throw new HttpError(400, "Configura el asistente (LLM) en Ajustes > Asistente.");
+        const result = await personaService.synthesize();
+        return send(res, 200, { persona: presentPersona(result.persona), added: result.added, discarded: result.discarded });
+      }
+
+      if (method === "POST" && sub[0] === "insights" && sub.length === 1) {
+        const body = insightCreateSchema.parse(await readJson(req));
+        await store.addInsight(body);
+        return reply(201);
+      }
+
+      if (method === "PUT" && sub[0] === "insights" && sub[1] && sub.length === 2) {
+        const body = insightUpdateSchema.parse(await readJson(req));
+        await store.updateInsight(sub[1], body.text);
+        return reply();
+      }
+
+      if (method === "DELETE" && sub[0] === "insights" && sub[1] && sub.length === 2) {
+        await store.removeInsight(sub[1]);
+        return reply();
+      }
+
+      if (method === "PUT" && sub[0] === "plan" && sub.length === 1) {
+        const body = planSchema.parse(await readJson(req));
+        await store.setPlan({
+          ...(body.topics !== undefined ? { topics: body.topics } : {}),
+          ...(body.postsPerWeek !== undefined ? { postsPerWeek: body.postsPerWeek } : {}),
+          ...(body.tone !== undefined ? { tone: body.tone } : {}),
+          ...(body.audience !== undefined ? { audience: body.audience } : {}),
+          ...(body.language !== undefined ? { language: body.language } : {}),
+        });
+        return reply();
+      }
+
+      if (method === "POST" && sub[0] === "drafts" && sub.length === 1) {
+        const body = generateDraftsSchema.parse(await readJson(req));
+        if (!personaService) throw new HttpError(400, "Configura el asistente (LLM) en Ajustes > Asistente.");
+        const result = await personaService.generateDrafts({ count: body.count ?? 1, topic: body.topic });
+        return send(res, 201, { created: result.created.map((a) => present(a)), errors: result.errors });
+      }
+
+      throw new HttpError(404, "Not found");
     }
 
     if (parts[1] === "settings" || parts[1] === "oauth") {
@@ -542,6 +710,12 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
         send(res, error.status, { error: error.message });
       } else if (error instanceof MediaError) {
         send(res, error.status, { error: error.message });
+      } else if (error instanceof LlmError || error instanceof PersonaError) {
+        send(res, error.status, { error: error.message });
+      } else if (error instanceof ResearchError) {
+        send(res, 400, { error: error.message });
+      } else if (error instanceof PersonaNotFoundError) {
+        send(res, 404, { error: error.message });
       } else if (error instanceof CvExtractionError) {
         send(res, 422, { error: error.message });
       } else if (error instanceof z.ZodError) {
@@ -565,4 +739,7 @@ export function createApiServer(deps: ApiDependencies): http.Server {
 }
 
 export * from "./cv.js";
+export * from "./llm.js";
+export * from "./persona.js";
+export * from "./research.js";
 export * from "./media.js";

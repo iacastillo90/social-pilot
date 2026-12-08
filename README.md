@@ -151,6 +151,7 @@ corepack pnpm run approve reject <actionId>
 | Herramienta | Descripción |
 |-------------|-------------|
 | `linkedin_get_quota_status` | Consulta cupos de publicación |
+| `linkedin_get_persona` | Lee el perfil formal y el plan editorial (solo lectura) |
 | `linkedin_draft_post` | Crea borrador de publicación (no publica) |
 | `linkedin_draft_message_reply` | Borrador de respuesta a mensaje |
 | `linkedin_draft_profile_update` | Borrador de actualización de perfil |

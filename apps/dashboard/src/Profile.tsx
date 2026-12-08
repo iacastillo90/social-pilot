@@ -2,7 +2,54 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "reac
 import { ArrowDown, ArrowUp, Check, Copy, FileText, Image, PenLine, Plus, Save, Trash2, type LucideIcon } from "lucide-react";
 
 import { api, ApiError, type MediaAsset, type MediaKind, type Profile, type ProfileFieldName, type ProfileSuggestion } from "./api";
+import { FormalProfileTab, PersonaGate, PlanTab, SourcesTab } from "./Persona";
 import { BrandMark, Empty, Loading, PageHeader, Pill, type ToastFn } from "./ui";
+
+const PROFILE_TABS = [
+  ["formal", "Perfil formal"],
+  ["fuentes", "Fuentes públicas"],
+  ["plan", "Plan editorial"],
+  ["datos", "Datos y materiales"],
+] as const;
+
+/**
+ * Perfil: lo que el asistente sabe de ti (perfil formal con fuentes), de dónde
+ * lo sacó (CV e información pública) y cómo lo usa (plan editorial).
+ */
+export function ProfileView({ tab, toast }: { tab: string; toast: ToastFn }) {
+  const current = PROFILE_TABS.some(([id]) => id === tab) ? tab : "formal";
+  return (
+    <div className="page narrow" data-view="perfil">
+      <PageHeader
+        title="Perfil"
+        lede="Tu CV y tu información pública se convierten en un perfil formal que guía cada borrador. Tú corriges, borras y apruebas."
+        action={<BrandMark size={36} />}
+      />
+      <nav className="tabs scroll-x" aria-label="Secciones del perfil">
+        {PROFILE_TABS.map(([id, label]) => (
+          <a key={id} href={`#/perfil/${id}`} className={current === id ? "on" : ""} aria-current={current === id ? "page" : undefined}>
+            {label}
+          </a>
+        ))}
+      </nav>
+      {current === "datos" ? (
+        <MaterialsView toast={toast} />
+      ) : (
+        <PersonaGate>
+          {(persona, setPersona) =>
+            current === "fuentes" ? (
+              <SourcesTab toast={toast} persona={persona} setPersona={setPersona} />
+            ) : current === "plan" ? (
+              <PlanTab toast={toast} persona={persona} setPersona={setPersona} />
+            ) : (
+              <FormalProfileTab toast={toast} persona={persona} setPersona={setPersona} />
+            )
+          }
+        </PersonaGate>
+      )}
+    </div>
+  );
+}
 
 const MEDIA_KIND_LABEL: Record<MediaKind, string> = { cv: "CV", profile_photo: "Foto de perfil", post_image: "Imagen para post" };
 const MEDIA_KIND_ICON: Record<MediaKind, LucideIcon> = { cv: FileText, profile_photo: Image, post_image: Image };
@@ -15,7 +62,7 @@ function SuggestionSeverityIcon({ severity, className, ...props }: { severity: P
   return <Icon size={14} className={className} {...props} />;
 }
 
-export function ProfileView({ toast }: { toast: ToastFn }) {
+function MaterialsView({ toast }: { toast: ToastFn }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [suggestions, setSuggestions] = useState<ProfileSuggestion[]>([]);
   const [media, setMedia] = useState<MediaAsset[]>([]);
@@ -27,7 +74,8 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
   const [editValue, setEditValue] = useState("");
   const [desiredValues, setDesiredValues] = useState<Partial<Record<string, string>>>({});
   const [objectUrls, setObjectUrls] = useState<Record<string, string>>({});
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const urlsRef = useRef<Record<string, string>>({});
+  urlsRef.current = objectUrls;
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -51,10 +99,10 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
 
   useEffect(() => {
     loadAll();
-    return () => {
-      Object.values(objectUrls).forEach((url) => URL.revokeObjectURL(url));
-    };
-  }, [loadAll, objectUrls]);
+  }, [loadAll]);
+
+  // Libera las vistas previas al salir, sin recargar en cada cambio.
+  useEffect(() => () => Object.values(urlsRef.current).forEach((url) => URL.revokeObjectURL(url)), []);
 
   async function handleUpload(kind: MediaKind, file: File) {
     if (uploadingKind) return;
@@ -67,22 +115,13 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
         const data = await api.profile.importCv(asset.id);
         setProfile(data.profile);
         setSuggestions(data.suggestions);
-        toast("CV importado y analizado", { tone: "ok" });
+        toast("CV importado. Arma tu perfil formal en la pestaña Perfil formal.", { tone: "ok" });
       }
     } catch (e) {
       toast(e instanceof ApiError ? e.message : "Error al subir", { tone: "error" });
     } finally {
       setUploadingKind(null);
     }
-  }
-
-  function triggerFileInput(kind: MediaKind) {
-    fileInputRef.current?.click();
-    fileInputRef.current!.onchange = () => {
-      const f = fileInputRef.current!.files?.[0];
-      if (f) handleUpload(kind, f);
-      fileInputRef.current!.value = "";
-    };
   }
 
   async function handleDeleteMedia(id: string) {
@@ -173,8 +212,17 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
   const postImageAssets = media.filter((m) => m.kind === "post_image");
 
   const mediaDropZone = (kind: MediaKind, label: string, accept: string) => (
-    <label className="dropzone" onClick={() => triggerFileInput(kind)}>
-      <input ref={fileInputRef} type="file" accept={accept} style={{ display: "none" }} />
+    <label className="dropzone">
+      <input
+        type="file"
+        accept={accept}
+        style={{ display: "none" }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleUpload(kind, f);
+          e.target.value = "";
+        }}
+      />
       <Plus size={28} className="dropzone-icon" aria-hidden="true" />
       <span>{label}</span>
       <small>{accept}</small>
@@ -330,10 +378,7 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
   }
 
   return (
-    <div className="page narrow" data-view="perfil">
-      <PageHeader title="Perfil y materiales" lede="CV, fotos e imágenes para tus publicaciones. Define cómo quieres que te vean en LinkedIn." action={
-        <BrandMark size={36} />
-      } />
+    <div className="persona">
 
       {/* Materiales */}
       <section className="sec">

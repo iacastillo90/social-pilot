@@ -7,6 +7,8 @@ import {
   linkedinDraftProfileUpdateOutputSchema,
   linkedinExecuteApprovedInputSchema,
   linkedinExecuteApprovedOutputSchema,
+  linkedinGetPersonaInputSchema,
+  linkedinGetPersonaOutputSchema,
   linkedinGetQuotaStatusInputSchema,
   linkedinGetQuotaStatusOutputSchema,
   linkedinListPendingActionsInputSchema,
@@ -17,6 +19,10 @@ export const TOOL_CONTRACTS = {
   linkedin_get_quota_status: {
     input: linkedinGetQuotaStatusInputSchema,
     output: linkedinGetQuotaStatusOutputSchema,
+  },
+  linkedin_get_persona: {
+    input: linkedinGetPersonaInputSchema,
+    output: linkedinGetPersonaOutputSchema,
   },
   linkedin_draft_post: {
     input: linkedinDraftPostInputSchema,

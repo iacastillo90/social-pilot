@@ -162,7 +162,7 @@ export function App() {
 
         <main id="main" className={`view view-${view}`} key={view}>
           {view === "hoy" && <HoyView config={config} onChanged={refreshPending} toast={toast} />}
-          {view === "perfil" && <ProfileView toast={toast} />}
+          {view === "perfil" && <ProfileView tab={sub} toast={toast} />}
           {view === "calendario" && <CalendarView config={config} toast={toast} />}
           {view === "ajustes" && <SettingsView tab={sub} toast={toast} onSaved={loadConfig} />}
         </main>

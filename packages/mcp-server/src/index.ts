@@ -6,10 +6,13 @@ import {
   createApprovalsStore,
   createAuditLog,
   createDraftLog,
+  createPersonaStore,
   createQuotaStore,
+  personaBrief,
   type ApprovalsStore,
   type AuditLog,
   type DraftLog,
+  type PersonaStore,
   type PostPublisher,
   type QuotaStore,
 } from "@social-pilot/core";
@@ -27,6 +30,8 @@ export type ServerDependencies = {
   auditLog: AuditLog;
   quotaStore?: QuotaStore | undefined;
   draftLog?: DraftLog | undefined;
+  /** Perfil formal que el humano armó en el dashboard (solo lectura para el agente). */
+  personaStore?: PersonaStore | undefined;
   adapter?: Adapter | undefined;
   /** Arma el adapter en cada ejecución (credenciales guardadas desde el dashboard). */
   resolvePublisher?: (() => Promise<Adapter | undefined>) | undefined;
@@ -40,6 +45,7 @@ type ToolResult = {
 
 export interface ToolHandlers {
   linkedin_get_quota_status: (args?: unknown) => Promise<ToolResult>;
+  linkedin_get_persona: (args?: unknown) => Promise<ToolResult>;
   linkedin_draft_post: (args: unknown) => Promise<ToolResult>;
   linkedin_draft_message_reply: (args: unknown) => Promise<ToolResult>;
   linkedin_draft_profile_update: (args: unknown) => Promise<ToolResult>;
@@ -74,6 +80,18 @@ export function createToolHandlers(deps: ServerDependencies): ToolHandlers {
       TOOL_CONTRACTS.linkedin_get_quota_status.input.parse(args);
       const status = await quotaStore.status();
       return ok(status, JSON.stringify(status, null, 2));
+    },
+
+    linkedin_get_persona: async (args = {}) => {
+      TOOL_CONTRACTS.linkedin_get_persona.input.parse(args);
+      const persona = await (deps.personaStore ?? createPersonaStore()).get();
+      const { updatedAt: _updatedAt, ...plan } = persona.plan;
+      const output = {
+        brief: personaBrief(persona),
+        insights: persona.insights.map((i) => ({ kind: i.kind, text: i.text, sources: i.sources })),
+        plan,
+      };
+      return ok(output, output.brief);
     },
 
     linkedin_draft_post: async (args) => {
@@ -125,6 +143,8 @@ export function createToolHandlers(deps: ServerDependencies): ToolHandlers {
 
 const TOOL_DESCRIPTIONS: Record<keyof ToolHandlers, string> = {
   linkedin_get_quota_status: "Get the current daily quota status for LinkedIn actions",
+  linkedin_get_persona:
+    "Read the user's formal profile (summary, experience, skills, topics, tone and editorial plan) curated in the dashboard. Use it to write drafts in the user's voice. Read-only.",
   linkedin_draft_post: "Draft a LinkedIn post (creates a pending action; a human must approve it)",
   linkedin_draft_message_reply:
     "Draft a message reply (returns draft text for the human to apply). Pass receivedMessage and contactName when known so the human sees the context.",
@@ -140,6 +160,7 @@ export function createMcpServer(deps?: ServerDependencies): Server {
     auditLog: deps?.auditLog ?? createAuditLog(),
     quotaStore: deps?.quotaStore ?? createQuotaStore(),
     draftLog: deps?.draftLog ?? createDraftLog(),
+    personaStore: deps?.personaStore ?? createPersonaStore(),
     adapter: deps?.adapter,
     resolvePublisher: deps?.resolvePublisher,
   });

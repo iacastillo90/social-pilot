@@ -6,6 +6,7 @@ import {
   createAuditLog,
   createCredentialsStore,
   createDraftLog,
+  createPersonaStore,
   createProfileStore,
   createQuotaStore,
   loadConfig,
@@ -22,6 +23,7 @@ const authToken = process.env.DASHBOARD_TOKEN?.trim() || undefined;
 
 const mediaStore = createMediaStore();
 const profileStore = createProfileStore();
+const personaStore = createPersonaStore();
 
 const stores = {
   approvalsStore: createApprovalsStore(),
@@ -34,6 +36,7 @@ const server = createApiServer({
   ...stores,
   mediaStore,
   profileStore,
+  personaStore,
   resolvePublisher,
   credentials,
   publicUrl,

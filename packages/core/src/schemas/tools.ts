@@ -118,3 +118,21 @@ export const TOOL_NAMES = [
 ] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];
+
+export const linkedinGetPersonaInputSchema = z.object({}).strict();
+
+export const linkedinGetPersonaOutputSchema = z
+  .object({
+    brief: z.string(),
+    insights: z.array(z.object({ kind: z.string(), text: z.string(), sources: z.array(z.string()) }).strict()),
+    plan: z
+      .object({
+        topics: z.array(z.string()),
+        postsPerWeek: z.number(),
+        tone: z.string(),
+        audience: z.string(),
+        language: z.string(),
+      })
+      .strict(),
+  })
+  .strict();
