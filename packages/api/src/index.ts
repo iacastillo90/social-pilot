@@ -73,14 +73,24 @@ const decisionSchema = z
   })
   .strict();
 
+const postImageId = z.string().min(1).max(200);
+
+/** El dashboard envía el estado completo; incluye la imagen elegida (opcional). */
+const postSchema = linkedinDraftPostInputSchema.extend({ imageMediaId: postImageId.optional() });
+
 const editSchema = z
   .object({
     payloadHash: z.string().regex(/^[0-9a-f]{64}$/),
     reviewer: z.string().min(1).max(100).optional(),
     text: linkedinDraftPostInputSchema.shape.text,
     visibility: linkedinDraftPostInputSchema.shape.visibility,
+    /** Clave ausente: conserva la imagen; null: la quita; string: la reemplaza. */
+    imageMediaId: postImageId.nullable().optional(),
   })
   .strict();
+
+/** MIME aceptados por la Images API de LinkedIn (no acepta webp). */
+const PUBLISHABLE_IMAGE_TYPES = ["image/jpeg", "image/png"];
 
 const profileUpdateSchema = z
   .object({
@@ -229,17 +239,50 @@ function narrowDesiredProfile(body: unknown): Partial<Omit<DesiredProfile, "upda
 }
 
 /**
+ * Envuelve un publisher para que resuelva `imageMediaId` contra el almacén de
+ * medios antes de publicar. Así el payload aprobado solo guarda una referencia
+ * opaca y los bytes se leen en el momento de ejecutar.
+ */
+export function withMediaImages(publisher: PostPublisher, mediaStore: MediaStore): PostPublisher {
+  return {
+    async publishPost(payload) {
+      if (!payload.imageMediaId) {
+        return publisher.publishPost(payload);
+      }
+      const { asset, body } = await mediaStore.read(payload.imageMediaId);
+      if (asset.kind !== "post_image") {
+        throw new Error("The referenced media is not a post_image and cannot be published");
+      }
+      if (!PUBLISHABLE_IMAGE_TYPES.includes(asset.contentType)) {
+        throw new Error(`LinkedIn only publishes JPEG or PNG images, not ${asset.contentType}`);
+      }
+      return publisher.publishPost({ ...payload, image: { bytes: body, contentType: asset.contentType } });
+    },
+  };
+}
+
+/**
  * API HTTP del dashboard. Expone lectura del estado y las decisiones humanas
  * (aprobar, rechazar, ejecutar) sobre las mismas reglas que el servidor MCP.
  */
 export function createApiHandler(deps: ApiDependencies): http.RequestListener {
+  const wrapPublisher = (publisher: PostPublisher | undefined): PostPublisher | undefined =>
+    publisher && deps.mediaStore ? withMediaImages(publisher, deps.mediaStore) : publisher;
+
   const service = new ActionService({
     approvalsStore: deps.approvalsStore,
     auditLog: deps.auditLog,
     quotaStore: deps.quotaStore,
     draftLog: deps.draftLog,
-    publisher: deps.publisher,
-    resolvePublisher: deps.resolvePublisher,
+    ...(deps.publisher ? { publisher: wrapPublisher(deps.publisher) } : {}),
+    ...(deps.resolvePublisher
+      ? {
+          resolvePublisher: async () => {
+            const publisher = await deps.resolvePublisher?.();
+            return publisher ? wrapPublisher(publisher) : undefined;
+          },
+        }
+      : {}),
   });
 
   const settings = deps.credentials
@@ -252,6 +295,18 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
         ...(deps.linkedinUrls?.api ? { linkedinApiUrl: deps.linkedinUrls.api } : {}),
       })
     : undefined;
+
+  /** Una publicación solo puede referenciar un `post_image` ya subido y de tipo publicable. */
+  async function assertPostImage(imageMediaId: string | null | undefined): Promise<void> {
+    if (typeof imageMediaId !== "string") return;
+    if (!deps.mediaStore) throw new HttpError(501, "Media store not configured");
+    const asset = await deps.mediaStore.get(imageMediaId);
+    if (!asset) throw new HttpError(400, `Unknown imageMediaId: ${imageMediaId}`);
+    if (asset.kind !== "post_image") throw new HttpError(400, "imageMediaId must reference a post_image asset");
+    if (!PUBLISHABLE_IMAGE_TYPES.includes(asset.contentType)) {
+      throw new HttpError(415, "LinkedIn only publishes JPEG or PNG images");
+    }
+  }
 
   const publishingEnabled = async () => Boolean(await service.getPublisher().catch(() => undefined));
   const assistantConfigured = async () =>
@@ -461,8 +516,13 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
     }
 
     if (method === "POST" && path === "posts") {
-      const body = linkedinDraftPostInputSchema.parse(await readJson(req));
-      const action = await service.draftPost(body);
+      const body = postSchema.parse(await readJson(req));
+      await assertPostImage(body.imageMediaId);
+      const action = await service.draftPost({
+        text: body.text,
+        visibility: body.visibility,
+        ...(body.imageMediaId ? { imageMediaId: body.imageMediaId } : {}),
+      });
       send(res, 201, present(action));
       return;
     }
@@ -509,10 +569,14 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
 
       if (method === "PUT" && id && !verb) {
         const body = editSchema.parse(await readJson(req));
+        const existing = await deps.approvalsStore.get(id);
+        const currentImage = (existing?.payload as { imageMediaId?: string } | undefined)?.imageMediaId;
+        const imageMediaId = body.imageMediaId === undefined ? currentImage : body.imageMediaId;
+        await assertPostImage(imageMediaId);
         const by = `${body.reviewer ?? "sin nombre"} (dashboard)`;
         const action = await service.editPost(
           id,
-          { text: body.text, visibility: body.visibility },
+          { text: body.text, visibility: body.visibility, imageMediaId: imageMediaId ?? null },
           { by, expectedHash: body.payloadHash },
         );
         send(res, 200, present(action));
