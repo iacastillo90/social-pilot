@@ -51,6 +51,7 @@ El servidor MCP se expone por stdio (`dist/main.js`) y por Streamable HTTP en mo
 | Herramienta | Entrada | Salida | Efecto |
 | --- | --- | --- | --- |
 | `linkedin_get_quota_status` | `{}` | fecha, zona, límites, usados, restantes | Ninguno; solo lectura |
+| `linkedin_get_persona` | `{}` | `brief` (texto), `insights` (tipo, texto, fuentes), `plan` editorial | Ninguno; solo lectura del perfil formal |
 | `linkedin_draft_post` | `text` (1–3000), `visibility` (`PUBLIC` o `CONNECTIONS`) | `actionId`, `preview`, `payloadHash`, `expiresAt`, `status: "pending"` | Crea acción pendiente |
 | `linkedin_draft_message_reply` | `threadId`, `message`, `tone` opcional | `draft`, aviso de aplicación manual | Ninguno; devuelve texto |
 | `linkedin_draft_profile_update` | `section`, `proposedText`, `rationale` opcional | `draft`, aviso de aplicación manual | Ninguno; devuelve texto |
@@ -106,6 +107,17 @@ Publicación con imagen:
 - La Images API no tiene paso de finalize. El URN se puede referenciar de inmediato.
 - Un `imageMediaId` desconocido, de otro `kind` o de un tipo no publicable se rechaza al crear o
   editar la acción (400/415), antes de la aprobación.
+
+## 3.2 Perfil formal (Fase 2)
+
+`packages/core/src/persona` guarda en `persona.json` (volumen de datos local): el texto del CV importado, las fuentes públicas que la persona autorizó, los hallazgos (`findings`, cada uno con fuente, URL y fecha), el perfil formal (`insights`: resumen, titulares, experiencia, formación, habilidades, logros, temas, intereses y tono, cada uno con sus fuentes y origen `llm` o `manual`) y el plan editorial.
+
+- La investigación (`packages/api/src/research.ts`) exige `consent: true` y solo consulta APIs públicas sin clave (GitHub REST, dev.to, Wikipedia REST) y las URLs que indica la persona, con su RSS si existe. Bloquea hosts locales y privados, limita tamaño y redirecciones. No consulta LinkedIn ni buscadores.
+- La síntesis usa el LLM de Ajustes > Asistente (`packages/api/src/llm.ts`: protocolo OpenAI o Anthropic). Se descartan los datos sin una fuente real (`cv` o el id de un hallazgo). Al regenerar, lo que el humano escribió o corrigió (`origin: "manual"`) se conserva.
+- Los borradores del plan editorial pasan por `ActionService.draftPost`: quedan `pending`, auditados y sujetos al cupo; nunca se publican sin aprobación.
+
+Rutas del dashboard: `GET /api/persona`, `PUT /api/persona/sources`, `POST /api/persona/research`, `POST|DELETE /api/persona/findings[/:id]`, `DELETE /api/persona/cv`, `POST /api/persona/synthesize`, `POST|PUT|DELETE /api/persona/insights[/:id]`, `PUT /api/persona/plan`, `POST /api/persona/drafts` (`count` 1–5, `topic` opcional).
+
 
 ## 4. Visión y roadmap (NO INICIAR en esta etapa)
 

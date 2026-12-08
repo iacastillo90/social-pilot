@@ -6,6 +6,7 @@ import {
   createAuditLog,
   createCredentialsStore,
   createDraftLog,
+  createPersonaStore,
   createProfileStore,
   createQuotaStore,
   loadConfig,
@@ -21,6 +22,7 @@ const authToken = process.env.DASHBOARD_TOKEN?.trim() || undefined;
 
 const mediaStore = createMediaStore();
 const profileStore = createProfileStore();
+const personaStore = createPersonaStore();
 // `createApiHandler` envuelve el publisher para resolver las imágenes del almacén.
 const resolvePublisher = createPublisherResolver(credentials);
 
@@ -35,6 +37,7 @@ const server = createApiServer({
   ...stores,
   mediaStore,
   profileStore,
+  personaStore,
   resolvePublisher,
   credentials,
   publicUrl,

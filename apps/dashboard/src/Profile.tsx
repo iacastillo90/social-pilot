@@ -2,7 +2,54 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "reac
 import { ArrowDown, ArrowUp, Check, Copy, FileText, Image, PenLine, Plus, Save, Trash2, type LucideIcon } from "lucide-react";
 
 import { api, ApiError, type MediaAsset, type MediaKind, type Profile, type ProfileFieldName, type ProfileSuggestion } from "./api";
+import { FormalProfileTab, PersonaGate, PlanTab, SourcesTab } from "./Persona";
 import { BrandMark, Empty, Loading, PageHeader, Pill, type ToastFn } from "./ui";
+
+const PROFILE_TABS = [
+  ["formal", "Perfil formal"],
+  ["fuentes", "Fuentes públicas"],
+  ["plan", "Plan editorial"],
+  ["datos", "Datos y materiales"],
+] as const;
+
+/**
+ * Perfil: lo que el asistente sabe de ti (perfil formal con fuentes), de dónde
+ * lo sacó (CV e información pública) y cómo lo usa (plan editorial).
+ */
+export function ProfileView({ tab, toast }: { tab: string; toast: ToastFn }) {
+  const current = PROFILE_TABS.some(([id]) => id === tab) ? tab : "formal";
+  return (
+    <div className="page narrow" data-view="perfil">
+      <PageHeader
+        title="Perfil"
+        lede="Tu CV y tu información pública se convierten en un perfil formal que guía cada borrador. Tú corriges, borras y apruebas."
+        action={<BrandMark size={36} />}
+      />
+      <nav className="tabs scroll-x" aria-label="Secciones del perfil">
+        {PROFILE_TABS.map(([id, label]) => (
+          <a key={id} href={`#/perfil/${id}`} className={current === id ? "on" : ""} aria-current={current === id ? "page" : undefined}>
+            {label}
+          </a>
+        ))}
+      </nav>
+      {current === "datos" ? (
+        <MaterialsView toast={toast} />
+      ) : (
+        <PersonaGate>
+          {(persona, setPersona) =>
+            current === "fuentes" ? (
+              <SourcesTab toast={toast} persona={persona} setPersona={setPersona} />
+            ) : current === "plan" ? (
+              <PlanTab toast={toast} persona={persona} setPersona={setPersona} />
+            ) : (
+              <FormalProfileTab toast={toast} persona={persona} setPersona={setPersona} />
+            )
+          }
+        </PersonaGate>
+      )}
+    </div>
+  );
+}
 
 const MEDIA_KIND_LABEL: Record<MediaKind, string> = { cv: "CV", profile_photo: "Foto de perfil", post_image: "Imagen para post" };
 const MEDIA_KIND_ICON: Record<MediaKind, LucideIcon> = { cv: FileText, profile_photo: Image, post_image: Image };
@@ -59,7 +106,7 @@ function MediaDropzone({
   );
 }
 
-export function ProfileView({ toast }: { toast: ToastFn }) {
+function MaterialsView({ toast }: { toast: ToastFn }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [suggestions, setSuggestions] = useState<ProfileSuggestion[]>([]);
   const [media, setMedia] = useState<MediaAsset[]>([]);
@@ -129,7 +176,7 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
         const data = await api.profile.importCv(asset.id);
         setProfile(data.profile);
         setSuggestions(data.suggestions);
-        toast("CV importado y analizado", { tone: "ok" });
+        toast("CV importado. Arma tu perfil formal en la pestaña Perfil formal.", { tone: "ok" });
       }
     } catch (e) {
       toast(e instanceof ApiError ? e.message : "Error al subir", { tone: "error" });
@@ -375,10 +422,7 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
   }
 
   return (
-    <div className="page narrow" data-view="perfil">
-      <PageHeader title="Perfil y materiales" lede="CV, fotos e imágenes para tus publicaciones. Define cómo quieres que te vean en LinkedIn." action={
-        <BrandMark size={36} />
-      } />
+    <div className="persona">
 
       {/* Materiales */}
       <section className="sec">
