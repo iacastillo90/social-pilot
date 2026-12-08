@@ -6,11 +6,29 @@ import type { ActionType } from "../types.js";
 
 export type PostVisibility = "PUBLIC" | "CONNECTIONS";
 
-export type PostPayload = { text: string; visibility: PostVisibility };
+/**
+ * `imageMediaId` referencia un archivo subido al almacenamiento de medios
+ * (`post_image`). Es opaco para el core: la capa que ejecuta lo resuelve a bytes.
+ * `null` al editar quita la imagen de la publicación.
+ */
+export type PostPayload = { text: string; visibility: PostVisibility; imageMediaId?: string | null };
+
+function storedPostPayload(payload: PostPayload): { text: string; visibility: PostVisibility; imageMediaId?: string } {
+  return {
+    text: payload.text,
+    visibility: payload.visibility,
+    ...(typeof payload.imageMediaId === "string" && payload.imageMediaId.trim() !== ""
+      ? { imageMediaId: payload.imageMediaId.trim() }
+      : {}),
+  };
+}
+
+/** Imagen lista para publicar: bytes y MIME ya resueltos por la capa de medios. */
+export type PostImage = { bytes: Uint8Array; contentType: string; altText?: string };
 
 /** Lo único que el servicio necesita de un adapter: publicar por la API oficial. */
 export interface PostPublisher {
-  publishPost(input: PostPayload): Promise<{ postUrn: string }>;
+  publishPost(input: PostPayload & { image?: PostImage }): Promise<{ postUrn: string }>;
 }
 
 export type ActionServiceDeps = {
@@ -70,7 +88,7 @@ export class ActionService {
     }
     const action = await this.deps.approvalsStore.create({
       type: "publish_post",
-      payload: { text: payload.text, visibility: payload.visibility },
+      payload: storedPostPayload(payload),
     });
     await this.audit(action, "pending");
     return action;
@@ -166,11 +184,7 @@ export class ActionService {
     if (existing && existing.type !== "publish_post") {
       throw new Error(`Cannot edit action of type "${existing.type}": only publish_post can be edited`);
     }
-    const action = await this.deps.approvalsStore.edit(
-      id,
-      { text: payload.text, visibility: payload.visibility },
-      options,
-    );
+    const action = await this.deps.approvalsStore.edit(id, storedPostPayload(payload), options);
     await this.audit(action, "edited", `User ${options.by} edit`, options.by);
     return action;
   }

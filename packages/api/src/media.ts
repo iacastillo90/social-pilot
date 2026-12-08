@@ -57,7 +57,8 @@ const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.doc
 const ALLOWED_TYPES: Record<MediaKind, readonly string[]> = {
   cv: ["application/pdf", DOCX, "text/plain", "text/markdown"],
   profile_photo: ["image/jpeg", "image/png", "image/webp"],
-  post_image: ["image/jpeg", "image/png", "image/webp"],
+  // La Images API de LinkedIn publica JPEG o PNG; no acepta webp.
+  post_image: ["image/jpeg", "image/png"],
 };
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

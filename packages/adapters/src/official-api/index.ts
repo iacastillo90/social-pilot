@@ -132,14 +132,102 @@ export class OfficialApiAdapterImpl implements OfficialApiAdapter {
     return this.resolvedAuthorUrn;
   }
 
+  /** Texto de error de una respuesta fallida, sin exponer el body crudo en logs. */
+  private async errorText(res: Response): Promise<string> {
+    try {
+      const errData = (await res.json()) as {
+        message?: string;
+        errorDetailType?: string;
+        serviceErrorCode?: number;
+        code?: string;
+      };
+      if (errData.message) {
+        const detail = errData.serviceErrorCode ?? errData.code ?? errData.errorDetailType;
+        return detail !== undefined ? `${errData.message} (${String(detail)})` : errData.message;
+      }
+    } catch {
+      const text = await res.text().catch(() => "");
+      if (text) return text;
+    }
+    return res.statusText;
+  }
+
+  /**
+   * Images API: initializeUpload → PUT de los bytes → URN `urn:li:image:…`.
+   * No hay paso de finalize; la publicación puede referenciar el URN de inmediato.
+   * La API solo acepta JPEG, PNG o GIF; el llamador valida el tipo antes.
+   */
+  private async uploadImage(
+    fetchImpl: typeof fetch,
+    baseUrl: string,
+    apiVersion: string,
+    author: string,
+    image: NonNullable<PublishPostInput["image"]>,
+  ): Promise<string> {
+    let attempts = 0;
+    const maxRetries = 2;
+
+    while (attempts < maxRetries) {
+      attempts++;
+      const res = await fetchImpl(`${baseUrl}/rest/images?action=initializeUpload`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${this.accessToken}`,
+          "Content-Type": "application/json",
+          "X-Restli-Protocol-Version": "2.0.0",
+          "Linkedin-Version": apiVersion,
+        },
+        body: JSON.stringify({ initializeUploadRequest: { owner: author } }),
+      });
+
+      if (res.status === 401 && attempts === 1) {
+        await this.refreshAccessToken(fetchImpl);
+        continue;
+      }
+      if (!res.ok) {
+        throw new Error(`LinkedIn Images API error (${res.status}): ${await this.errorText(res)}`);
+      }
+
+      const data = (await res.json().catch(() => ({}))) as { value?: { uploadUrl?: unknown; image?: unknown } };
+      const uploadUrl = data.value?.uploadUrl;
+      const imageUrn = data.value?.image;
+      if (typeof uploadUrl !== "string" || typeof imageUrn !== "string") {
+        throw new Error("Invalid LinkedIn Images initializeUpload response: missing uploadUrl or image URN.");
+      }
+
+      const upload = await fetchImpl(uploadUrl, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${this.accessToken}`,
+          "Content-Type": image.contentType,
+        },
+        body: image.bytes,
+      });
+      if (!upload.ok) {
+        throw new Error(`LinkedIn image upload failed (${upload.status}): ${await this.errorText(upload)}`);
+      }
+      return imageUrn;
+    }
+
+    throw new Error("LinkedIn Images API request failed after retries");
+  }
+
   async publishPost(input: PublishPostInput): Promise<PublishPostResult> {
     this.validateConfig();
+    if (input.imageMediaId && !input.image) {
+      throw new Error(
+        "This post references a stored image but no image bytes were provided. Execute it from the dashboard, which resolves the media store.",
+      );
+    }
     const apiVersion = this.resolveApiVersion();
 
     const fetchImpl = this.config.fetchFn ?? globalThis.fetch;
     const baseUrl = (this.config.baseUrl ?? "https://api.linkedin.com").replace(/\/+$/, "");
     const postsUrl = `${baseUrl}/rest/posts`;
     const author = await this.resolveAuthorUrn(fetchImpl, baseUrl);
+    const imageUrn = input.image
+      ? await this.uploadImage(fetchImpl, baseUrl, apiVersion, author, input.image)
+      : undefined;
 
     const postPayload = {
       author,
@@ -152,6 +240,16 @@ export class OfficialApiAdapterImpl implements OfficialApiAdapter {
       },
       lifecycleState: "PUBLISHED",
       isReshareDisabledByAuthor: false,
+      ...(imageUrn
+        ? {
+            content: {
+              media: {
+                id: imageUrn,
+                ...(input.image?.altText ? { altText: input.image.altText } : {}),
+              },
+            },
+          }
+        : {}),
     };
 
     let attempts = 0;
@@ -188,28 +286,7 @@ export class OfficialApiAdapterImpl implements OfficialApiAdapter {
       }
 
       if (!res.ok) {
-        let errorMessage = res.statusText;
-        try {
-          const errData = (await res.json()) as {
-            message?: string;
-            errorDetailType?: string;
-            serviceErrorCode?: number;
-            code?: string;
-          };
-          if (errData.message) {
-            errorMessage = errData.message;
-            const detail = errData.serviceErrorCode ?? errData.code ?? errData.errorDetailType;
-            if (detail !== undefined) {
-              errorMessage += ` (${String(detail)})`;
-            }
-          }
-        } catch {
-          const text = await res.text().catch(() => "");
-          if (text) {
-            errorMessage = text;
-          }
-        }
-        throw new Error(`LinkedIn API error (${res.status}): ${errorMessage}`);
+        throw new Error(`LinkedIn API error (${res.status}): ${await this.errorText(res)}`);
       }
 
       const postUrn =

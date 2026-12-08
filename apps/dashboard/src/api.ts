@@ -1,7 +1,12 @@
 export type ActionStatus = "pending" | "approved" | "rejected" | "executing" | "executed" | "failed" | "expired";
 export type ActionType = "publish_post" | "message_reply" | "profile_update";
 
-export type PostPayload = { text: string; visibility: "PUBLIC" | "CONNECTIONS" };
+export type PostPayload = {
+  text: string;
+  visibility: "PUBLIC" | "CONNECTIONS";
+  /** Id del `post_image` a publicar. `null` quita la imagen al editar. */
+  imageMediaId?: string | null;
+};
 
 export type Action = {
   id: string;
@@ -185,9 +190,14 @@ export function setToken(token: string): void {
   localStorage.setItem(TOKEN_KEY, token);
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export function requestHeaders(init: RequestInit = {}): Record<string, string> {
   const headers: Record<string, string> = { Accept: "application/json" };
-  if (init.body !== undefined) headers["Content-Type"] = "application/json";
+  if (typeof init.body === "string") headers["Content-Type"] = "application/json";
+  return headers;
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = requestHeaders(init);
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
 

@@ -34,6 +34,11 @@ Implementado en el dashboard (Perfil: perfil formal, fuentes públicas, plan edi
 `packages/core/src/persona`, `packages/api/src/{research,llm,persona}.ts` y la herramienta MCP de solo lectura
 `linkedin_get_persona`. Detalle en `docs/SPEC.md` §3.1.
 
+Estado: **parcial** (ver `docs/TAREAS.md` → T9). Hecho: carga y extracción de CV,
+perfil por dato con fuente y fecha, sugerencias antes/después, materiales en MinIO o disco
+y publicación con una imagen. Pendiente: experiencia/temas/tono, investigación pública y
+plan editorial.
+
 Objetivo: que el asistente conozca a la persona y escriba con su voz.
 
 - Carga del CV (PDF o DOCX) desde el dashboard y extracción a un perfil estructurado: experiencia,

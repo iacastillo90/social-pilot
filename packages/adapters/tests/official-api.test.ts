@@ -80,6 +80,54 @@ describe("OfficialApiAdapterImpl", () => {
       });
     });
 
+    it("uploads an image first and references its URN in the post", async () => {
+      const calls: Array<{ url: string; options: RequestInit }> = [];
+      const mockFetch = async (input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
+        const url = String(input);
+        calls.push({ url, options: init ?? {} });
+        if (url.endsWith("/rest/images?action=initializeUpload")) {
+          return new Response(
+            JSON.stringify({ value: { uploadUrl: "https://upload.linkedin.test/dms/abc", image: "urn:li:image:ABC" } }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (url === "https://upload.linkedin.test/dms/abc") {
+          return new Response(null, { status: 201 });
+        }
+        return new Response(null, { status: 201, headers: { "x-restli-id": "urn:li:share:777" } });
+      };
+
+      const adapter = new OfficialApiAdapterImpl({
+        accessToken: "test-token",
+        apiVersion: "202611",
+        authorUrn: "urn:li:person:12345",
+        fetchFn: mockFetch as typeof fetch,
+      });
+
+      const result = await adapter.publishPost({
+        text: "Con imagen",
+        visibility: "PUBLIC",
+        image: { bytes: new Uint8Array([1, 2, 3]), contentType: "image/png", altText: "Gráfico" },
+      });
+
+      expect(result).toEqual({ postUrn: "urn:li:share:777" });
+      expect(calls.map((c) => `${c.options.method} ${c.url}`)).toEqual([
+        "POST https://api.linkedin.com/rest/images?action=initializeUpload",
+        "PUT https://upload.linkedin.test/dms/abc",
+        "POST https://api.linkedin.com/rest/posts",
+      ]);
+
+      const initBody = JSON.parse(String(calls[0]!.options.body));
+      expect(initBody).toEqual({ initializeUploadRequest: { owner: "urn:li:person:12345" } });
+
+      const uploadHeaders = calls[1]!.options.headers as Record<string, string>;
+      expect(uploadHeaders["Content-Type"]).toBe("image/png");
+      expect(uploadHeaders["Authorization"]).toBe("Bearer test-token");
+
+      const postBody = JSON.parse(String(calls[2]!.options.body));
+      expect(postBody.content).toEqual({ media: { id: "urn:li:image:ABC", altText: "Gráfico" } });
+    });
+
     it("refreshes access token automatically on 401 Unauthorized and retries post", async () => {
       const calls: Array<{ url: string; options: RequestInit }> = [];
       const mockFetch = async (input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {

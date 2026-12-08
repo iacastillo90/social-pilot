@@ -1,6 +1,6 @@
 # social-pilot — SPEC
 
-Estado: implementado (fase A completa).
+Estado: fase A completa; Fase 2 parcial (materiales, perfil y publicación con imagen ya implementados; ver `docs/ROADMAP.md`).
 
 ## Estado de Tareas (Fase A)
 
@@ -60,7 +60,55 @@ El servidor MCP se expone por stdio (`dist/main.js`) y por Streamable HTTP en mo
 
 Estados de acción: `pending`, `approved`, `rejected`, `executed`, `expired`.
 
-### 3.1 Perfil formal (Fase 2)
+> **Nota:** `OfficialApiAdapterImpl` usa OAuth 2.0 real con refresh token automático y publica en `POST /rest/posts` de la Posts API versionada, con las cabeceras `X-Restli-Protocol-Version: 2.0.0` y `Linkedin-Version: YYYYMM` (default `202611`, configurable con `LINKEDIN_API_VERSION`). Al recibir 401, refresca el token usando `refresh_token`, `client_id` y `client_secret` y reintenta la publicación una vez. También maneja 429 (rate limit) y 409 (conflicto de escritura) con backoff configurable. Para publicar con imagen usa la Images API (`POST /rest/images?action=initializeUpload`, subida binaria y `content.media.id`), con el mismo token `w_member_social`.
+
+## 3.1 API HTTP del dashboard
+
+`packages/api` expone el mismo flujo de aprobación que el servidor MCP, más los materiales y el
+perfil. El servidor de desarrollo escucha en `:8787`; el dashboard (nginx, `:8090`) proxya `/api/`.
+Todas las rutas exigen `Authorization: Bearer <token>` cuando `DASHBOARD_TOKEN` está definido
+(salvo `/api/health`).
+
+| Método y ruta | Efecto |
+| --- | --- |
+| `GET /api/config`, `GET /api/overview`, `GET /api/quota`, `GET /api/audit` | Lectura |
+| `GET /api/actions`, `POST /api/posts`, `PUT /api/actions/:id` | Cola de publicación |
+| `POST /api/actions/:id/{approve,reject,execute,unschedule}` | Decisiones humanas |
+| `GET /api/drafts`, `POST /api/drafts/:id/{done,undone}` | Borradores de mensaje y perfil |
+| `POST /api/media` (multipart `kind` + `file`), `GET /api/media`, `GET|DELETE /api/media/:id` | Materiales |
+| `GET|PUT /api/profile`, `PUT /api/profile/desired`, `POST /api/profile/cv/:mediaId` | Perfil |
+| `GET|PUT /api/settings`, rutas de credenciales y OAuth | Configuración |
+
+Materiales (`packages/api/src/media.ts`):
+
+- `kind`: `cv`, `profile_photo`, `post_image`. Límite 20 MB y SHA-256 calculado al guardar.
+- Validación por MIME declarado *y* magic bytes (PDF, DOCX/ZIP, JPEG, PNG, WEBP, texto).
+- `post_image` acepta solo JPEG o PNG porque la Images API de LinkedIn no publica webp.
+- Almacenamiento: disco local (`<storageDir>/media` + `media.json`) por defecto; MinIO si se
+  define `MINIO_ENDPOINT` (bucket `MINIO_BUCKET`, default `social-pilot`, creado al primer uso).
+  La metadata siempre vive en el volumen compartido, así el bucket se puede recrear.
+- Descarga autenticada por `GET /api/media/:id`, con el `Content-Type` original.
+
+Perfil (`packages/core/src/profile`):
+
+- Campos `name`, `headline`, `about`, `location`, `skills`, `links`; cada uno guarda `value`,
+  `source` (`manual` | `cv` | `linkedin`) y `updatedAt`. Editar un campo lo marca `manual`.
+- `desired` guarda lo que la persona quiere proyectar; `compareProfile` produce sugerencias
+  antes/después (titular, about, skills, ubicación) que el humano aplica.
+- `POST /api/profile/cv/:mediaId` extrae texto (mammoth para DOCX, unpdf para PDF) y completa
+  solo datos vacíos o venidos de un CV; nunca pisa un dato cargado a mano.
+
+Publicación con imagen:
+
+- El payload aprobado guarda `imageMediaId` (referencia opaca al medio), no los bytes.
+- Al ejecutar, `withMediaImages` (`packages/api/src/index.ts`) lee los bytes del almacén y los
+  entrega al adapter, que hace `POST /rest/images?action=initializeUpload`, sube el archivo a la
+  `uploadUrl` y publica con `content.media.id = urn:li:image:…` y `altText` opcional.
+- La Images API no tiene paso de finalize. El URN se puede referenciar de inmediato.
+- Un `imageMediaId` desconocido, de otro `kind` o de un tipo no publicable se rechaza al crear o
+  editar la acción (400/415), antes de la aprobación.
+
+## 3.2 Perfil formal (Fase 2)
 
 `packages/core/src/persona` guarda en `persona.json` (volumen de datos local): el texto del CV importado, las fuentes públicas que la persona autorizó, los hallazgos (`findings`, cada uno con fuente, URL y fecha), el perfil formal (`insights`: resumen, titulares, experiencia, formación, habilidades, logros, temas, intereses y tono, cada uno con sus fuentes y origen `llm` o `manual`) y el plan editorial.
 
@@ -70,7 +118,6 @@ Estados de acción: `pending`, `approved`, `rejected`, `executed`, `expired`.
 
 Rutas del dashboard: `GET /api/persona`, `PUT /api/persona/sources`, `POST /api/persona/research`, `POST|DELETE /api/persona/findings[/:id]`, `DELETE /api/persona/cv`, `POST /api/persona/synthesize`, `POST|PUT|DELETE /api/persona/insights[/:id]`, `PUT /api/persona/plan`, `POST /api/persona/drafts` (`count` 1–5, `topic` opcional).
 
-> **Nota:** `OfficialApiAdapterImpl` usa OAuth 2.0 real con refresh token automático y publica en `POST /rest/posts` de la Posts API versionada, con las cabeceras `X-Restli-Protocol-Version: 2.0.0` y `Linkedin-Version: YYYYMM` (default `202611`, configurable con `LINKEDIN_API_VERSION`). Al recibir 401, refresca el token usando `refresh_token`, `client_id` y `client_secret` y reintenta la publicación una vez. También maneja 429 (rate limit) y 409 (conflicto de escritura) con backoff configurable.
 
 ## 4. Visión y roadmap (NO INICIAR en esta etapa)
 

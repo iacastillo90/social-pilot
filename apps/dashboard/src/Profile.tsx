@@ -62,6 +62,40 @@ function SuggestionSeverityIcon({ severity, className, ...props }: { severity: P
   return <Icon size={14} className={className} {...props} />;
 }
 
+function MediaDropzone({
+  kind,
+  label,
+  accept,
+  uploading,
+  onUpload,
+}: {
+  kind: MediaKind;
+  label: string;
+  accept: string;
+  uploading: boolean;
+  onUpload: (kind: MediaKind, file: File) => void | Promise<void>;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  return (
+    <label className="dropzone">
+      <input
+        ref={inputRef}
+        type="file"
+        accept={accept}
+        style={{ display: "none" }}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void onUpload(kind, file);
+          e.target.value = "";
+        }}
+      />
+      {uploading ? <Loading /> : <Plus size={28} className="dropzone-icon" aria-hidden="true" />}
+      <span>{label}</span>
+      <small>{accept}</small>
+    </label>
+  );
+}
+
 function MaterialsView({ toast }: { toast: ToastFn }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [suggestions, setSuggestions] = useState<ProfileSuggestion[]>([]);
@@ -74,8 +108,13 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
   const [editValue, setEditValue] = useState("");
   const [desiredValues, setDesiredValues] = useState<Partial<Record<string, string>>>({});
   const [objectUrls, setObjectUrls] = useState<Record<string, string>>({});
-  const urlsRef = useRef<Record<string, string>>({});
-  urlsRef.current = objectUrls;
+  const objectUrlsRef = useRef<Record<string, string>>({});
+
+  const replaceBlobUrls = useCallback((next: Record<string, string>) => {
+    Object.values(objectUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
+    objectUrlsRef.current = next;
+    setObjectUrls(next);
+  }, []);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -84,25 +123,31 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
       setProfile(p.profile);
       setSuggestions(p.suggestions);
       setMedia(m.assets);
+      const urls: Record<string, string> = {};
       for (const asset of m.assets) {
         if (asset.kind === "profile_photo" || asset.kind === "post_image") {
           const blob = await api.media.blob(asset.id);
-          setObjectUrls((prev) => ({ ...prev, [asset.id]: URL.createObjectURL(blob) }));
+          urls[asset.id] = URL.createObjectURL(blob);
         }
       }
+      replaceBlobUrls(urls);
     } catch {
       toast("No se pudo cargar el perfil", { tone: "error" });
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [toast, replaceBlobUrls]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
 
-  // Libera las vistas previas al salir, sin recargar en cada cambio.
-  useEffect(() => () => Object.values(urlsRef.current).forEach((url) => URL.revokeObjectURL(url)), []);
+  useEffect(
+    () => () => {
+      Object.values(objectUrlsRef.current).forEach((url) => URL.revokeObjectURL(url));
+    },
+    [],
+  );
 
   async function handleUpload(kind: MediaKind, file: File) {
     if (uploadingKind) return;
@@ -110,6 +155,12 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
     try {
       const asset = await api.media.upload(kind, file);
       setMedia((prev) => [asset, ...prev]);
+      if (kind === "profile_photo" || kind === "post_image") {
+        const blob = await api.media.blob(asset.id);
+        const url = URL.createObjectURL(blob);
+        objectUrlsRef.current = { ...objectUrlsRef.current, [asset.id]: url };
+        setObjectUrls((prev) => ({ ...prev, [asset.id]: url }));
+      }
       toast(`Subido: ${asset.filename}`);
       if (kind === "cv") {
         const data = await api.profile.importCv(asset.id);
@@ -124,17 +175,18 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
     }
   }
 
+
+
   async function handleDeleteMedia(id: string) {
     try {
       await api.media.remove(id);
       setMedia((prev) => prev.filter((m) => m.id !== id));
-      setObjectUrls((prev) => {
-        const u = prev[id];
-        if (u) URL.revokeObjectURL(u);
-        const nxt = { ...prev };
-        delete nxt[id];
-        return nxt;
-      });
+      const removed = objectUrlsRef.current[id];
+      if (removed) URL.revokeObjectURL(removed);
+      const nxt = { ...objectUrlsRef.current };
+      delete nxt[id];
+      objectUrlsRef.current = nxt;
+      setObjectUrls(nxt);
       toast("Archivo borrado");
     } catch (e) {
       toast(e instanceof ApiError ? e.message : "Error al borrar", { tone: "error" });
@@ -158,11 +210,11 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
     setEditValue(profile[field].value);
   }
 
-  async function saveField(field: ProfileFieldName) {
+  async function saveField(field: ProfileFieldName, value?: string) {
     if (!profile) return;
     setSaving(field);
     try {
-      const res = await api.profile.save({ [field]: editValue.trim() });
+      const res = await api.profile.save({ [field]: (value ?? editValue).trim() });
       setProfile(res.profile);
       setSuggestions(res.suggestions);
       setEditField(null);
@@ -194,12 +246,7 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
   }
 
   async function applySuggestion(s: ProfileSuggestion) {
-    if (s.field === "skills") {
-      await saveField("skills");
-    } else {
-      setEditValue(s.after);
-      await saveField(s.field);
-    }
+    await saveField(s.field, s.after);
   }
 
   async function copyToClipboard(text: string) {
@@ -210,25 +257,6 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
   const cvAssets = media.filter((m) => m.kind === "cv");
   const photoAssets = media.filter((m) => m.kind === "profile_photo");
   const postImageAssets = media.filter((m) => m.kind === "post_image");
-
-  const mediaDropZone = (kind: MediaKind, label: string, accept: string) => (
-    <label className="dropzone">
-      <input
-        type="file"
-        accept={accept}
-        style={{ display: "none" }}
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) handleUpload(kind, f);
-          e.target.value = "";
-        }}
-      />
-      <Plus size={28} className="dropzone-icon" aria-hidden="true" />
-      <span>{label}</span>
-      <small>{accept}</small>
-      {uploadingKind === kind && <Loading />}
-    </label>
-  );
 
   const mediaList = (assets: MediaAsset[], kind: MediaKind, actions?: React.ReactNode) => {
     const KindIcon = MEDIA_KIND_ICON[kind];
@@ -385,9 +413,9 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
         <h2 className="sec-h">Materiales</h2>
         <div className="materials-upload">
           <div className="materials-row">
-            {mediaDropZone("cv", "Subir CV", ".pdf,.docx,.txt,.md")}
-            {mediaDropZone("profile_photo", "Subir foto de perfil", "image/*")}
-            {mediaDropZone("post_image", "Subir imagen para post", "image/*")}
+            <MediaDropzone kind="cv" label="Subir CV" accept=".pdf,.docx,.txt,.md" uploading={uploadingKind === "cv"} onUpload={handleUpload} />
+            <MediaDropzone kind="profile_photo" label="Subir foto de perfil" accept="image/*" uploading={uploadingKind === "profile_photo"} onUpload={handleUpload} />
+            <MediaDropzone kind="post_image" label="Subir imagen para post" accept="image/*" uploading={uploadingKind === "post_image"} onUpload={handleUpload} />
           </div>
         </div>
 

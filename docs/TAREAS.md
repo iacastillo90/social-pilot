@@ -121,6 +121,28 @@ Criterios de aceptación:
 
 ✅ HECHO
 
+## T9 — Materiales y perfil (Fase 2, parcial)
+
+✅ HECHO
+
+- Almacén de medios (`packages/api/src/media.ts`): `FileMediaStore` y `MinioMediaStore`,
+  validación de MIME + magic bytes, límite de 20 MB, SHA-256, silo `post_image` solo JPEG/PNG.
+- Extracción de CV (`packages/api/src/cv.ts`): mammoth (DOCX), unpdf (PDF) y texto plano.
+- Perfil actual y deseado (`packages/core/src/profile`): cada dato con fuente y fecha,
+  corrección manual, importación de CV y sugerencias antes/después.
+- Endpoints HTTP del dashboard: `/api/media`, `/api/profile`, `/api/profile/desired`,
+  `/api/profile/cv/:id`.
+- Vista `Perfil` en el dashboard (carga de materiales, edición, sugerencias).
+- Publicación con imagen: `POST /rest/images?action=initializeUpload` + PUT + `content.media`
+  en la Posts API; el payload aprobado guarda `imageMediaId` y la API resuelve los bytes.
+
+Pendiente de la Fase 2 (ver `docs/ROADMAP.md`):
+
+- [ ] Modelar `experiencia`, `temas` y `tono` (hoy el extractor saltea esas secciones).
+- [ ] Investigación de fuentes públicas con consentimiento (sitio, GitHub, charlas, prensa).
+- [ ] Plan editorial: temas, frecuencia y borradores sugeridos hacia la cola.
+- [ ] Botón explícito para borrar un dato del perfil (hoy se borra vaciando el campo).
+
 ## Roadmap — NO INICIAR
 
 No implementar nada de esta sección en esta etapa.
