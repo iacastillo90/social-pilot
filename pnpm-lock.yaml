@@ -385,6 +385,34 @@ importers:
         specifier: ^3.2.0
         version: 3.2.7(@types/node@22.20.7)(jsdom@31.0.1)(lightningcss@1.33.0)(supports-color@7.2.0)(tsx@4.23.15)
 
+  packages/voice-server:
+    dependencies:
+      '@social-pilot/core':
+        specifier: workspace:*
+        version: link:../core
+      '@social-pilot/voice-backend':
+        specifier: workspace:*
+        version: link:../voice-backend
+      ws:
+        specifier: ^8.18.0
+        version: 8.23.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.7
+      '@types/ws':
+        specifier: ^8.5.10
+        version: 8.18.2
+      eslint:
+        specifier: ^9.0.0
+        version: 9.39.5(supports-color@7.2.0)
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.0
+        version: 3.2.7(@types/node@22.20.7)(jsdom@31.0.1)(lightningcss@1.33.0)(supports-color@7.2.0)(tsx@4.23.15)
+
 packages:
 
   '@adobe/css-tools@4.5.0':
