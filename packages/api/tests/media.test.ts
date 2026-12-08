@@ -9,13 +9,21 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createApprovalsStore, createAuditLog, createDraftLog, createProfileStore, FileQuotaStore } from "@social-pilot/core";
 
+import type { PostImage, PostPayload, PostPublisher } from "@social-pilot/core";
+
 import {
   createApiServer,
   createMediaStore,
   CvExtractionError,
   extractCvText,
+  withMediaImages,
   type MinioLike,
 } from "@social-pilot/api";
+
+const PNG_1X1 = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 const json = async (r: Response | Promise<Response>): Promise<unknown> => (await r).json();
 
@@ -26,7 +34,7 @@ describe("Media & Profile API", () => {
   let mediaStore: ReturnType<typeof createMediaStore>;
   let profileStore: ReturnType<typeof createProfileStore>;
 
-  async function start(authToken?: string) {
+  async function start(authToken?: string, publisher?: PostPublisher) {
     mediaStore = createMediaStore({ storageDir: dir, env: {} });
     profileStore = createProfileStore(dir);
     const server = createApiServer({
@@ -45,6 +53,7 @@ describe("Media & Profile API", () => {
         },
       },
       authToken,
+      ...(publisher ? { publisher } : {}),
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
@@ -171,6 +180,97 @@ describe("Media & Profile API", () => {
     const authedGet = await fetch(`${base}/profile`, { headers: { Authorization: "Bearer super-secret" } });
     expect(authedGet.status).toBe(200);
   });
+  it("publishes a post with an uploaded PNG: the publisher receives the image bytes", async () => {
+    const calls: Array<PostPayload & { image?: PostImage }> = [];
+    await start(undefined, {
+      async publishPost(input) {
+        calls.push(input);
+        return { postUrn: "urn:li:share:with-image" };
+      },
+    });
+
+    const form = new FormData();
+    form.set("kind", "post_image");
+    form.set("file", new File([PNG_1X1], "chart.png", { type: "image/png" }));
+    const uploadRes = await fetch(`${base}/media`, { method: "POST", body: form });
+    expect(uploadRes.status).toBe(201);
+    const asset = (await uploadRes.json()) as { id: string; backend: string };
+    expect(asset.backend).toBe("file");
+
+    const draftRes = await fetch(`${base}/posts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "Con imagen", visibility: "PUBLIC", imageMediaId: asset.id }),
+    });
+    expect(draftRes.status).toBe(201);
+    const action = (await draftRes.json()) as { id: string; payloadHash: string; payload: { imageMediaId?: string } };
+    expect(action.payload.imageMediaId).toBe(asset.id);
+
+    const approve = await fetch(`${base}/actions/${action.id}/approve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payloadHash: action.payloadHash }),
+    });
+    expect(approve.status).toBe(200);
+
+    const execute = await fetch(`${base}/actions/${action.id}/execute`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    expect(execute.status).toBe(200);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.image?.contentType).toBe("image/png");
+    expect(Buffer.compare(Buffer.from(calls[0]!.image!.bytes), PNG_1X1)).toBe(0);
+  });
+
+  it("rejects drafts whose image is missing, of the wrong kind, or not publishable", async () => {
+    await start();
+
+    const cvForm = new FormData();
+    cvForm.set("kind", "cv");
+    cvForm.set("file", new File(["Iván\nHabilidades\nts"], "cv.txt", { type: "text/plain" }));
+    const cv = (await json(fetch(`${base}/media`, { method: "POST", body: cvForm }))) as { id: string };
+
+    const webpForm = new FormData();
+    webpForm.set("kind", "post_image");
+    webpForm.set("file", new File([Buffer.from("RIFF\u0000\u0000\u0000\u0000WEBP", "binary")], "x.webp", { type: "image/webp" }));
+    // webp no es un tipo publicable: se rechaza al subir.
+    expect((await fetch(`${base}/media`, { method: "POST", body: webpForm })).status).toBe(415);
+
+    const draft = (imageMediaId: string) =>
+      fetch(`${base}/posts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "Hola", visibility: "PUBLIC", imageMediaId }),
+      });
+
+    expect((await draft("no-existe")).status).toBe(400);
+    expect((await draft(cv.id)).status).toBe(400);
+  });
+
+  it("withMediaImages refuses non post_image assets and non publishable types", async () => {
+    const baseStore = createMediaStore({ storageDir: dir, env: {} });
+    const fakeStore = {
+      ...baseStore,
+      async read(id: string) {
+        const kind = id.startsWith("cv") ? "cv" : "post_image";
+        const contentType = id.startsWith("webp") ? "image/webp" : "image/png";
+        return {
+          asset: { id, kind: kind as "cv" | "post_image", filename: id, contentType, size: 3, sha256: "x", createdAt: "", backend: "file" as const },
+          body: Buffer.from([1, 2, 3]),
+        };
+      },
+    } as unknown as ReturnType<typeof createMediaStore>;
+    const publisher: PostPublisher = { async publishPost() { return { postUrn: "urn:li:share:x" }; } };
+    const wrapped = withMediaImages(publisher, fakeStore);
+
+    await expect(wrapped.publishPost({ text: "x", visibility: "PUBLIC", imageMediaId: "cv1" })).rejects.toThrow(/not a post_image/);
+    await expect(wrapped.publishPost({ text: "x", visibility: "PUBLIC", imageMediaId: "webp1" })).rejects.toThrow(/JPEG or PNG/);
+    await expect(wrapped.publishPost({ text: "x", visibility: "PUBLIC" })).resolves.toEqual({ postUrn: "urn:li:share:x" });
+  });
+
 });
 
 describe("MinioMediaStore", () => {

@@ -84,6 +84,31 @@ describe("ActionService", () => {
     await expect(approvalsStore.edit(a.id, { text: "x", visibility: "PUBLIC" })).rejects.toThrow(/not in "pending"/);
   });
 
+  it("keeps the image reference in the payload and hands it to the publisher", async () => {
+    const publisher = new RecordingPublisher();
+    const { service } = makeService(publisher);
+    const a = await service.draftPost({ text: "con imagen", visibility: "PUBLIC", imageMediaId: "media-1" });
+    expect(a.payload).toMatchObject({ text: "con imagen", visibility: "PUBLIC", imageMediaId: "media-1" });
+    expect(a.payloadHash).toBe(computePayloadHash({ text: "con imagen", visibility: "PUBLIC", imageMediaId: "media-1" }));
+
+    const edited = await service.editPost(
+      a.id,
+      { text: "con imagen", visibility: "PUBLIC", imageMediaId: null },
+      { by: "Iván", expectedHash: a.payloadHash },
+    );
+    expect((edited.payload as { imageMediaId?: string }).imageMediaId).toBeUndefined();
+    expect(edited.payloadHash).toBe(computePayloadHash({ text: "con imagen", visibility: "PUBLIC" }));
+
+    const withImage = await service.editPost(
+      a.id,
+      { text: "con imagen", visibility: "PUBLIC", imageMediaId: "media-2" },
+      { by: "Iván", expectedHash: edited.payloadHash },
+    );
+    await service.approve(a.id, { by: "Iván", expectedHash: withImage.payloadHash });
+    await service.execute(a.id, "test");
+    expect(publisher.calls.at(-1)).toMatchObject({ imageMediaId: "media-2" });
+  });
+
   it("schedules an approval: needs a future time, extends validity, and publishes only when due", async () => {
     const publisher = new RecordingPublisher();
     const { service, approvalsStore } = makeService(publisher);

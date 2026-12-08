@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { CalendarClock, Check, CircleCheck, Circle, Copy, ExternalLink, PenLine, Send, X } from "lucide-react";
 
-import { api, getName, type Action, type AppConfig, type Draft, type PostPayload } from "./api";
+import { api, getName, type Action, type AppConfig, type Draft, type MediaAsset, type PostPayload } from "./api";
 import {
   Empty,
   ErrorNote,
@@ -64,6 +64,7 @@ function PostPreview({ action, name, editing, onSave, onCancel }: {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState(action.payload.text);
   const [visibility, setVisibility] = useState(action.payload.visibility);
+  const [imageMediaId, setImageMediaId] = useState<string | null>(action.payload.imageMediaId ?? null);
   const [busy, setBusy] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
 
@@ -71,19 +72,23 @@ function PostPreview({ action, name, editing, onSave, onCancel }: {
     if (editing) {
       setText(action.payload.text);
       setVisibility(action.payload.visibility);
+      setImageMediaId(action.payload.imageMediaId ?? null);
       area.current?.focus();
     }
-  }, [editing, action.payload.text, action.payload.visibility]);
+  }, [editing, action.payload.text, action.payload.visibility, action.payload.imageMediaId]);
 
   const long = action.payload.text.length > PREVIEW_CHARS;
   const shown = open || !long ? action.payload.text : `${action.payload.text.slice(0, PREVIEW_CHARS).trimEnd()}…`;
-  const changed = text.trim() !== action.payload.text || visibility !== action.payload.visibility;
+  const changed =
+    text.trim() !== action.payload.text ||
+    visibility !== action.payload.visibility ||
+    imageMediaId !== (action.payload.imageMediaId ?? null);
 
   async function save(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
-      await onSave({ text: text.trim(), visibility });
+      await onSave({ text: text.trim(), visibility, imageMediaId });
     } finally {
       setBusy(false);
     }
@@ -97,6 +102,7 @@ function PostPreview({ action, name, editing, onSave, onCancel }: {
           <b>{name || "Tú"}</b>
           <small>
             {action.payload.visibility === "PUBLIC" ? "Visible para todos" : "Solo tus contactos"}
+            {action.payload.imageMediaId ? " · con imagen" : ""}
             {action.editedAt ? " · editada por ti" : ""}
           </small>
         </span>
@@ -115,6 +121,12 @@ function PostPreview({ action, name, editing, onSave, onCancel }: {
               if (e.key === "Escape") onCancel();
             }}
           />
+          {imageMediaId && (
+            <div className="draft-row">
+              <Pill tone="mute">Con imagen</Pill>
+              <button type="button" className="link" onClick={() => setImageMediaId(null)}>Quitar imagen</button>
+            </div>
+          )}
           <div className="draft-row">
             <select value={visibility} onChange={(e) => setVisibility(e.target.value as PostPayload["visibility"])} aria-label="Quién la ve">
               <option value="PUBLIC">Visible para todos</option>
@@ -367,15 +379,24 @@ function ProfileItem({ draft, onDone, toast }: { draft: Extract<Draft, { kind: "
 function NewDraft({ onCreated, onClose, toast }: { onCreated: () => void; onClose: () => void; toast: ToastFn }) {
   const [text, setText] = useState("");
   const [visibility, setVisibility] = useState<"PUBLIC" | "CONNECTIONS">("PUBLIC");
+  const [imageMediaId, setImageMediaId] = useState<string | null>(null);
+  const [images, setImages] = useState<MediaAsset[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api.media
+      .list("post_image")
+      .then((r) => setImages(r.assets))
+      .catch(() => setImages([]));
+  }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError("");
     try {
-      await api.createPost({ text: text.trim(), visibility });
+      await api.createPost({ text: text.trim(), visibility, ...(imageMediaId ? { imageMediaId } : {}) });
       setText("");
       onCreated();
       onClose();
@@ -406,6 +427,18 @@ function NewDraft({ onCreated, onClose, toast }: { onCreated: () => void; onClos
         <select value={visibility} onChange={(e) => setVisibility(e.target.value as "PUBLIC" | "CONNECTIONS")} aria-label="Quién la ve">
           <option value="PUBLIC">Visible para todos</option>
           <option value="CONNECTIONS">Solo tus contactos</option>
+        </select>
+        <label className="sr" htmlFor="draft-image">Imagen (opcional)</label>
+        <select
+          id="draft-image"
+          value={imageMediaId ?? ""}
+          onChange={(e) => setImageMediaId(e.target.value || null)}
+          disabled={images.length === 0}
+        >
+          <option value="">{images.length === 0 ? "Sin imágenes subidas" : "Sin imagen"}</option>
+          {images.map((img) => (
+            <option key={img.id} value={img.id}>{img.filename}</option>
+          ))}
         </select>
         <small className="muted num">{text.length} / 3000</small>
         <span className="grow" />
