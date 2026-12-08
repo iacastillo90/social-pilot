@@ -30,6 +30,11 @@ Objetivo: levantar todo con `docker compose up` y operar el flujo desde el naveg
 
 ## Fase 2: perfil a partir del CV e información pública
 
+Estado: **parcial** (ver `docs/TAREAS.md` → T9). Hecho: carga y extracción de CV,
+perfil por dato con fuente y fecha, sugerencias antes/después, materiales en MinIO o disco
+y publicación con una imagen. Pendiente: experiencia/temas/tono, investigación pública y
+plan editorial.
+
 Objetivo: que el asistente conozca a la persona y escriba con su voz.
 
 - Carga del CV (PDF o DOCX) desde el dashboard y extracción a un perfil estructurado: experiencia,

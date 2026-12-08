@@ -1,7 +1,12 @@
 export type ActionStatus = "pending" | "approved" | "rejected" | "executing" | "executed" | "failed" | "expired";
 export type ActionType = "publish_post" | "message_reply" | "profile_update";
 
-export type PostPayload = { text: string; visibility: "PUBLIC" | "CONNECTIONS" };
+export type PostPayload = {
+  text: string;
+  visibility: "PUBLIC" | "CONNECTIONS";
+  /** Id del `post_image` a publicar. `null` quita la imagen al editar. */
+  imageMediaId?: string | null;
+};
 
 export type Action = {
   id: string;
