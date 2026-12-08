@@ -7,7 +7,7 @@ import { createSettings, SettingsError } from "./settings.js";
 import { CvExtractionError, extractCvText, type CvExtractors } from "./cv.js";
 import { createLlmClient, LlmError, type LlmClient } from "./llm.js";
 import { createPersonaService, PersonaError } from "./persona.js";
-import { createResearcher, ResearchError, type ResearchDeps } from "./research.js";
+import { assertPublicUrl, createResearcher, ResearchError, type ResearchDeps } from "./research.js";
 import {
   MediaError,
   MAX_MEDIA_BYTES,
@@ -26,6 +26,7 @@ import {
   PENDING_ACTION_STATUSES,
   PROFILE_FIELDS,
   QuotaExceededError,
+  splitProfileList,
   type ApprovalsStore,
   type CredentialsStore,
   type DesiredProfile,
@@ -34,6 +35,8 @@ import {
   type PostPublisher,
   type Persona,
   type PersonaStore,
+  type ProfileField,
+  type ProfileFieldName,
   type ProfileStore,
   type QuotaStore,
   type AuditLog,
@@ -124,6 +127,25 @@ const desiredProfileSchema = z
     location: z.string().max(120).optional(),
     skills: z.string().max(2000).optional(),
     roles: z.string().max(1000).optional(),
+    experience: z.string().max(3000).optional(),
+    topics: z.string().max(1000).optional(),
+    tone: z.string().max(200).optional(),
+  })
+  .strict();
+
+const researchSchema = z
+  .object({
+    urls: z.array(z.string().url()).min(1).max(10),
+    consent: z.boolean(),
+  })
+  .strict();
+
+const editorialSchema = z
+  .object({
+    themes: z.array(z.string().min(3).max(80)).min(1).max(10),
+    count: z.number().int().min(1).max(10).default(5),
+    tone: z.string().max(200).optional(),
+    visibility: z.enum(["PUBLIC", "CONNECTIONS"]).default("PUBLIC"),
   })
   .strict();
 
@@ -382,6 +404,121 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
     }
   }
 
+  /** Fetch y extrae texto simple de una URL pública. Lanza si falla o no es HTML/texto. */
+  async function fetchPublicText(url: string): Promise<string> {
+    // Mismo filtro que la investigación del perfil formal: nada de hosts locales o privados.
+    try {
+      assertPublicUrl(url);
+    } catch (error) {
+      throw new HttpError(400, error instanceof Error ? error.message : String(error));
+    }
+    const fetchFn = deps.fetchFn ?? fetch;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const resp = await fetchFn(url, {
+        signal: controller.signal,
+        headers: { "User-Agent": "social-pilot/1.0 (+https://github.com/iacastillo90/social-pilot)" },
+      });
+      if (!resp.ok) throw new HttpError(400, `Failed to fetch ${url}: ${resp.status}`);
+      const contentType = resp.headers.get("content-type") ?? "";
+      if (!contentType.includes("text/html") && !contentType.includes("text/plain")) {
+        throw new HttpError(400, `Unsupported content type for ${url}: ${contentType}`);
+      }
+      const text = await resp.text();
+      return text.slice(0, 50_000);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  /** Extrae datos de perfil básicos de texto HTML/plano. Heurística simple y conservadora. */
+  function extractProfileFromPublicText(text: string, sourceUrl: string): { data: Partial<Record<ProfileFieldName, string>>; sourceUrl: string } {
+    const clean = text
+      .replace(/<script[\s\S]*?<\/script>/gi, "")
+      .replace(/<style[\s\S]*?<\/style>/gi, "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const data: Partial<Record<ProfileFieldName, string>> = {};
+    const lines = clean.split(/\.|\n/).map((l) => l.trim()).filter((l) => l.length > 20);
+
+    // Name: buscar "Nombre:" o primer nombre propio en el texto
+    const nameMatch = clean.match(/(?:nombre|name)\s*[:|]\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+)+)/i);
+    if (nameMatch?.[1]) data.name = nameMatch[1].trim();
+
+    // Headline: buscar "Cargo:", "Puesto:", "Role:", "Title:"
+    const headlineMatch = clean.match(/(?:cargo|puesto|role|title|headline)\s*[:|]\s*(.+)/i);
+    if (headlineMatch?.[1]) data.headline = headlineMatch[1].trim().slice(0, 220);
+
+    // About: primer párrafo largo
+    const aboutCandidate = lines.find((l) => l.length > 100);
+    if (aboutCandidate) data.about = aboutCandidate.slice(0, 5000);
+
+    // Location: buscar "Ubicación:", "Location:", "Ciudad:"
+    const locMatch = clean.match(/(?:ubicación|location|ciudad|city)\s*[:|]\s*(.+)/i);
+    if (locMatch?.[1]) data.location = locMatch[1].trim().slice(0, 120);
+
+    // Skills: buscar "Habilidades:", "Skills:", "Stack:"
+    const skillsMatch = clean.match(/(?:habilidades|skills|competencias|stack)\s*[:|]\s*(.+)/i);
+    if (skillsMatch?.[1]) data.skills = skillsMatch[1].trim().slice(0, 2000);
+
+    // Links: extraer URLs
+    const urls = [...clean.matchAll(/https?:\/\/[^\s,;)]+/g)].map((m) => m[0]).slice(0, 5);
+    if (urls.length > 0) data.links = urls.join(", ");
+
+    // Experience: buscar "Experiencia:", "Experience:", "Work:"
+    const expMatch = clean.match(/(?:experiencia|experience|work history)\s*[:|]\s*(.+)/i);
+    if (expMatch?.[1]) data.experience = expMatch[1].trim().slice(0, 3000);
+
+    // Topics: buscar "Temas:", "Intereses:", "Topics:", "Areas:"
+    const topicsMatch = clean.match(/(?:temas|intereses|topics|areas de interés)\s*[:|]\s*(.+)/i);
+    if (topicsMatch?.[1]) data.topics = topicsMatch[1].trim().slice(0, 1000);
+
+    // Tone: buscar "Tono:", "Tone:", "Voz:", "Style:"
+    const toneMatch = clean.match(/(?:tono|tone|voz|style)\s*[:|]\s*(.+)/i);
+    if (toneMatch?.[1]) data.tone = toneMatch[1].trim().slice(0, 200);
+
+    return { data, sourceUrl };
+  }
+
+  function generateEditorialSuggestions(
+    profile: { desired: DesiredProfile; tone: ProfileField; topics: ProfileField },
+    themes: string[],
+    count: number,
+    toneOverride: string | undefined,
+    visibility: "PUBLIC" | "CONNECTIONS",
+  ): Array<{ text: string; visibility: "PUBLIC" | "CONNECTIONS"; theme: string }> {
+    const tone = (toneOverride ?? profile.tone.value ?? profile.desired.tone ?? "profesional cercano").trim();
+    const currentTopics = splitProfileList(profile.topics.value);
+    const desiredTopicsList = splitProfileList(profile.desired.topics);
+    const allThemes = [...themes, ...currentTopics, ...desiredTopicsList].filter((t) => t.trim() !== "");
+    const uniqueThemes = [...new Set(allThemes.map((t) => t.toLowerCase()))].map((t) => allThemes.find((a) => a.toLowerCase() === t)!);
+    const hashtags = uniqueThemes.slice(0, 5).map((t) => `#${t.replace(/\s+/g, "")}`).join(" ");
+
+    const templates: Array<(theme: string) => string> = [
+      (theme) => `Comparto una reflexión sobre ${theme}: lo que aprendí esta semana y cómo lo aplico en mi día a día. ${hashtags}`,
+      (theme) => `¿Sabías que ${theme}? Te cuento los 3 puntos clave que debes conocer. ${hashtags}`,
+      (theme) => `Mi experiencia con ${theme}: desafíos, soluciones y lo que haría distinto la próxima vez. ${hashtags}`,
+      (theme) => `Tendencias en ${theme}: lo que viene en los próximos meses y cómo prepararse. ${hashtags}`,
+      (theme) => `Una pregunta sobre ${theme}: ¿cuál ha sido tu mayor reto? Comenta y debatimos. ${hashtags}`,
+    ];
+
+    const suggestions: Array<{ text: string; visibility: "PUBLIC" | "CONNECTIONS"; theme: string }> = [];
+    for (let i = 0; i < count; i++) {
+      const theme = uniqueThemes[i % uniqueThemes.length] ?? "tu área de expertise";
+      const template = templates[i % templates.length];
+      if (!template) continue;
+      let text = template(theme);
+      if (tone && !text.toLowerCase().includes(tone.toLowerCase())) {
+        text = `${text} (${tone})`;
+      }
+      if (text.length > 2800) text = text.slice(0, 2797) + "…";
+      suggestions.push({ text, visibility, theme });
+    }
+    return suggestions;
+  }
+
   const publishingEnabled = async () => Boolean(await service.getPublisher().catch(() => undefined));
   const assistantConfigured = async () =>
     Boolean((await deps.credentials?.readMasked().catch(() => undefined))?.llm.provider?.set);
@@ -629,6 +766,34 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       }
 
       throw new HttpError(404, "Not found");
+    }
+
+    if (method === "POST" && path === "profile/research") {
+      if (!deps.profileStore) throw new HttpError(501, "Profile store not configured");
+      const body = researchSchema.parse(await readJson(req));
+      if (!body.consent) throw new HttpError(400, "Consent is required for public research");
+      const results: Array<{ url: string; data: Partial<Record<ProfileFieldName, string>>; sourceUrl: string; error?: string }> = [];
+      for (const url of body.urls) {
+        try {
+          const text = await fetchPublicText(url);
+          const { data, sourceUrl } = extractProfileFromPublicText(text, url);
+          results.push({ url, data, sourceUrl });
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          results.push({ url, data: {}, sourceUrl: url, error: msg });
+        }
+      }
+      send(res, 200, { results });
+      return;
+    }
+
+    if (method === "POST" && path === "editorial/suggest") {
+      if (!deps.profileStore) throw new HttpError(501, "Profile store not configured");
+      const body = editorialSchema.parse(await readJson(req));
+      const profile = await deps.profileStore.get();
+      const suggestions = generateEditorialSuggestions(profile, body.themes, body.count, body.tone, body.visibility);
+      send(res, 200, { suggestions });
+      return;
     }
 
     if (parts[1] === "settings" || parts[1] === "oauth") {
