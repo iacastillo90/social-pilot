@@ -6,7 +6,17 @@ import { BrandMark, Empty, Loading, PageHeader, Pill, type ToastFn } from "./ui"
 
 const MEDIA_KIND_LABEL: Record<MediaKind, string> = { cv: "CV", profile_photo: "Foto de perfil", post_image: "Imagen para post" };
 const MEDIA_KIND_ICON: Record<MediaKind, LucideIcon> = { cv: FileText, profile_photo: Image, post_image: Image };
-const FIELD_LABEL: Record<ProfileFieldName, string> = { name: "Nombre", headline: "Titular", about: "Acerca de", location: "Ubicación", skills: "Habilidades", links: "Enlaces" };
+const FIELD_LABEL: Record<ProfileFieldName, string> = {
+  name: "Nombre",
+  headline: "Titular",
+  about: "Acerca de",
+  location: "Ubicación",
+  skills: "Habilidades",
+  links: "Enlaces",
+  experience: "Experiencia",
+  topics: "Temas",
+  tone: "Tono",
+};
 const SEVERITY_LABEL: Record<ProfileSuggestion["severity"], string> = { missing: "Falta", improve: "Mejorar" };
 const SUGGESTION_ICON: Record<ProfileSuggestion["severity"], LucideIcon> = { missing: ArrowDown, improve: ArrowUp };
 
@@ -259,6 +269,7 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
     const isEditing = editField === field;
     const isManual = p.source === "manual";
     const isCv = p.source === "cv";
+    const hasValue = p.value.trim() !== "";
 
     return (
       <div className="profile-field panel" data-field={field}>
@@ -269,6 +280,11 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
               <Pill tone={isManual ? "info" : isCv ? "ok" : "mute"}>{p.source === "manual" ? "manual" : p.source === "cv" ? "del CV" : p.source}</Pill>
             )}
             <small className="field-date">{p.updatedAt !== new Date(0).toISOString() ? new Date(p.updatedAt).toLocaleString() : "—"}</small>
+            {hasValue && (
+              <button className="btn ghost danger" onClick={() => saveField(field, "")} title="Borrar este dato">
+                <Trash2 size={14} />
+              </button>
+            )}
           </div>
         </header>
         {isEditing ? (
@@ -277,7 +293,7 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
               value={editValue}
               onChange={(e) => setEditValue(e.target.value)}
               placeholder={`Escribe tu ${FIELD_LABEL[field].toLowerCase()}`}
-              rows={field === "about" ? 4 : 1}
+              rows={field === "about" || field === "experience" ? 4 : 1}
               autoFocus
             />
             <div className="field-edit-actions">
@@ -400,7 +416,7 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
             </button>
           } />
           <div className="profile-grid">
-            {["name", "headline", "about", "location", "skills", "links"].map((f) => profileField(f as ProfileFieldName))}
+            {["name", "headline", "about", "location", "skills", "links", "experience", "topics", "tone"].map((f) => profileField(f as ProfileFieldName))}
           </div>
         </section>
       )}
@@ -418,6 +434,9 @@ export function ProfileView({ toast }: { toast: ToastFn }) {
           {desiredField("location", "Ubicación", "Ej: Santiago, Chile")}
           {desiredField("skills", "Habilidades (coma separadas)", "Ej: TypeScript, Node.js, Docker, AI Agents")}
           {desiredField("roles", "Palabras clave / roles objetivo", "Ej: Software Architecture, AI Platform")}
+          {desiredField("experience", "Experiencia objetivo", "Ej: Lideré migración a microservicios en 2023...", true)}
+          {desiredField("topics", "Temas de interés (coma separadas)", "Ej: IA generativa, arquitectura, mentoría")}
+          {desiredField("tone", "Tono de voz", "Ej: Profesional cercano, técnico divulgativo")}
         </form>
       </section>
 

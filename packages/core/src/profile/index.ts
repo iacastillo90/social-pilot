@@ -4,10 +4,10 @@ import { loadConfig } from "../config/index.js";
 import { readJsonFile, withFileLock, writeJsonFile } from "../storage/index.js";
 
 /** De dónde salió cada dato del perfil. El humano siempre puede corregirlo. */
-export const PROFILE_SOURCES = ["manual", "cv", "linkedin"] as const;
+export const PROFILE_SOURCES = ["manual", "cv", "linkedin", "public"] as const;
 export type ProfileSource = (typeof PROFILE_SOURCES)[number];
 
-export const PROFILE_FIELDS = ["name", "headline", "about", "location", "skills", "links"] as const;
+export const PROFILE_FIELDS = ["name", "headline", "about", "location", "skills", "links", "experience", "topics", "tone"] as const;
 export type ProfileFieldName = (typeof PROFILE_FIELDS)[number];
 
 export type ProfileField = {
@@ -25,6 +25,9 @@ export type DesiredProfile = {
   location: string;
   skills: string;
   roles: string;
+  experience: string;
+  topics: string;
+  tone: string;
   updatedAt: string;
 };
 
@@ -78,6 +81,9 @@ const FIELD_LABELS: Record<ProfileFieldName, string> = {
   location: "Ubicación",
   skills: "Habilidades",
   links: "Enlaces",
+  experience: "Experiencia",
+  topics: "Temas",
+  tone: "Tono",
 };
 
 const FIELD_LIMITS: Record<ProfileFieldName, number> = {
@@ -87,6 +93,9 @@ const FIELD_LIMITS: Record<ProfileFieldName, number> = {
   location: 120,
   skills: 2_000,
   links: 1_000,
+  experience: 3_000,
+  topics: 1_000,
+  tone: 200,
 };
 
 const DESIRED_LIMITS: Record<keyof Omit<DesiredProfile, "updatedAt">, number> = {
@@ -95,6 +104,9 @@ const DESIRED_LIMITS: Record<keyof Omit<DesiredProfile, "updatedAt">, number> = 
   location: 120,
   skills: 2_000,
   roles: 1_000,
+  experience: 3_000,
+  topics: 1_000,
+  tone: 200,
 };
 
 function emptyField(): ProfileField {
@@ -102,7 +114,7 @@ function emptyField(): ProfileField {
 }
 
 function emptyDesired(): DesiredProfile {
-  return { headline: "", about: "", location: "", skills: "", roles: "", updatedAt: EPOCH };
+  return { headline: "", about: "", location: "", skills: "", roles: "", experience: "", topics: "", tone: "", updatedAt: EPOCH };
 }
 
 export function emptyProfile(): Profile {
@@ -113,6 +125,9 @@ export function emptyProfile(): Profile {
     location: emptyField(),
     skills: emptyField(),
     links: emptyField(),
+    experience: emptyField(),
+    topics: emptyField(),
+    tone: emptyField(),
     desired: emptyDesired(),
     updatedAt: EPOCH,
   };
@@ -145,6 +160,9 @@ export function normalizeProfile(value: unknown): Profile {
     location: typeof desiredRaw.location === "string" ? desiredRaw.location : "",
     skills: typeof desiredRaw.skills === "string" ? desiredRaw.skills : "",
     roles: typeof desiredRaw.roles === "string" ? desiredRaw.roles : "",
+    experience: typeof desiredRaw.experience === "string" ? desiredRaw.experience : "",
+    topics: typeof desiredRaw.topics === "string" ? desiredRaw.topics : "",
+    tone: typeof desiredRaw.tone === "string" ? desiredRaw.tone : "",
     updatedAt: typeof desiredRaw.updatedAt === "string" ? desiredRaw.updatedAt : EPOCH,
   };
   const cvRaw = asRecord(raw.cv);
@@ -192,12 +210,10 @@ const CITY_COUNTRY_RE = /^[\p{Lu}][\p{L} .'-]{1,40},\s*[\p{L} .'-]{2,40}$/u;
 
 const SUMMARY_HEADINGS = ["resumen", "perfil", "acerca de", "sobre mi", "about", "summary", "profile", "objetivo", "objective"];
 const SKILLS_HEADINGS = ["habilidades", "competencias", "skills", "tecnologias", "technologies", "stack", "herramientas"];
+const EXPERIENCE_HEADINGS = ["experiencia", "experience", "experiencia laboral", "work experience", "empleos", "historial laboral"];
+const TOPICS_HEADINGS = ["temas", "temas de interes", "areas de interes", "intereses", "interests", "topics", "areas"];
+const TONE_HEADINGS = ["tono", "tono de voz", "voz", "estilo", "style", "voice", "tone"];
 const OTHER_HEADINGS = [
-  "experiencia",
-  "experience",
-  "experiencia laboral",
-  "work experience",
-  "empleos",
   "educacion",
   "education",
   "formacion",
@@ -223,7 +239,7 @@ function normalizeHeading(line: string): string {
 
 function isAnyHeading(line: string): boolean {
   const heading = normalizeHeading(line);
-  return [...SUMMARY_HEADINGS, ...SKILLS_HEADINGS, ...OTHER_HEADINGS].includes(heading);
+  return [...SUMMARY_HEADINGS, ...SKILLS_HEADINGS, ...EXPERIENCE_HEADINGS, ...TOPICS_HEADINGS, ...TONE_HEADINGS, ...OTHER_HEADINGS].includes(heading);
 }
 
 function sectionBody(lines: string[], headings: string[]): string[] {
@@ -355,6 +371,32 @@ export function extractProfileFromCv(text: string): ProfileExtraction {
   }
   if (skills.length > 0) extraction.skills = skills.slice(0, 20).join(", ");
 
+  const experienceBody = sectionBody(lines, EXPERIENCE_HEADINGS);
+  if (experienceBody.length > 0) {
+    extraction["experience"] = experienceBody.slice(0, 8).join("\n");
+  }
+
+  const topicsBody = sectionBody(lines, TOPICS_HEADINGS);
+  if (topicsBody.length > 0) {
+    const topics = [...topicsBody, ...splitProfileList(topicsBody.join(", "))];
+    const seenTopics = new Set<string>();
+    const cleaned: string[] = [];
+    for (const t of topics) {
+      const clean = t.replace(/^[-*•]\s*/, "").trim();
+      const key = normalizeText(clean);
+      if (clean.length < 2 || clean.length > 60 || key === "" || seenTopics.has(key)) continue;
+      seenTopics.add(key);
+      cleaned.push(clean);
+    }
+    if (cleaned.length > 0) extraction["topics"] = cleaned.slice(0, 15).join(", ");
+  }
+
+  const toneBody = sectionBody(lines, TONE_HEADINGS);
+  const firstTone = toneBody[0];
+  if (firstTone) {
+    extraction["tone"] = firstTone.slice(0, 200);
+  }
+
   // El correo y el teléfono no se publican: se conservan en el CV, no en el perfil.
   return extraction;
 }
@@ -463,6 +505,39 @@ export function compareProfile(profile: Profile): ProfileSuggestion[] {
         profile.location.value,
         desired.location.trim(),
         "La ubicación del perfil deseado no coincide con la actual.",
+      ),
+    );
+  }
+
+  if (desired.experience.trim() !== "" && !sameValue(desired.experience, profile.experience.value)) {
+    suggestions.push(
+      suggestion(
+        "experience",
+        profile.experience.value,
+        desired.experience.trim(),
+        "Tu experiencia objetivo no coincide con la actual.",
+      ),
+    );
+  }
+
+  if (desired.topics.trim() !== "" && !sameValue(desired.topics, profile.topics.value)) {
+    suggestions.push(
+      suggestion(
+        "topics",
+        profile.topics.value,
+        desired.topics.trim(),
+        "Tus temas de interés objetivo no coinciden con los actuales.",
+      ),
+    );
+  }
+
+  if (desired.tone.trim() !== "" && !sameValue(desired.tone, profile.tone.value)) {
+    suggestions.push(
+      suggestion(
+        "tone",
+        profile.tone.value,
+        desired.tone.trim(),
+        "Tu tono de voz objetivo no coincide con el actual.",
       ),
     );
   }

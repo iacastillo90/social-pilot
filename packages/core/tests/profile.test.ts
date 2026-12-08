@@ -72,7 +72,7 @@ describe("profile store", () => {
     const now = new Date("2026-12-07T10:00:00.000Z");
     const result = await store.importCv(CV, { mediaId: "m1", filename: "ivan-cv.txt" }, now);
 
-    expect(result.filled).toEqual(["name", "headline", "about", "location", "skills", "links"]);
+    expect(result.filled).toEqual(["name", "headline", "about", "location", "skills", "links", "experience"]);
     expect(result.skipped).toEqual([]);
     expect(result.extraction.chars).toBe(CV.length);
     expect(result.profile.name).toMatchObject({ value: "Iván Castillo", source: "cv", updatedAt: now.toISOString() });
