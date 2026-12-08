@@ -107,7 +107,7 @@ export type MediaAsset = {
 
 export type MediaListResponse = { assets: MediaAsset[]; mode: string };
 
-export type ProfileFieldName = "name" | "headline" | "about" | "location" | "skills" | "links";
+export type ProfileFieldName = "name" | "headline" | "about" | "location" | "skills" | "links" | "experience" | "topics" | "tone";
 
 export type ProfileField = { value: string; source: string; updatedAt: string };
 
@@ -117,6 +117,9 @@ export type DesiredProfile = {
   location: string;
   skills: string;
   roles: string;
+  experience: string;
+  topics: string;
+  tone: string;
   updatedAt: string;
 };
 
