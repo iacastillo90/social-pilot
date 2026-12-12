@@ -20,8 +20,5 @@
     "packages/*/tests/**/*.ts",
     "scripts/**/*.ts",
     "vitest.config.ts"
-  ],
-  "exclude": [
-    "packages/voice/**"
   ]
 }

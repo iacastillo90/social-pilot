@@ -2,6 +2,9 @@
 
 Backlog de implementación de la fase A. Fase A completa: T1–T5 implementadas y T6 completada.
 
+Los adapters de Meta (A2), TikTok (A3) y WhatsApp/Evolution (A4) existen como código con tests unitarios,
+pero todavía no están conectados a la cola ni a los cupos. El detalle está en cada sección.
+
 Comandos base: `corepack pnpm install`, `corepack pnpm verify`. No usar `pnpm` global si no está instalado.
 
 ## T1 — Configuración, cupos y auditoría
@@ -143,9 +146,9 @@ Pendiente de la Fase 2 (ver `docs/ROADMAP.md`):
 - [ ] Plan editorial: temas, frecuencia y borradores sugeridos hacia la cola.
 - [ ] Botón explícito para borrar un dato del perfil (hoy se borra vaciando el campo).
 
-## Roadmap — NO INICIAR
+## Roadmap — fases posteriores
 
-No implementar nada de esta sección en esta etapa.
+No conectar estas redes a la cola todavía: el foco actual es integrar la capa de voz (Fase 3).
 
 ### Fase A (estado actual)
 
@@ -162,7 +165,10 @@ No implementar nada de esta sección en esta etapa.
 - Capa 2: backend de voz con STT tipo Whisper, LLM y TTS tipo Piper/Edge-TTS, conectado a MCP.
 - Capa 3: dispositivo ESP32-S3 N16R8 con wake word local y botón APROBAR.
 
-### A2 — Meta (Instagram y Facebook) — NO INICIAR
+### A2 — Meta (Instagram y Facebook) — adapter implementado, cola pendiente
+
+Adapter en `packages/adapters/src/meta` con tests unitarios (Graph API). Falta conectar la cola, el cupo y el
+campo `network`; la versión de Graph API debe ser configurable.
 
 - T7.1: crear esquema de publicación para Instagram.
 - T7.2: generar URLs de subida de imágenes.
@@ -170,7 +176,10 @@ No implementar nada de esta sección en esta etapa.
 - T7.4: manejar errores de API (suspensión, límite, permisos).
 - Requisitos: cuenta profesional de Instagram; hosting temporal de medios con link firmado corto.
 
-### A3 — TikTok — NO INICIAR
+### A3 — TikTok — adapter implementado, cola pendiente
+
+Adapter en `packages/adapters/src/tiktok` con tests unitarios (Content Posting API, `SELF_ONLY`). Falta
+conectar la cola y el cupo.
 
 - T7.5: obtener credenciales de desarrollador.
 - T7.6: implementar subida de video y texto.
@@ -178,7 +187,11 @@ No implementar nada de esta sección en esta etapa.
 - T7.8: documentar limitación SELF_ONLY como comportamiento esperado.
 - Nota: modo SELF_ONLY mientras no pase la auditoría.
 
-### A4 — WhatsApp (opcional) — NO INICIAR
+### A4 — WhatsApp (opcional) — adapter experimental, cola pendiente
+
+Adapter Evolution API (Baileys, no oficial) en `packages/adapters/src/evolution`, apagado por defecto y sin
+integrar a la cola. La Cloud API oficial también está implementada. Falta decidir el modo de uso y conectarlo
+a la aprobación y a los cupos.
 
 - T7.9: calcular costo estimado por mensaje entregado.
 - T7.10: implementar envío de mensaje y archivo.

@@ -28,7 +28,7 @@ Objetivo: levantar todo con `docker compose up` y operar el flujo desde el naveg
 - Adapter oficial publicando en la Posts API versionada: `POST /rest/posts` con `Linkedin-Version`
   (`YYYYMM`, default `202611`, configurable con `LINKEDIN_API_VERSION`).
 
-## Fase 2: perfil a partir del CV e información pública (completada)
+## Fase 2: perfil a partir del CV e información pública (parcial)
 
 Implementado en el dashboard (Perfil: perfil formal, fuentes públicas, plan editorial, datos y materiales), en
 `packages/core/src/persona`, `packages/api/src/{research,llm,persona}.ts` y la herramienta MCP de solo lectura
@@ -54,6 +54,10 @@ Objetivo: que el asistente conozca a la persona y escriba con su voz.
 
 ## Fase 3: chat interno con texto y voz
 
+Estado: **código inicial, sin integrar**. `packages/voice-backend` (STT/LLM/TTS → MCP) y
+`packages/voice-server` (WebSocket del ESP32-S3) existen y tienen tests parciales, pero ningún servicio del
+compose los ejecuta. La capa de voz del navegador quedó archivada en `archive/voice`.
+
 Objetivo: hablar con el asistente desde el dashboard.
 
 - Panel de chat en el dashboard conectado al agente (pilot-dev / OpenCode) a través del gateway
@@ -76,6 +80,8 @@ Objetivo: repetir el patrón adapter + cola + cupos en más plataformas, cada un
 El dashboard pasa a filtrar por red y los cupos se definen por red y por acción.
 
 ## Fase 5: asistente físico con ESP32-S3
+
+Estado: **no iniciado**; el firmware todavía no vive en el repo.
 
 Objetivo: un dispositivo de escritorio que escucha, habla, ve y gesticula.
 
