@@ -121,7 +121,7 @@ Criterios de aceptación:
 
 ✅ HECHO
 
-## T9 — Materiales y perfil (Fase 2, parcial)
+## T9 — Materiales y perfil (Fase 2)
 
 ✅ HECHO
 
@@ -138,14 +138,14 @@ Criterios de aceptación:
 
 Pendiente de la Fase 2 (ver `docs/ROADMAP.md`):
 
-- [ ] Modelar `experiencia`, `temas` y `tono` (hoy el extractor saltea esas secciones).
-- [ ] Investigación de fuentes públicas con consentimiento (sitio, GitHub, charlas, prensa).
-- [ ] Plan editorial: temas, frecuencia y borradores sugeridos hacia la cola.
+- [x] Modelar `experiencia`, `temas` y `tono`.
+- [x] Investigación de fuentes públicas con consentimiento (sitio, GitHub, charlas, prensa).
+- [x] Plan editorial: temas, frecuencia y borradores sugeridos hacia la cola.
 - [ ] Botón explícito para borrar un dato del perfil (hoy se borra vaciando el campo).
 
-## Roadmap — NO INICIAR
+## Roadmap
 
-No implementar nada de esta sección en esta etapa.
+El orden de trabajo vigente está en `docs/ROADMAP.md` → Estado de la integración.
 
 ### Fase A (estado actual)
 
@@ -162,7 +162,7 @@ No implementar nada de esta sección en esta etapa.
 - Capa 2: backend de voz con STT tipo Whisper, LLM y TTS tipo Piper/Edge-TTS, conectado a MCP.
 - Capa 3: dispositivo ESP32-S3 N16R8 con wake word local y botón APROBAR.
 
-### A2 — Meta (Instagram y Facebook) — NO INICIAR
+### A2 — Meta (Instagram y Facebook) — adapter implementado, falta conectarlo a la cola
 
 - T7.1: crear esquema de publicación para Instagram.
 - T7.2: generar URLs de subida de imágenes.
@@ -170,7 +170,7 @@ No implementar nada de esta sección en esta etapa.
 - T7.4: manejar errores de API (suspensión, límite, permisos).
 - Requisitos: cuenta profesional de Instagram; hosting temporal de medios con link firmado corto.
 
-### A3 — TikTok — NO INICIAR
+### A3 — TikTok — adapter implementado, falta conectarlo a la cola
 
 - T7.5: obtener credenciales de desarrollador.
 - T7.6: implementar subida de video y texto.
@@ -178,10 +178,11 @@ No implementar nada de esta sección en esta etapa.
 - T7.8: documentar limitación SELF_ONLY como comportamiento esperado.
 - Nota: modo SELF_ONLY mientras no pase la auditoría.
 
-### A4 — WhatsApp (opcional) — NO INICIAR
+### A4 — WhatsApp — adapter de Evolution API implementado, falta conectarlo a la cola
 
 - T7.9: calcular costo estimado por mensaje entregado.
 - T7.10: implementar envío de mensaje y archivo.
 - T7.11: cupo opcional para no gastar más de lo esperado.
 - T7.12: agregar advertencia de costos en documentación.
-- Límite legal: SOLO Cloud API oficial de Meta; prohibido uso de whatsapp-web.js, Baileys, etc.
+- Decisión 2026-12-12: Evolution API (Baileys, no oficial) queda activa solo para responder desde la cuenta propia,
+  con aprobación humana y sin envíos masivos. La Cloud API oficial queda implementada y apagada por defecto.

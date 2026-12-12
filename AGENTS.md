@@ -16,7 +16,7 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 
 - pnpm (usar `corepack pnpm`), TypeScript estricto, Node 24+.
 - MCP SDK oficial, Zod, Vitest, ESLint.
-- Monorepo: `packages/core`, `packages/adapters`, `packages/mcp-server`, `packages/api` (HTTP del dashboard), `apps/dashboard` (React + Vite), `scripts`.
+- Monorepo: `packages/core`, `packages/adapters`, `packages/mcp-server`, `packages/api` (HTTP del dashboard), `packages/voice-backend` y `packages/voice-server` (voz, en integración), `packages/voice` (voz en el navegador, sin usar aún), `apps/dashboard` (React + Vite), `scripts`.
 - Docker: `Dockerfile` multi-stage y `docker-compose.yml` (backend, web, mcp).
 
 ## Comandos

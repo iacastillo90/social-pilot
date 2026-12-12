@@ -7,9 +7,24 @@ LinkedIn, se extiende a otras redes y termina viviendo también en un dispositiv
 Reglas que valen para todas las fases:
 
 - Solo APIs oficiales de cada red. Nada de scraping ni automatización por navegador (ver `docs/SPEC.md`).
+  Única excepción, decidida por el dueño del proyecto: Evolution API para responder WhatsApp desde la cuenta propia.
 - El humano aprueba cada acción con efecto. Ninguna herramienta del agente aprueba por su cuenta.
 - Cupos diarios, auditoría append-only y verificación de hash antes de ejecutar.
 - Sin secretos en el repo. Todo dato personal vive en el almacenamiento local del usuario.
+
+## Estado de la integración
+
+Plan aprobado el 2026-12-12 para unir todos los componentes en un `docker compose` de pruebas. Cada etapa
+cierra con un PR y un criterio que se prueba con Docker.
+
+| Etapa | Qué incluye | Estado |
+| --- | --- | --- |
+| 0. Base limpia | Healthcheck de `mcp-http`, quitar código muerto, documentación al día | En curso |
+| 1. LLM unificado con FreeLLMAPI | Servicio `freellmapi` en el compose; un solo cliente LLM para API y voz | Pendiente |
+| 2. Backend de voz | Cliente MCP oficial, tool calls bien leídas, STT con whisper.cpp y TTS con Piper locales (FreeLLMAPI como respaldo) | Pendiente |
+| 3. Servidor del ESP32 en Docker | `voice-server` con token por dispositivo, respuesta en audio y simulador del ESP32 | Pendiente |
+| 4. Agente pilot-dev y OpenCode | Configuración versionada en `agent/`, conectada al MCP por HTTP y a FreeLLMAPI | Pendiente |
+| 5. Firmware y aprobación física | `firmware/` con ESP-IDF y ESP-SR; aprobar con botones vía la API | Pendiente |
 
 ## Fase 1: Docker y dashboard sobre LinkedIn (completada)
 
@@ -34,10 +49,7 @@ Implementado en el dashboard (Perfil: perfil formal, fuentes públicas, plan edi
 `packages/core/src/persona`, `packages/api/src/{research,llm,persona}.ts` y la herramienta MCP de solo lectura
 `linkedin_get_persona`. Detalle en `docs/SPEC.md` §3.1.
 
-Estado: **parcial** (ver `docs/TAREAS.md` → T9). Hecho: carga y extracción de CV,
-perfil por dato con fuente y fecha, sugerencias antes/después, materiales en MinIO o disco
-y publicación con una imagen. Pendiente: experiencia/temas/tono, investigación pública y
-plan editorial.
+Queda pendiente un botón explícito para borrar un dato del perfil (hoy se borra vaciando el campo).
 
 Objetivo: que el asistente conozca a la persona y escriba con su voz.
 
@@ -69,7 +81,7 @@ Objetivo: repetir el patrón adapter + cola + cupos en más plataformas, cada un
 | Red | API | Notas |
 | --- | --- | --- |
 | Facebook e Instagram | Meta Graph API | Requiere cuenta profesional y revisión de la app. |
-| WhatsApp | WhatsApp Business Cloud API | Mensajes con plantillas aprobadas y costo por conversación. |
+| WhatsApp | Evolution API (activa) y Cloud API (apagada) | Evolution API es no oficial: solo para responder desde la cuenta propia, con aprobación. La Cloud API oficial queda implementada y apagada por defecto. |
 | TikTok | Content Posting API | Publicación privada hasta que TikTok audite la app. |
 | Telegram | Bot API | Útil además como canal de aprobación móvil. |
 
