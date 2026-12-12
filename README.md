@@ -1,6 +1,6 @@
 # social-pilot
 
-**Estado**: Fase 1 del [roadmap](docs/ROADMAP.md): servidor MCP, API HTTP y dashboard web, todo levantable con Docker. Cupos, auditoría, cola de aprobación humana y adapter oficial de LinkedIn con OAuth 2.0.
+**Estado**: Fases 1 y 2 del [roadmap](docs/ROADMAP.md) completas: servidor MCP, API HTTP y dashboard web, todo levantable con Docker, con cupos, auditoría, cola de aprobación humana, adapter oficial de LinkedIn y perfil desde el CV. La capa de voz (`voice-backend`, `voice-server`) y los adapters de otras redes existen como código con tests, pero todavía no corren en Docker ni están conectados a la cola: ver [Estado de la integración](docs/ROADMAP.md#estado-de-la-integración).
 
 ## Qué es
 
@@ -19,9 +19,13 @@
 ```
 packages/
 ├── core/          # Configuración, cupos, auditoría, cola, borradores y ActionService (reglas del flujo)
-├── adapters/      # API oficial de LinkedIn, FakeAdapter para tests, navegador desactivado
+├── adapters/      # API oficial de LinkedIn, FakeAdapter para tests, navegador desactivado;
+│                  # adapters de Meta, TikTok y Evolution API (aún sin conectar a la cola)
 ├── mcp-server/    # Servidor MCP por stdio y por Streamable HTTP (dist/main.js, dist/http-main.js)
 ├── api/           # API HTTP del dashboard (node:http, sin framework)
+├── voice-backend/ # STT, LLM y TTS conectados al MCP (en integración, etapa 2)
+├── voice-server/  # WebSocket para el ESP32-S3 (en integración, etapa 3)
+├── voice/         # Voz en el navegador (STT/TTS); el dashboard aún no la usa (Fase 3)
 apps/
 ├── dashboard/     # Dashboard web (React + Vite, diseño de mac-talento360-demo, tema claro/oscuro), servido por nginx en Docker
 scripts/
@@ -100,11 +104,12 @@ corepack pnpm start:mcp:http   # servidor MCP por Streamable HTTP en http://127.
 
 | Red | Estado | Notas |
 |-----|--------|-------|
-| LinkedIn (Fase A) | ✅ API oficial completa | API oficial con OAuth 2.0 de miembro, scope `w_member_social`, refresh token automático |
-| Meta (Instagram, Facebook) | Planificado (A2) | API oficial, requiere cuenta profesional. Límite 50 posts/24h. Hosting temporal de medios necesario. |
-| TikTok | Planificado (A2) | API de publicación. En modo privado hasta aprobación. |
-| WhatsApp | Opcional (A3) | Solo Cloud API oficial (pago por mensaje). No se permiten librerías no oficiales. |
-| Telegram | Planificado (A4) | Bot con Bot API (gratis), long polling. Canales de notificaciones y aprobación. |
+| LinkedIn | ✅ API oficial completa | OAuth 2.0 de miembro, scope `w_member_social`, refresh token automático |
+| Meta (Instagram, Facebook) | Adapter con tests, sin conectar a la cola | Graph API oficial, requiere cuenta profesional y hosting temporal de medios |
+| TikTok | Adapter con tests, sin conectar a la cola | Content Posting API, modo `SELF_ONLY` hasta la auditoría de TikTok |
+| WhatsApp (Evolution API) | Adapter con tests, sin conectar a la cola | **No oficial** (Baileys). Uso personal y solo para responder mensajes recibidos; nunca envíos masivos. Riesgo de bloqueo del número: decisión explícita del dueño del proyecto |
+| WhatsApp (Cloud API) | Planificado, apagado por defecto | API oficial de Meta, con costo por conversación |
+| Telegram | Planificado | Bot API (gratis). Canal de notificaciones y aprobación |
 
 ## Autenticación LinkedIn
 
@@ -164,6 +169,7 @@ corepack pnpm run approve reject <actionId>
 - **Sin secretos en el repositorio**: tokens se cargan desde variables de entorno.
 - **Sin simulación de éxito**: errores explícitos cuando faltan permisos, OAuth o implementación.
 - **Sin automatización por navegador**: los adapters de navegador están desactivados por los Términos de Servicio.
+- **Solo APIs oficiales**, con una excepción decidida y documentada: Evolution API para responder WhatsApp desde la cuenta propia.
 - **Aprobación explícita**: ningún parámetro `confirm` o equivalente.
 
 ## Avisos importantes

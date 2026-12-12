@@ -1,6 +1,6 @@
 # social-pilot — SPEC
 
-Estado: fase A completa; Fase 2 parcial (materiales, perfil y publicación con imagen ya implementados; ver `docs/ROADMAP.md`).
+Estado: fase A y Fase 2 completas; integración de voz y otras redes en curso (ver `docs/ROADMAP.md` → Estado de la integración).
 
 ## Estado de Tareas (Fase A)
 
