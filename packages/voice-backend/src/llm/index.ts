@@ -98,16 +98,16 @@ export class LLMService {
   }
 
   private async callOpenAI(): Promise<LLMResponse> {
-    const { apiKey, model = 'gpt-4o', temperature = 0.7, baseUrl = 'https://api.openai.com/v1' } = this.options.config;
-    
-    if (!apiKey) throw new Error('OpenAI API key required');
-    
+    const { apiKey, model = 'gpt-4o', temperature = 0.7, baseUrl = 'https://api.openai.com/v1', keyRequired = false } = this.options.config;
+
+    if (keyRequired && !apiKey) throw new Error('API key required for this provider');
+
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
     const response = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
-      },
+      headers,
       body: JSON.stringify({
         model,
         messages: this.conversationHistory,
@@ -138,21 +138,23 @@ export class LLMService {
   }
 
   private async callAnthropic(): Promise<LLMResponse> {
-    const { apiKey, model = 'claude-3-5-sonnet-20241022', temperature = 0.7, baseUrl = 'https://api.anthropic.com/v1' } = this.options.config;
-    
-    if (!apiKey) throw new Error('Anthropic API key required');
-    
+    const { apiKey, model = 'claude-3-5-sonnet-20241022', temperature = 0.7, baseUrl = 'https://api.anthropic.com/v1', keyRequired = true } = this.options.config;
+
+    if (keyRequired && !apiKey) throw new Error('API key required for this provider');
+
     // Separate system prompt from messages
     const systemMessage = this.conversationHistory.find(m => m.role === 'system');
     const messages = this.conversationHistory.filter(m => m.role !== 'system');
-    
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'anthropic-version': '2023-06-01',
+    };
+    if (apiKey) headers['x-api-key'] = apiKey;
+
     const response = await fetch(`${baseUrl}/messages`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
+      headers,
       body: JSON.stringify({
         model,
         system: systemMessage?.content ?? '',
@@ -195,11 +197,11 @@ export class LLMService {
   }
 
   private async callGemini(): Promise<LLMResponse> {
-    const { apiKey, model = 'gemini-1.5-pro', temperature = 0.7, baseUrl = 'https://generativelanguage.googleapis.com/v1beta' } = this.options.config;
-    
-    if (!apiKey) throw new Error('Gemini API key required');
-    
-    const response = await fetch(`${baseUrl}/models/${model}:generateContent?key=${apiKey}`, {
+    const { apiKey, model = 'gemini-1.5-pro', temperature = 0.7, baseUrl = 'https://generativelanguage.googleapis.com/v1beta', keyRequired = true } = this.options.config;
+
+    if (keyRequired && !apiKey) throw new Error('API key required for this provider');
+
+    const response = await fetch(`${baseUrl}/models/${model}:generateContent?key=${apiKey ?? ''}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

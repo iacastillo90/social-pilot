@@ -1,5 +1,6 @@
+import { createCredentialsStore, type CredentialsStore } from '@social-pilot/core';
 import type { VoiceBackendConfig, VoiceBackendEvent, EventCallback, VoiceIntent, LLMMessage } from './types.js';
-import { loadVoiceConfig } from './config.js';
+import { loadVoiceConfig, resolveVoiceLlmConfig } from './config.js';
 import { WhisperCppSTT, createWhisperCppSTT } from './stt/whisper-cpp.js';
 import { PiperTTS, createPiperTTS } from './tts/piper.js';
 import { LLMService, createLLMService } from './llm/index.js';
@@ -11,13 +12,15 @@ export class VoiceBackend {
   private tts: PiperTTS | null = null;
   private llm: LLMService | null = null;
   private mcp: MCPClient | null = null;
+  private readonly credentials: CredentialsStore;
   private eventCallbacks: EventCallback[] = [];
   private isListening = false;
   private currentIntent: VoiceIntent | null = null;
   private conversationHistory: LLMMessage[] = [];
 
-  constructor(config?: Partial<VoiceBackendConfig>) {
+  constructor(config?: Partial<VoiceBackendConfig>, deps: { credentials?: CredentialsStore } = {}) {
     this.config = loadVoiceConfig(config);
+    this.credentials = deps.credentials ?? createCredentialsStore();
   }
 
   onEvent(callback: EventCallback): () => void {
@@ -50,7 +53,14 @@ export class VoiceBackend {
 
   async initialize(): Promise<void> {
     this.log('info', 'Inicializando Voice Backend...');
-    
+
+    // El asistente se configura en Ajustes: misma fuente que el dashboard.
+    try {
+      this.config.llm = await resolveVoiceLlmConfig(this.credentials, this.config.llm);
+    } catch (error) {
+      this.log('warn', `No se pudo leer la configuración del asistente: ${error instanceof Error ? error.message : String(error)}`);
+    }
+
     // Initialize MCP client
     this.mcp = createMCPClient({
       config: this.config.mcp,

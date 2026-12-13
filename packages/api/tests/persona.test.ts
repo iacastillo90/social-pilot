@@ -277,7 +277,7 @@ describe("LLM client", () => {
 
   it("speaks the OpenAI protocol for FreeLLMAPI and compatible providers", async () => {
     const credentials = createCredentialsStore(dir, "test-key");
-    await credentials.updateLlm({ provider: "freellmapi", baseUrl: "https://llm.test/v1", model: "free-model" });
+    await credentials.updateLlm({ provider: "freellmapi", baseUrl: "https://llm.test/v1", model: "free-model", apiKey: "freellmapi-test-key" });
     const seen: { url: string; body: any; headers: any }[] = [];
     const llm = createLlmClient({
       credentials,
@@ -293,7 +293,7 @@ describe("LLM client", () => {
       { role: "system", content: "S" },
       { role: "user", content: "P" },
     ]);
-    expect(seen[0]!.headers.Authorization).toBeUndefined();
+    expect(seen[0]!.headers.Authorization).toBe("Bearer freellmapi-test-key");
   });
 
   it("speaks the Anthropic protocol and never leaks the key in errors", async () => {

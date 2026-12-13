@@ -36,6 +36,13 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 - `LINKEDIN_AUTHOR_URN` — URN del autor (opcional; si falta se obtiene de `/v2/userinfo`, que requiere los scopes `openid` y `profile`)
 - `LINKEDIN_API_VERSION` — Versión de la API de Marketing en `YYYYMM` para `Linkedin-Version` (opcional; default `202611`). Se publica en `POST /rest/posts`.
 
+## Variables de entorno (FreeLLMAPI / asistente)
+
+- `LLM_BASE_URL` — URL base del asistente dentro de Docker (default `http://freellmapi:3001/v1`). Solo aplica cuando el proveedor es FreeLLMAPI; nunca pisa la URL de OpenAI/Anthropic/Gemini.
+- `FREELMAPI_PORT` — puerto local del contenedor FreeLLMAPI (default `3001`).
+- `.env.freellmapi` — `ENCRYPTION_KEY` requerida por la imagen FreeLLMAPI (perfil `llm`). Copiar de `.env.freellmapi.example`.
+- La API key unificada `freellmapi-…` se guarda cifrada desde Ajustes > Asistente, como cualquier credencial.
+
 ## Variables de entorno (MinIO / almacenamiento de objetos)
 
 - `MINIO_ENDPOINT` — Host del servidor MinIO (requerido para usar MinIO; sin él se usa disco local). En Docker compose: `minio`.
