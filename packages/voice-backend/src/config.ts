@@ -50,7 +50,14 @@ export function loadVoiceConfig(overrides?: Partial<VoiceBackendConfig>): VoiceB
   const coreConfig = loadCoreConfig() as Record<string, unknown>;
   
   const coreLogLevel = coreConfig.logLevel as VoiceBackendConfig['logLevel'] | undefined;
+  const sttEnv: Partial<VoiceBackendConfig['stt']> = {};
+  if (process.env.WHISPER_CPP_BIN) sttEnv.binaryPath = process.env.WHISPER_CPP_BIN;
+  if (process.env.WHISPER_MODEL_PATH) sttEnv.modelPath = process.env.WHISPER_MODEL_PATH;
+  const whisperTimeout = Number(process.env.WHISPER_TIMEOUT_MS);
+  if (Number.isInteger(whisperTimeout) && whisperTimeout > 0) sttEnv.timeoutMs = whisperTimeout;
+
   const coreOverrides: Partial<VoiceBackendConfig> = {
+    stt: { ...DEFAULT_CONFIG.stt, ...sttEnv },
     mcp: {
       transport: ((coreConfig.mcpTransport as string) ?? 'stdio') as VoiceBackendConfig['mcp']['transport'],
       httpUrl: (coreConfig.mcpHttpUrl as string) ?? undefined,

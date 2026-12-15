@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
-# Imagen única del monorepo con tres destinos:
+# Imagen única del monorepo con cuatro destinos:
 #   backend  API HTTP del dashboard (y servidor MCP por stdio con otro comando)
 #   web      dashboard estático servido por nginx, que reenvía /api al backend
+#   voice    servidor WebSocket del asistente de voz con whisper.cpp real
 
 FROM node:24-alpine AS build
 WORKDIR /app
@@ -11,12 +12,31 @@ COPY packages/core/package.json packages/core/
 COPY packages/adapters/package.json packages/adapters/
 COPY packages/mcp-server/package.json packages/mcp-server/
 COPY packages/api/package.json packages/api/
+COPY packages/voice-backend/package.json packages/voice-backend/
+COPY packages/voice-server/package.json packages/voice-server/
 COPY apps/dashboard/package.json apps/dashboard/
 RUN pnpm install --frozen-lockfile
 COPY packages packages
 COPY apps apps
 COPY scripts scripts
 RUN pnpm build && pnpm --filter @social-pilot/dashboard build
+
+# whisper.cpp compilado con musl (misma base que el destino final) + modelo base.
+FROM node:24-alpine AS whisper
+RUN apk add --no-cache build-base cmake git curl
+ARG WHISPER_CPP_REF=v1.9.6
+ARG WHISPER_MODEL=base
+RUN git clone --depth 1 --branch ${WHISPER_CPP_REF} https://github.com/ggml-org/whisper.cpp.git /opt/whisper.cpp
+RUN cmake -S /opt/whisper.cpp -B /opt/whisper.cpp/build \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DBUILD_SHARED_LIBS=OFF \
+      -DWHISPER_BUILD_TESTS=OFF \
+      -DWHISPER_BUILD_EXAMPLES=ON \
+      -DWHISPER_BUILD_SERVER=OFF \
+ && cmake --build /opt/whisper.cpp/build --config Release -j"$(nproc)"
+RUN mkdir -p /opt/models \
+ && curl -fsSL -o "/opt/models/ggml-${WHISPER_MODEL}.bin" \
+      "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${WHISPER_MODEL}.bin"
 
 # Solo dependencias de producción para el backend.
 FROM node:24-alpine AS prod-deps
@@ -27,6 +47,8 @@ COPY packages/core/package.json packages/core/
 COPY packages/adapters/package.json packages/adapters/
 COPY packages/mcp-server/package.json packages/mcp-server/
 COPY packages/api/package.json packages/api/
+COPY packages/voice-backend/package.json packages/voice-backend/
+COPY packages/voice-server/package.json packages/voice-server/
 COPY apps/dashboard/package.json apps/dashboard/
 RUN pnpm install --frozen-lockfile --prod --filter "./packages/**"
 
@@ -53,3 +75,26 @@ FROM nginx:1.29-alpine AS web
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/apps/dashboard/dist /usr/share/nginx/html
 EXPOSE 80
+
+# Servidor WebSocket del asistente de voz (STT whisper.cpp + LLM/MCP).
+FROM node:24-alpine AS voice
+ARG WHISPER_MODEL=base
+ENV NODE_ENV=production \
+    VOICE_PORT=8790 \
+    VOICE_HOST=0.0.0.0 \
+    WHISPER_CPP_BIN=/opt/whisper/whisper-cli \
+    WHISPER_MODEL_PATH=/opt/whisper/models/ggml-${WHISPER_MODEL}.bin \
+    SOCIAL_PILOT_STORAGE_DIR=/data
+WORKDIR /app
+RUN apk add --no-cache libstdc++ libgomp
+COPY --from=prod-deps /app ./
+COPY --from=build /app/packages/core/dist packages/core/dist
+COPY --from=build /app/packages/voice-backend/dist packages/voice-backend/dist
+COPY --from=build /app/packages/voice-server/dist packages/voice-server/dist
+COPY --from=whisper /opt/whisper.cpp/build/bin/whisper-cli /opt/whisper/whisper-cli
+COPY --from=whisper /opt/models/ggml-${WHISPER_MODEL}.bin /opt/whisper/models/ggml-${WHISPER_MODEL}.bin
+RUN mkdir -p /data && chown -R node:node /data /opt/whisper
+USER node
+VOLUME ["/data"]
+EXPOSE 8790
+CMD ["node", "packages/voice-server/dist/main.js"]

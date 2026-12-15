@@ -43,6 +43,14 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 - `.env.freellmapi` — `ENCRYPTION_KEY` requerida por la imagen FreeLLMAPI (perfil `llm`). Copiar de `.env.freellmapi.example`.
 - La API key unificada `freellmapi-…` se guarda cifrada desde Ajustes > Asistente, como cualquier credencial.
 
+## Variables de entorno (asistente de voz / perfil `voice`)
+
+- `VOICE_AUTH_TOKEN` — token compartido que el ESP32-S3 envía en `auth` (obligatorio en producción).
+- `VOICE_HOST_PORT` — puerto local del WebSocket (default `8790`; el contenedor escucha en `8790`).
+- `MCP_HTTP_URL` — MCP HTTP que consume la voz (en compose: `http://mcp-http:8788/mcp`).
+- `WHISPER_CPP_BIN` / `WHISPER_MODEL_PATH` — binario y modelo `ggml` de whisper.cpp (la imagen ya los incluye).
+- El STT recibe PCM 16-bit por WebSocket; no graba micrófono. Si falta el binario o el modelo, falla con error visible.
+
 ## Variables de entorno (MinIO / almacenamiento de objetos)
 
 - `MINIO_ENDPOINT` — Host del servidor MinIO (requerido para usar MinIO; sin él se usa disco local). En Docker compose: `minio`.
