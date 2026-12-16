@@ -124,7 +124,7 @@ Criterios de aceptación:
 
 ✅ HECHO
 
-## T9 — Materiales y perfil (Fase 2, parcial)
+## T9 — Materiales y perfil (Fase 2)
 
 ✅ HECHO
 
@@ -139,18 +139,21 @@ Criterios de aceptación:
 - Publicación con imagen: `POST /rest/images?action=initializeUpload` + PUT + `content.media`
   en la Posts API; el payload aprobado guarda `imageMediaId` y la API resuelve los bytes.
 
-Pendiente de la Fase 2 (ver `docs/ROADMAP.md`):
+Resto de la Fase 2 (perfil formal en `packages/core/src/persona`, detalle en `docs/SPEC.md` §3.2):
 
-- [ ] Modelar `experiencia`, `temas` y `tono` (hoy el extractor saltea esas secciones).
-- [ ] Investigación de fuentes públicas con consentimiento (sitio, GitHub, charlas, prensa).
-- [ ] Plan editorial: temas, frecuencia y borradores sugeridos hacia la cola.
-- [ ] Botón explícito para borrar un dato del perfil (hoy se borra vaciando el campo).
+- [x] Experiencia, temas, intereses y tono como hallazgos del perfil formal, cada uno con sus fuentes.
+- [x] Investigación de fuentes públicas con consentimiento (`packages/api/src/research.ts`: GitHub, dev.to,
+  Wikipedia y las URLs que indica la persona).
+- [x] Plan editorial: temas, frecuencia, tono y audiencia; `POST /api/persona/drafts` propone borradores que
+  entran a la cola.
+- [x] Botón para borrar cada dato del perfil.
 
 ## Roadmap — fases posteriores
 
-No conectar estas redes a la cola todavía: el foco actual es integrar la capa de voz (Fase 3).
+Todas las fases del roadmap están hechas en código (ver `docs/ROADMAP.md`). Lo que queda necesita cuentas
+reales o el equipo físico: probar cada red con credenciales propias y probar el firmware en el ESP32-S3.
 
-### Fase A (estado actual)
+### Fase A
 
 - T1: Configuración, cupos y auditoría (✓ completado - incluye FileQuotaStore implementado)
 - T2: Cola de acciones pendientes (✓ completado)
@@ -159,11 +162,12 @@ No conectar estas redes a la cola todavía: el foco actual es integrar la capa d
 - T5: Adapter oficial de publicación (✓ completado - OAuth 2.0 con refresh token)
 - T6: Verificación y documentación (✓ completado)
 
-### Fase B (en roadmap)
+### Capas del asistente
 
-- Capa 1: servidor MCP con API oficial solo para publicar; borradores aplicados por humano.
-- Capa 2: backend de voz con STT tipo Whisper, LLM y TTS tipo Piper/Edge-TTS, conectado a MCP.
-- Capa 3: dispositivo ESP32-S3 N16R8 con wake word local y botón APROBAR.
+- Capa 1 (hecha): servidor MCP y API con las APIs oficiales para publicar; borradores aplicados por humano.
+- Capa 2 (hecha): backend de voz con whisper.cpp, LLM con herramientas MCP y Piper (`packages/voice-*`).
+- Capa 3 (hecha en código, falta probar en el equipo): ESP32-S3 N16R8 con wake word local y botones
+  Aprobar y Rechazar (`firmware/esp32`).
 
 ### A2 — Meta (Instagram y Facebook) — hecho en código, probado con APIs simuladas
 

@@ -26,6 +26,8 @@ jobs:
       - run: corepack pnpm verify
       - run: corepack pnpm build
       - run: corepack pnpm --filter @social-pilot/dashboard build
+      - name: Prueba de punta a punta (API y MCP reales, sin redes)
+        run: corepack pnpm e2e
 
   firmware:
     name: Firmware ESP32-S3
