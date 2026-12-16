@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
-import { ArrowDown, ArrowUp, Check, Copy, FileText, Image, PenLine, Plus, Save, Trash2, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Copy, FileText, Film, Image, PenLine, Plus, Save, Trash2, type LucideIcon } from "lucide-react";
 
 import { api, ApiError, type MediaAsset, type MediaKind, type Profile, type ProfileFieldName, type ProfileSuggestion } from "./api";
 import { FormalProfileTab, PersonaGate, PlanTab, SourcesTab } from "./Persona";
@@ -51,8 +51,8 @@ export function ProfileView({ tab, toast }: { tab: string; toast: ToastFn }) {
   );
 }
 
-const MEDIA_KIND_LABEL: Record<MediaKind, string> = { cv: "CV", profile_photo: "Foto de perfil", post_image: "Imagen para post" };
-const MEDIA_KIND_ICON: Record<MediaKind, LucideIcon> = { cv: FileText, profile_photo: Image, post_image: Image };
+const MEDIA_KIND_LABEL: Record<MediaKind, string> = { cv: "CV", profile_photo: "Foto de perfil", post_image: "Imagen para post", post_video: "Video para post" };
+const MEDIA_KIND_ICON: Record<MediaKind, LucideIcon> = { cv: FileText, profile_photo: Image, post_image: Image, post_video: Film };
 const FIELD_LABEL: Record<ProfileFieldName, string> = {
   name: "Nombre",
   headline: "Titular",
@@ -267,6 +267,7 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
   const cvAssets = media.filter((m) => m.kind === "cv");
   const photoAssets = media.filter((m) => m.kind === "profile_photo");
   const postImageAssets = media.filter((m) => m.kind === "post_image");
+  const postVideoAssets = media.filter((m) => m.kind === "post_video");
 
   const mediaList = (assets: MediaAsset[], kind: MediaKind, actions?: React.ReactNode) => {
     const KindIcon = MEDIA_KIND_ICON[kind];
@@ -431,7 +432,8 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
           <div className="materials-row">
             <MediaDropzone kind="cv" label="Subir CV" accept=".pdf,.docx,.txt,.md" uploading={uploadingKind === "cv"} onUpload={handleUpload} />
             <MediaDropzone kind="profile_photo" label="Subir foto de perfil" accept="image/*" uploading={uploadingKind === "profile_photo"} onUpload={handleUpload} />
-            <MediaDropzone kind="post_image" label="Subir imagen para post" accept="image/*" uploading={uploadingKind === "post_image"} onUpload={handleUpload} />
+            <MediaDropzone kind="post_image" label="Subir imagen para post" accept="image/jpeg,image/png" uploading={uploadingKind === "post_image"} onUpload={handleUpload} />
+            <MediaDropzone kind="post_video" label="Subir video para TikTok (hasta 64 MB)" accept="video/mp4,video/quicktime,video/webm" uploading={uploadingKind === "post_video"} onUpload={handleUpload} />
           </div>
         </div>
 
@@ -448,6 +450,9 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
 
           <h3>Imágenes para posts ({postImageAssets.length})</h3>
           {mediaList(postImageAssets, "post_image")}
+
+          <h3>Videos para posts ({postVideoAssets.length})</h3>
+          {mediaList(postVideoAssets, "post_video")}
         </div>
       </section>
 

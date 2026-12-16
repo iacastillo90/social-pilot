@@ -16,6 +16,7 @@ import {
   type ToastFn,
   type Tone,
 } from "./ui";
+import { NETWORK_LABEL, QUOTA_LABEL, networkOf, networkReady } from "./networks";
 
 export const STATUS: Record<ActionStatus, { label: string; tone: Tone }> = {
   pending: { label: "Esperando revisión", tone: "person" },
@@ -41,6 +42,7 @@ const OUTCOME: Record<string, { label: string; tone: Tone }> = {
 
 const TYPE_LABEL: Record<string, string> = {
   publish_post: "Publicación",
+  send_message: "Mensaje de WhatsApp",
   message_reply: "Respuesta a mensaje",
   profile_update: "Cambio de perfil",
 };
@@ -59,6 +61,13 @@ function auditDetail(e: AuditEvent): string {
 /** Enlace público a una publicación a partir del URN que devuelve la API de LinkedIn. */
 export function linkedinUrl(urn: string | undefined): string | undefined {
   return urn && /^urn:li:(share|ugcPost|activity):[\w-]+$/.test(urn) ? `https://www.linkedin.com/feed/update/${urn}/` : undefined;
+}
+
+/** Enlace a lo publicado: LinkedIn por URN; Facebook por la URL que devolvió su API. */
+export function publishedUrl(a: Action): string | undefined {
+  if (networkOf(a) === "linkedin") return linkedinUrl(a.result?.postUrn);
+  const url = a.result?.url;
+  return url && /^https:\/\/(www\.)?facebook\.com\/[\w./?=&-]+$/.test(url) ? url : undefined;
 }
 
 /* ================= Calendario (historial) ================= */
@@ -142,14 +151,18 @@ export function CalendarView({ config, toast }: { config: AppConfig | null; toas
                 <span className="when">
                   <CalendarClock size={15} aria-hidden="true" /> {formatWhen(a.scheduledFor ?? "")}
                 </span>
-                <p>{a.payload.text}</p>
+                <p>
+                  <Pill tone="mute">{NETWORK_LABEL[networkOf(a)]}</Pill> {a.payload.text}
+                </p>
                 <div className="sched-a">
-                  {!config?.publishingEnabled && <small className="miss">Conecta LinkedIn antes de esa hora.</small>}
+                  {!networkReady(config, networkOf(a)) && (
+                    <small className="miss">Conecta {NETWORK_LABEL[networkOf(a)]} antes de esa hora.</small>
+                  )}
                   <button className="btn ghost sm" onClick={() => run(() => api.unschedule(a), "Programación cancelada. La publicación volvió a Hoy.")}>
                     Cancelar programación
                   </button>
-                  {config?.publishingEnabled && (
-                    <button className="btn primary sm" onClick={() => run(() => api.execute(a), "Publicada en LinkedIn")}>
+                  {networkReady(config, networkOf(a)) && (
+                    <button className="btn primary sm" onClick={() => run(() => api.execute(a), `Publicada en ${NETWORK_LABEL[networkOf(a)]}`)}>
                       <Send size={14} /> Publicar ahora
                     </button>
                   )}
@@ -173,17 +186,18 @@ export function CalendarView({ config, toast }: { config: AppConfig | null; toas
       )}
       {data && history.length === 0 ? (
         <div className="panel">
-          <Empty title="Aún no hay historial">Cuando apruebes y publiques, quedarán aquí con un enlace a LinkedIn.</Empty>
+          <Empty title="Aún no hay historial">Cuando apruebes y publiques, quedarán aquí con su red y un enlace cuando la red lo entregue.</Empty>
         </div>
       ) : (
         shown.length > 0 && (
           <ul className="history panel">
             {shown.map((a) => {
-              const url = linkedinUrl(a.result?.postUrn);
+              const url = publishedUrl(a);
               return (
                 <li key={a.id}>
                   <div className="h-head">
                     <Pill tone={STATUS[a.status].tone}>{STATUS[a.status].label}</Pill>
+                    <Pill tone="mute">{NETWORK_LABEL[networkOf(a)]}</Pill>
                     <small className="muted">{formatDate(a.executedAt ?? a.rejectedAt ?? a.createdAt)}</small>
                     {a.status === "executed" && (
                       <small className="verified" title={`El texto publicado coincide con el aprobado (huella ${a.payloadHash.slice(0, 12)})`}>
@@ -198,7 +212,7 @@ export function CalendarView({ config, toast }: { config: AppConfig | null; toas
                     {a.rejectionReason && <small>Motivo: {a.rejectionReason}</small>}
                     {url && (
                       <a className="link" href={url} target="_blank" rel="noreferrer">
-                        Ver en LinkedIn <ExternalLink size={13} />
+                        Ver en {NETWORK_LABEL[networkOf(a)]} <ExternalLink size={13} />
                       </a>
                     )}
                     {a.error && <small className="miss">{humanError(a.error)}</small>}
@@ -267,7 +281,7 @@ export function LimitsPanel() {
       <div className="sec-h">
         <h2>Límites diarios</h2>
         <p className="muted">
-          {data ? `Hoy, ${formatDay(data.date)}. ` : ""}Se reinician a medianoche. Las publicaciones cuentan cuando se publican; las
+          {data ? `Hoy, ${formatDay(data.date)}. ` : ""}Se reinician a medianoche. Las publicaciones y los mensajes cuentan cuando salen; las
           respuestas y los cambios de perfil, cuando el asistente los redacta.
         </p>
       </div>
@@ -276,23 +290,25 @@ export function LimitsPanel() {
       {data && (
         <div className="panel">
           <ul className="bars quota">
-            {(Object.keys(data.limits) as (keyof Quota["limits"])[]).map((k) => {
-              const pct = data.limits[k] === 0 ? 100 : Math.min(100, (data.used[k] / data.limits[k]) * 100);
+            {Object.keys(data.limits).map((k) => {
+              const limit = data.limits[k] ?? 0;
+              const used = data.used[k] ?? 0;
+              const pct = limit === 0 ? 100 : Math.min(100, (used / limit) * 100);
               return (
                 <li key={k}>
-                  <span>{TYPE_LABEL[k]}</span>
+                  <span>{QUOTA_LABEL[k] ?? k}</span>
                   <span
                     className="track"
                     role="progressbar"
                     aria-valuemin={0}
-                    aria-valuemax={data.limits[k]}
-                    aria-valuenow={data.used[k]}
-                    aria-label={TYPE_LABEL[k]}
+                    aria-valuemax={limit}
+                    aria-valuenow={used}
+                    aria-label={QUOTA_LABEL[k] ?? k}
                   >
                     <i className={pct >= 100 ? "" : "soft"} style={{ width: `${pct}%` }} />
                   </span>
                   <b className="num">
-                    {data.used[k]}/{data.limits[k]}
+                    {used}/{limit}
                   </b>
                 </li>
               );

@@ -2,7 +2,7 @@ import type { ApprovalsStore, DecisionOptions, EditOptions, PendingAction } from
 import type { AuditLog, AuditOutcome } from "../audit/index.js";
 import type { DraftLog, MessageReplyDraft, ProfileUpdateDraft } from "../drafts/index.js";
 import type { QuotaStore } from "../quota/index.js";
-import { networkOf, postQuotaFor, type ActionType, type PostNetwork, type QuotaAction, type SocialNetwork } from "../types.js";
+import { networkOf, postQuotaFor, type PostNetwork, type QuotaAction, type SocialNetwork } from "../types.js";
 
 export type PostVisibility = "PUBLIC" | "CONNECTIONS";
 
