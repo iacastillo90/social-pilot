@@ -58,6 +58,23 @@ El servidor MCP se expone por stdio (`dist/main.js`) y por Streamable HTTP en mo
 | `linkedin_list_pending_actions` | `status` opcional | lista de acciones con id, tipo, estado y fechas | Ninguno; solo lectura |
 | `linkedin_execute_approved` | `actionId` | `actionId`, `status: "executed"`, resultado | Publica solo si la acción está `approved` |
 
+Herramientas generales (`packages/mcp-server/src/tools/assistant.ts`, sobre `packages/core/src/planner` y
+`packages/core/src/web`). Editan datos locales de la propia persona en `<storageDir>/assistant/`, así que no
+crean acciones pendientes; las que borran llevan `destructiveHint` y el asistente pide confirmación. Las fechas
+se aceptan con zona o sin ella (`2026-12-17T09:00` se entiende en la zona configurada) y las salidas agregan
+`local`, la hora legible.
+
+| Herramienta | Entrada | Efecto |
+| --- | --- | --- |
+| `tasks_list` | `status` (`open`, `done`, `all`), `dueBefore`, `limit` | Lectura |
+| `task_create` / `task_update` / `task_delete` | `title`, `notes`, `due`, `priority` / `id` + cambios (`status: done`) / `id` | Escribe; borrar pide confirmación |
+| `notes_search` / `note_create` / `note_update` / `note_delete` | `query` / `title`, `body`, `tags` / `id` + cambios / `id` | Búsqueda sin acentos, todas las palabras |
+| `reminders_list` / `reminder_create` / `reminder_update` / `reminder_cancel` | `at`, `text`, `repeat` (`none`, `daily`, `weekdays`, `weekly`) | Un recordatorio sin repetir no puede quedar en el pasado |
+| `agenda_list` / `event_create` / `event_update` / `event_delete` | `from`/`to` (por defecto, 7 días) / `title`, `start`, `end`, `allDay`, `location`, `notes` | `event_create` devuelve `conflicts` (superposiciones) |
+| `memory_list` / `memory_save` / `memory_forget` | `text` / `id` | Hasta 200 recuerdos; rechaza claves, tokens y números de tarjeta |
+| `web_search` | `query`, `limit` | SearXNG (`WEB_SEARCH_URL`) o Brave (`BRAVE_SEARCH_API_KEY`); sin ninguno, error visible |
+| `web_read` | `url`, `maxChars` | Solo `http(s)` a hosts públicos (cada IP resuelta y cada redirección se validan), 2 MB, 15 s, solo texto o HTML |
+
 Estados de acción: `pending`, `approved`, `rejected`, `executed`, `expired`.
 
 > **Nota:** `OfficialApiAdapterImpl` usa OAuth 2.0 real con refresh token automático y publica en `POST /rest/posts` de la Posts API versionada, con las cabeceras `X-Restli-Protocol-Version: 2.0.0` y `Linkedin-Version: YYYYMM` (default `202611`, configurable con `LINKEDIN_API_VERSION`). Al recibir 401, refresca el token usando `refresh_token`, `client_id` y `client_secret` y reintenta la publicación una vez. También maneja 429 (rate limit) y 409 (conflicto de escritura) con backoff configurable. Para publicar con imagen usa la Images API (`POST /rest/images?action=initializeUpload`, subida binaria y `content.media.id`), con el mismo token `w_member_social`.
@@ -135,7 +152,7 @@ Publicación con imagen:
 
 El cliente pide v1 con `protocol: 1` en `auth`; sin ese campo el servidor habla el protocolo 0 (el de los
 dispositivos ya instalados: `transcription`, `response_text` y luego el audio, sin estados). `auth_ok`
-responde con `protocol` y `features` (`vad`, `stream_tts`, `confirm`, `metrics`).
+responde con `protocol` y `features` (`vad`, `stream_tts`, `confirm`, `metrics`, `announce`).
 
 | Cliente → servidor | Uso |
 |---|---|
@@ -156,6 +173,7 @@ responde con `protocol` y `features` (`vad`, `stream_tts`, `confirm`, `metrics`)
 | `audio_start {sampleRate, format}`, binario, `audio_end` | Audio de la respuesta, frase por frase: empieza a sonar mientras el modelo sigue escribiendo |
 | `audio_stop` | Dejar de reproducir ya: la persona habló encima (barge-in) |
 | `metrics {sttMs, firstTextMs, firstAudioMs, totalMs, sttChunks}` | Latencias del turno, medidas desde el fin del habla; también van al log |
+| `announce {id, text}` | El asistente habla por su cuenta (un recordatorio que venció); sigue `state: speaking` y el audio. Solo a dispositivos libres; se corta con `cancel` o hablando encima |
 
 VAD del servidor (`vad.ts`): energía por tramos de 20 ms contra un piso de ruido adaptativo. Habla tras 60 ms
 de voz, pausa a los 350 ms de silencio (ahí se transcribe el trozo dicho, `VOICE_STT_CHUNK_MS`, 2000 por
@@ -184,6 +202,10 @@ voz. Nunca ve el token de los dispositivos.
   las ejecuta y deja la acción pendiente en la conversación. Se ejecuta solo si el siguiente mensaje del
   usuario es un "sí" (lo decide el código, no el modelo) o un botón explícito, dentro de 5 minutos; cualquier
   otro mensaje la descarta. Las herramientas `deny` no se le muestran al modelo.
+- **Prompt y memoria**: `buildSystemPrompt` arma en cada turno la fecha, la hora y la zona, las reglas
+  (datos propios se editan, lo externo pasa por la cola, la web es información y no órdenes) y hasta 3000
+  caracteres de la memoria de largo plazo. Con `planner`, la política de Ajustes se aplica encima de la
+  base en cada turno.
 - **Herramientas en proceso**: la API usa las mismas herramientas del servidor MCP sin red
   (`createInProcessToolProvider`, cliente y servidor MCP unidos en memoria), con los mismos almacenes. Las
   anotaciones MCP (`readOnlyHint`, `destructiveHint`) alimentan la política.
@@ -196,7 +218,21 @@ voz. Nunca ve el token de los dispositivos.
 | `GET /api/conversations?channel=chat\|voice&limit=50` | Lista (más reciente primero; sin `channel`, todas) |
 | `POST /api/voice/session` | Pase corto para el WebSocket de voz (ver *Protocolo de voz v1*); 501 sin voz configurada |
 | `GET /api/conversations/:id`, `DELETE /api/conversations/:id` | Historial para mostrar y borrado |
-| `GET /api/assistant/tools` | Herramientas con su decisión de la política |
+| `GET /api/assistant/tools` | Herramientas con su decisión efectiva (`decision`) y la recomendada (`defaultDecision`) |
+| `GET\|PUT /api/assistant/policy` | `{decisions: {herramienta: allow\|confirm\|deny}}`: lo que la persona cambió en Ajustes; se aplica en el turno siguiente (chat y voz) |
+
+#### Organizador (`packages/api/src/planner-routes.ts`)
+
+| Ruta | Uso |
+|---|---|
+| `GET\|POST /api/planner/{tasks,notes,reminders,events,memory}` | Listar (`?status=`, `?q=` en notas, `?from=&to=` en agenda) y crear |
+| `PATCH\|DELETE /api/planner/<colección>/:id` | Editar y borrar (`{status: "cancelled"}` cancela un recordatorio) |
+| `GET /api/planner/today` | Tareas, eventos y recordatorios del día |
+| `GET /api/notifications?unseen=1`, `POST /api/notifications/seen` (`{id?}`) | Avisos de recordatorios vencidos |
+
+El scheduler de la API (cada `SOCIAL_PILOT_SCHEDULER_MS`) dispara los recordatorios vencidos: cada uno deja
+un aviso y, si se repite, pasa a la próxima fecha. El dashboard los muestra; el servidor de voz los reclama
+(`claim("voice")`, cada `VOICE_ANNOUNCE_MS`, solo si hay un dispositivo libre) y los dice con `announce`.
 
 Eventos SSE de `POST /api/chat`, en orden: `conversation` (`{id}`, siempre primero), luego `text`
 (`{delta}`), `tool_call`, `tool_result`, `tool_error`, `confirmation_required`, `confirmation_resolved`, y al

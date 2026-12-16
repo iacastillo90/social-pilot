@@ -71,18 +71,20 @@ Objetivo: hablar con el asistente desde el dashboard.
 - El chat puede pedir borradores, pero las acciones con efecto siguen pasando por la cola de aprobación,
   que se puede resolver desde el mismo chat con un botón explícito.
 
-## Fase 4: otras redes
+## Fase 4: herramientas generales del asistente
 
-Objetivo: repetir el patrón adapter + cola + cupos en más plataformas, cada una con su API oficial.
+Estado: **hecha**. El asistente deja de ser solo de redes: organiza el día de la persona.
 
-| Red | API | Notas |
-| --- | --- | --- |
-| Facebook e Instagram | Meta Graph API | Requiere cuenta profesional y revisión de la app. |
-| WhatsApp | WhatsApp Business Cloud API | Mensajes con plantillas aprobadas y costo por conversación. |
-| TikTok | Content Posting API | Publicación privada hasta que TikTok audite la app. |
-| Telegram | Bot API | Útil además como canal de aprobación móvil. |
-
-El dashboard pasa a filtrar por red y los cupos se definen por red y por acción.
+- Organizador local (`packages/core/src/planner`): tareas, notas, recordatorios (una vez, diario, días
+  hábiles o semanal), agenda con aviso de superposición y memoria de largo plazo. Vive en
+  `<storageDir>/assistant/` y lo comparten la API, el MCP y la voz.
+- Herramientas MCP para todo lo anterior, más `web_search` (SearXNG propio o Brave) y `web_read`
+  (lectura segura: solo hosts públicos, redirecciones validadas, tamaño y tiempo acotados).
+- Prompt general con fecha, hora y zona, y la memoria que la persona pidió guardar.
+- Recordatorios: el scheduler de la API los dispara; el dashboard avisa en pantalla (y con notificación
+  del navegador) y el dispositivo de voz los dice en voz alta (`announce`).
+- Vista **Organizador** en el dashboard y tabla de permisos por herramienta en **Ajustes > Asistente**.
+- Calendario externo (Google, Outlook) queda para después: la agenda local cubre el caso y no exige OAuth.
 
 ## Fase 5: asistente físico con ESP32-S3
 
@@ -98,3 +100,16 @@ Objetivo: un dispositivo de escritorio que escucha, habla, ve y gesticula.
 - Botones físicos y LEDs WS2812B para aprobar o rechazar la acción pendiente que muestra la pantalla
   (endpoint LAN con token por dispositivo, ya previsto en `docs/SPEC.md` como T7 y T8).
 - La cámara solo se activa con un gesto explícito del usuario y nunca sube imágenes sin aviso.
+
+## Fase 6: otras redes
+
+Objetivo: repetir el patrón adapter + cola + cupos en más plataformas, cada una con su API oficial.
+
+| Red | API | Notas |
+| --- | --- | --- |
+| Facebook e Instagram | Meta Graph API | Requiere cuenta profesional y revisión de la app. |
+| WhatsApp | WhatsApp Business Cloud API | Mensajes con plantillas aprobadas y costo por conversación. |
+| TikTok | Content Posting API | Publicación privada hasta que TikTok audite la app. |
+| Telegram | Bot API | Útil además como canal de aprobación móvil. |
+
+El dashboard pasa a filtrar por red y los cupos se definen por red y por acción.

@@ -13,6 +13,8 @@ export type VoiceServerRuntimeConfig = {
   allowedOrigins: string[];
   /** Trozo mínimo (ms) para transcribir mientras la persona habla; 0 lo desactiva. */
   sttChunkMs: number;
+  /** Cada cuánto se buscan recordatorios vencidos para decir en voz alta. */
+  announceIntervalMs: number;
 };
 
 export type VoiceServerSecrets = {
@@ -49,6 +51,7 @@ export function loadVoiceServerRuntimeConfig(
     mcpHttpUrl: env.MCP_HTTP_URL?.trim() || 'http://127.0.0.1:8788/mcp',
     allowedOrigins: parseList(env.VOICE_ALLOWED_ORIGINS),
     sttChunkMs: parseMs(env.VOICE_STT_CHUNK_MS, 2000, 'VOICE_STT_CHUNK_MS'),
+    announceIntervalMs: parseMs(env.VOICE_ANNOUNCE_MS, 15000, 'VOICE_ANNOUNCE_MS'),
   };
 }
 

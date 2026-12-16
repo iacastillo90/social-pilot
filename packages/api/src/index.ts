@@ -31,6 +31,9 @@ import {
   FINDING_SOURCES,
   INSIGHT_KINDS,
   PersonaNotFoundError,
+  PlannerInputError,
+  PlannerNotFoundError,
+  WebError,
   linkedinDraftPostInputSchema,
   loadConfig,
   PENDING_ACTION_STATUSES,
@@ -48,7 +51,10 @@ import {
   type ProfileStore,
   type QuotaStore,
   type AuditLog,
+  type Planner,
 } from "@social-pilot/core";
+
+import { plannerRoute } from "./planner-routes.js";
 
 export type ApiDependencies = {
   approvalsStore: ApprovalsStore;
@@ -82,6 +88,12 @@ export type ApiDependencies = {
   assistantTools?: ToolProvider | undefined;
   /** Zona horaria del prompt del asistente. */
   timeZone?: string | undefined;
+  /**
+   * Organizador personal (tareas, notas, recordatorios, agenda, memoria y la
+   * política de herramientas de Ajustes). Lo comparten la API, el MCP y la voz.
+   * Sin esto, las rutas /api/planner, /api/notifications y /api/assistant/policy responden 501.
+   */
+  planner?: Planner | undefined;
   /** Emite pases para el WebSocket de voz. Sin esto, POST /api/voice/session responde 501. */
   voiceSessions?: VoiceSessionIssuer | undefined;
 };
@@ -415,8 +427,10 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
               quotaStore: deps.quotaStore,
               draftLog: deps.draftLog,
               personaStore: deps.personaStore,
+              planner: deps.planner,
               resolvePublisher: () => service.getPublisher(),
             }) as ToolProvider),
+          ...(deps.planner ? { planner: deps.planner } : {}),
           ...(deps.timeZone ? { timeZone: deps.timeZone } : {}),
         })
       : undefined;
@@ -782,6 +796,15 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       return;
     }
 
+    if (parts[1] === "planner" || parts[1] === "notifications" || (parts[1] === "assistant" && parts[2] === "policy")) {
+      if (!deps.planner) throw new HttpError(501, "El organizador no está configurado en esta API.");
+      const result = await plannerRoute(deps.planner, method, parts, url.searchParams, () => readJson(req));
+      if (result) {
+        send(res, result.status, result.body);
+        return;
+      }
+    }
+
     if (method === "GET" && url.pathname === "/api/assistant/tools") {
       send(res, 200, { tools: await requireChat().assistant.describeTools() });
       return;
@@ -873,9 +896,9 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
         send(res, error.status, { error: error.message });
       } else if (error instanceof LlmError || error instanceof PersonaError) {
         send(res, error.status, { error: error.message });
-      } else if (error instanceof ResearchError) {
+      } else if (error instanceof ResearchError || error instanceof WebError || error instanceof PlannerInputError) {
         send(res, 400, { error: error.message });
-      } else if (error instanceof PersonaNotFoundError || error instanceof ConversationNotFoundError) {
+      } else if (error instanceof PersonaNotFoundError || error instanceof ConversationNotFoundError || error instanceof PlannerNotFoundError) {
         send(res, 404, { error: error.message });
       } else if (error instanceof CvExtractionError) {
         send(res, 422, { error: error.message });

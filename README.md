@@ -117,13 +117,14 @@ En **Ajustes** puedes cargar:
 ## Cómo se usa el dashboard
 
 - **Asistente**: chat con el asistente. La respuesta aparece mientras se escribe y se ve qué herramientas usa. Puede revisar cupos, leer tu perfil y preparar borradores; cada borrador aparece en el chat con **Aprobar** y **Rechazar**, que usan la misma cola que Hoy. Publicar algo aprobado pide tu permiso con un botón (o respondiendo "sí"). Las conversaciones se guardan y se pueden borrar. Necesita el LLM de **Ajustes > Asistente**.
+- **Organizador**: tareas, recordatorios, agenda, notas y la memoria del asistente. Es lo mismo que el asistente maneja cuando le decís "recordame…", "anotá…" o "¿qué tengo mañana?", y se edita a mano. Cuando vence un recordatorio aparece un aviso (y una notificación del navegador si la pestaña está en segundo plano) y el dispositivo de voz lo dice en voz alta.
 - **Hoy**: una sola bandeja con lo que espera tu decisión. Las publicaciones se ven como en LinkedIn y se pueden **editar** antes de aprobar (el texto editado recibe un hash nuevo y queda pendiente). Con LinkedIn conectado, **Aprobar y publicar** hace las dos cosas. Al crear una publicación podés adjuntar una imagen ya subida en **Perfil** (JPEG o PNG); se sube a la Images API de LinkedIn y se referencia en el post. Rechazar pide un motivo opcional. Toda decisión espera 5 segundos con **Deshacer** antes de enviarse. Las respuestas a mensajes y los cambios de perfil se copian, se aplican a mano en LinkedIn y se marcan como hechos.
 - **Calendario**: los próximos 7 días, las publicaciones **programadas** (con *Cancelar programación* y, con LinkedIn conectado, *Publicar ahora*) y el historial de lo publicado, rechazado, vencido o con error, con enlace a LinkedIn.
 - **Programar**: desde Hoy, una publicación se aprueba para una fecha y hora (sugerencias de hoy 18:00, mañana 9:00 y lunes 9:00, o cualquier hora entre 5 minutos y 30 días). Aprobar sigue siendo la decisión humana; a esa hora la API la publica sola si LinkedIn está conectado. Si no lo está, la publicación espera hasta una hora después y luego vence.
 - **Contexto**: las respuestas muestran el mensaje recibido y a quién van (`receivedMessage`, `contactName`), y los cambios de perfil comparan el texto actual con el propuesto (`currentText`). LinkedIn no deja leer el perfil por API, así que esos campos los entrega el agente o la persona.
 - **Perfil**: subí tu CV (PDF/DOCX/texto), fotos de perfil e imágenes para posts. El CV se extrae a un perfil con fuente y fecha por dato, que podés corregir. Compará tu perfil actual contra el que querés proyectar y aplicá las sugerencias (titular, about, habilidades) que elijas. Los materiales se guardan en disco o en MinIO (`MINIO_ENDPOINT` en `.env`).
 - **Primeros pasos**: una guía de cuatro pasos (nombre, LinkedIn, asistente, primera decisión) que se oculta sola al completarse o con *Ocultar*.
-- **Ajustes**: Conexiones, Asistente, General (tu nombre y el tema), Actividad (auditoría) y Límites (cupos).
+- **Ajustes**: Conexiones, Asistente (LLM y permisos de cada herramienta: sin preguntar, pedir confirmación o no usar), General (tu nombre y el tema), Actividad (auditoría) y Límites (cupos).
 
 API usada por estas vistas, además de las existentes: `PUT /api/actions/:id` (editar una acción pendiente, con el hash que viste), `reason` opcional en `POST /api/actions/:id/reject`, y `POST /api/drafts/:id/done` o `/undone`. La auditoría registra `actor` (quién decidió), `reason` y el resultado `edited`. Para programar: `scheduledFor` opcional (ISO 8601 con zona) en `POST /api/actions/:id/approve`, y `POST /api/actions/:id/unschedule` para quitarle la hora a una programada (sigue aprobada y vuelve a Hoy). `GET /api/config` agrega `assistantConfigured`. La API revisa las programadas cada 30 segundos; cámbialo con `SOCIAL_PILOT_SCHEDULER_MS`.
 
@@ -201,6 +202,14 @@ corepack pnpm run approve reject <actionId>
 | `linkedin_draft_profile_update` | Borrador de actualización de perfil |
 | `linkedin_list_pending_actions` | Lista acciones pendientes |
 | `linkedin_execute_approved` | Ejecuta acción aprobada (publica) |
+| `tasks_list`, `task_create`, `task_update`, `task_delete` | Tareas de la persona |
+| `notes_search`, `note_create`, `note_update`, `note_delete` | Notas |
+| `reminders_list`, `reminder_create`, `reminder_update`, `reminder_cancel` | Recordatorios |
+| `agenda_list`, `event_create`, `event_update`, `event_delete` | Agenda local (avisa superposiciones) |
+| `memory_list`, `memory_save`, `memory_forget` | Memoria de largo plazo (rechaza lo que parezca un secreto) |
+| `web_search`, `web_read` | Búsqueda (SearXNG o Brave) y lectura segura de páginas públicas |
+
+Las herramientas del organizador editan datos de la propia persona, así que no pasan por la cola; borrar pide confirmación. Lo que publica o envía a otras personas sigue creando una acción pendiente.
 
 ## Seguridad
 

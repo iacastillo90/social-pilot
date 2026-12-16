@@ -443,3 +443,27 @@ a.insight-source:hover { color: var(--ink); border-color: var(--line-2) }
 .persona .field > .btn { justify-self: start }
 .persona .callout .form-actions { margin-top: 8px }
 .persona .callout .form-actions label { display: inline-flex; align-items: center; gap: 6px }
+
+/* ---------- Organizador ---------- */
+.org { display: grid; gap: 16px; margin-top: 18px }
+.org-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 14px }
+.org-form input:not([type]), .org-form input[type="text"], .org-form textarea { flex: 1 1 220px; min-width: 0 }
+.org-form textarea { flex-basis: 100% }
+.org-search { width: 100% }
+.org-group h3 { font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2); margin: 4px 0 8px }
+.org-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px }
+.org-list li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md, 10px) }
+.org-list li.done .org-main b { color: var(--muted); text-decoration: line-through }
+.org-main { flex: 1; min-width: 0; display: grid; gap: 2px }
+.org-main b { font-weight: 500; overflow-wrap: anywhere }
+.org-main .muted { font-size: var(--fs-sm) }
+.org-body { margin: 2px 0 0; white-space: pre-wrap; color: var(--ink-2); font-size: var(--fs-sm); max-height: 7.5em; overflow: hidden }
+.org-check { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--surface); color: var(--ok); cursor: pointer }
+.org-ico { color: var(--info); flex: none }
+.org-time { flex: none; min-width: 7.5em; font-size: var(--fs-sm); color: var(--ink-2); font-variant-numeric: tabular-nums }
+.org-past summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); margin-bottom: 8px }
+.btn.icon { padding: 0; width: 34px; justify-content: center }
+.table.policy td { vertical-align: top }
+.table.policy select { min-width: 12em }
+.policy-desc { display: block; margin-top: 2px; max-width: 46ch }
+.policy-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; flex-wrap: wrap }

@@ -293,6 +293,29 @@ export const api = {
     session: () => request<VoiceSession>("/voice/session", { method: "POST", body: "{}" }),
   },
 
+  /* ---------- Organizador ---------- */
+  planner: {
+    list: <K extends PlannerKind>(kind: K, query = "") =>
+      request<Record<K, PlannerItems[K][]>>(`/planner/${kind}${query}`).then((r) => r[kind]),
+    create: <K extends PlannerKind>(kind: K, body: Record<string, unknown>) =>
+      request<PlannerItems[K]>(`/planner/${kind}`, { method: "POST", body: JSON.stringify(body) }),
+    update: <K extends PlannerKind>(kind: K, id: string, body: Record<string, unknown>) =>
+      request<PlannerItems[K]>(`/planner/${kind}/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+    remove: (kind: PlannerKind, id: string) =>
+      request<{ ok: boolean }>(`/planner/${kind}/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  },
+  notifications: {
+    unseen: () => request<{ notifications: PlannerNotification[] }>("/notifications?unseen=1").then((r) => r.notifications),
+    seen: (id?: string) => request<{ updated: number }>("/notifications/seen", { method: "POST", body: JSON.stringify(id ? { id } : {}) }),
+  },
+  policy: {
+    get: () => request<{ decisions: Record<string, ToolDecision> }>("/assistant/policy").then((r) => r.decisions),
+    set: (decisions: Record<string, ToolDecision>) =>
+      request<{ decisions: Record<string, ToolDecision> }>("/assistant/policy", { method: "PUT", body: JSON.stringify({ decisions }) }).then(
+        (r) => r.decisions,
+      ),
+  },
+
   /* ---------- Profile ---------- */
   profile: {
     get: () => request<ProfileResponse>("/profile"),
@@ -467,7 +490,54 @@ export type ConversationView = {
   pendingConfirmation: PendingConfirmation | null;
 };
 
-export type AssistantTool = { name: string; description: string; decision: "allow" | "confirm" | "deny" };
+export type ToolDecision = "allow" | "confirm" | "deny";
+export type AssistantTool = { name: string; description: string; decision: ToolDecision; defaultDecision?: ToolDecision };
+
+/* ---------- Organizador ---------- */
+
+export type PlannerTask = {
+  id: string;
+  title: string;
+  notes?: string;
+  due?: string;
+  priority: "low" | "normal" | "high";
+  status: "open" | "done";
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string;
+};
+export type PlannerNote = { id: string; title: string; body?: string; tags: string[]; createdAt: string; updatedAt: string };
+export type PlannerReminder = {
+  id: string;
+  text: string;
+  at: string;
+  repeat: "none" | "daily" | "weekdays" | "weekly";
+  status: "scheduled" | "done" | "cancelled";
+  createdAt: string;
+  lastFiredAt?: string;
+};
+export type PlannerEvent = {
+  id: string;
+  title: string;
+  start: string;
+  end?: string;
+  allDay: boolean;
+  location?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+export type PlannerMemory = { id: string; text: string; source: "user" | "assistant"; createdAt: string; updatedAt: string };
+export type PlannerNotification = { id: string; kind: "reminder"; title: string; refId: string; createdAt: string; seenAt?: string };
+
+export type PlannerItems = {
+  tasks: PlannerTask;
+  notes: PlannerNote;
+  reminders: PlannerReminder;
+  events: PlannerEvent;
+  memory: PlannerMemory;
+};
+export type PlannerKind = keyof PlannerItems;
 
 export type ChatRequest = { message?: string; conversationId?: string; confirmation?: "approve" | "reject" };
 

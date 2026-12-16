@@ -17,7 +17,7 @@ import {
 
 import { resolveMcpHttpAuth } from "../src/http-auth.js";
 import { startMcpHttpServer, type RunningMcpHttpServer, type StartMcpHttpServerOptions } from "../src/http.js";
-import { TOOL_CONTRACTS } from "../src/index.js";
+import { ASSISTANT_TOOLS, TOOL_CONTRACTS } from "../src/index.js";
 
 describe("MCP HTTP server", () => {
   let tempDir: string;
@@ -67,12 +67,12 @@ describe("MCP HTTP server", () => {
     return { client, running };
   }
 
-  it("lists the six LinkedIn tools over Streamable HTTP", async () => {
+  it("lists the LinkedIn and assistant tools over Streamable HTTP", async () => {
     const { client } = await connect();
 
     const { tools } = await client.listTools();
 
-    expect(tools.map((tool) => tool.name).sort()).toEqual(Object.keys(TOOL_CONTRACTS).sort());
+    expect(tools.map((tool) => tool.name).sort()).toEqual([...Object.keys(TOOL_CONTRACTS), ...Object.keys(ASSISTANT_TOOLS)].sort());
   });
 
   it("executes a read-only tool over Streamable HTTP", async () => {

@@ -1,4 +1,4 @@
-import { loadConfig, verifyAccessTicket } from '@social-pilot/core';
+import { createPlanner, loadConfig, verifyAccessTicket } from '@social-pilot/core';
 import { VoiceBackend } from '@social-pilot/voice-backend';
 
 import { loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets, VOICE_TICKET_SUBJECT } from './runtime.js';
@@ -51,11 +51,26 @@ async function main(): Promise<void> {
   await server.start();
   console.log(`[voice-server] WebSocket escuchando en ws://${config.host}:${config.port} (${secrets.description})`);
 
+  // Los recordatorios que vencen (los dispara el scheduler de la API) se dicen en
+  // voz alta en los dispositivos conectados. Solo se reclaman si hay a quién decírselos.
+  const planner = createPlanner();
+  const announcer = setInterval(() => {
+    if (!server.canAnnounce()) return;
+    planner.notifications
+      .claim('voice')
+      .then(async (pending) => {
+        for (const notification of pending) await server.announce(notification.id, `Recordatorio: ${notification.title}`);
+      })
+      .catch((error: unknown) => console.error('[voice-server] avisos:', error instanceof Error ? error.message : error));
+  }, Math.max(1000, config.announceIntervalMs));
+  announcer.unref();
+
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`[voice-server] ${signal}: apagando...`);
+    clearInterval(announcer);
     try {
       await server.stop();
       await backend.shutdown();

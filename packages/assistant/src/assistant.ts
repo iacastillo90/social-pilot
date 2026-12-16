@@ -1,6 +1,8 @@
+import type { Planner } from "@social-pilot/core";
+
 import { Conversation, summarize, type ConversationChannel, type ConversationLimits, type ConversationSummary } from "./conversation.js";
 import type { LlmClient, ToolDefinition } from "./llm/types.js";
-import { createToolPolicy, type ToolDecision, type ToolPolicy } from "./policy.js";
+import { createToolPolicy, withOverrides, type ToolDecision, type ToolPolicy } from "./policy.js";
 import { buildSystemPrompt, type PromptContext } from "./prompt.js";
 import { ConversationNotFoundError, type ConversationRepository } from "./store.js";
 import { toToolDefinition, type ToolInfo, type ToolProvider } from "./tools.js";
@@ -15,6 +17,11 @@ export type AssistantOptions = {
   limits?: Partial<ConversationLimits>;
   maxToolRounds?: number;
   systemPrompt?: (context: PromptContext) => string;
+  /**
+   * Organizador de la persona: su memoria de largo plazo entra al prompt y sus
+   * decisiones de Ajustes sobre cada herramienta se aplican en cada turno.
+   */
+  planner?: Planner;
   /** Cuánto se reutiliza la lista de herramientas antes de volver a pedirla (default 60 s). */
   toolsTtlMs?: number;
   now?: () => Date;
@@ -64,9 +71,22 @@ export class Assistant {
   }
 
   /** Herramientas que ve el modelo, con la decisión de la política para cada una. */
-  async describeTools(): Promise<Array<ToolInfo & { decision: ToolDecision }>> {
-    const tools = await this.listTools();
-    return tools.map((tool) => ({ ...tool, decision: this.policy.decide(tool) }));
+  async describeTools(): Promise<Array<ToolInfo & { decision: ToolDecision; defaultDecision: ToolDecision }>> {
+    const [tools, policy] = await Promise.all([this.listTools(), this.currentPolicy()]);
+    return tools.map((tool) => ({ ...tool, decision: policy.decide(tool), defaultDecision: this.policy.decide(tool) }));
+  }
+
+  /** La política base con lo que la persona fijó en Ajustes encima. */
+  private async currentPolicy(): Promise<ToolPolicy> {
+    if (!this.options.planner) return this.policy;
+    const overrides = await this.options.planner.toolDecisions.get().catch(() => ({}));
+    return Object.keys(overrides).length ? withOverrides(this.policy, overrides) : this.policy;
+  }
+
+  private async memory(): Promise<string[]> {
+    if (!this.options.planner) return [];
+    const entries = await this.options.planner.memory.list().catch(() => []);
+    return entries.map((m) => m.text);
   }
 
   private async runRespond(id: string, input: RespondInput): Promise<RespondResult> {
@@ -80,20 +100,20 @@ export class Assistant {
     }
     const conversation = new Conversation(record, this.options.limits);
 
-    const tools = await this.listTools(input.signal);
-    const visible: ToolDefinition[] = tools.filter((tool) => this.policy.decide(tool) !== "deny").map(toToolDefinition);
+    const [tools, policy, memory] = await Promise.all([this.listTools(input.signal), this.currentPolicy(), this.memory()]);
+    const visible: ToolDefinition[] = tools.filter((tool) => policy.decide(tool) !== "deny").map(toToolDefinition);
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     const promptFor = this.options.systemPrompt ?? buildSystemPrompt;
 
     const reply = await runTurn({
       conversation,
-      systemPrompt: promptFor({ now: now(), timeZone: this.options.timeZone ?? "UTC", channel: record.channel }),
+      systemPrompt: promptFor({ now: now(), timeZone: this.options.timeZone ?? "UTC", channel: record.channel, memory }),
       userText: input.text || (input.confirmation === "approve" ? "Sí, confirmo." : "No, cancelalo."),
       llm: this.options.llm,
       tools: visible,
       decide: (name) => {
         const tool = byName.get(name);
-        return tool ? this.policy.decide(tool) : "deny";
+        return tool ? policy.decide(tool) : "deny";
       },
       callTool: (name, args, options) => this.options.tools.callTool(name, args, options),
       confirmation: input.confirmation,

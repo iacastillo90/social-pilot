@@ -14,6 +14,7 @@ describe("loadVoiceServerRuntimeConfig", () => {
       mcpHttpUrl: "http://127.0.0.1:8788/mcp",
       allowedOrigins: [],
       sttChunkMs: 2000,
+      announceIntervalMs: 15000,
     });
   });
 
@@ -32,6 +33,7 @@ describe("loadVoiceServerRuntimeConfig", () => {
       mcpHttpUrl: "http://mcp-http:8788/mcp",
       allowedOrigins: ["http://localhost:8090", "https://panel.example.com"],
       sttChunkMs: 0,
+      announceIntervalMs: 15000,
     });
   });
 
