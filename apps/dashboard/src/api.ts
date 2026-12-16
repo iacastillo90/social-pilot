@@ -281,11 +281,16 @@ export const api = {
   /* ---------- Asistente ---------- */
   chat: {
     list: () =>
-      request<{ conversations: ConversationSummary[] }>("/conversations?channel=chat&limit=50").then((r) => r.conversations),
+      request<{ conversations: ConversationSummary[] }>("/conversations?limit=50").then((r) => r.conversations),
     get: (id: string) => request<ConversationView>(`/conversations/${encodeURIComponent(id)}`),
     remove: (id: string) => request<{ ok: boolean }>(`/conversations/${encodeURIComponent(id)}`, { method: "DELETE" }),
     tools: () => request<{ tools: AssistantTool[] }>("/assistant/tools").then((r) => r.tools),
     send: streamChat,
+  },
+
+  /* ---------- Voz ---------- */
+  voice: {
+    session: () => request<VoiceSession>("/voice/session", { method: "POST", body: "{}" }),
   },
 
   /* ---------- Profile ---------- */
@@ -526,3 +531,30 @@ async function streamChat(body: ChatRequest, onEvent: (event: ChatEvent) => void
     if (event) onEvent(event);
   });
 }
+
+/* ---------- Voz (WebSocket, protocolo v1) ---------- */
+
+export type VoiceSession = { ticket: string | null; expiresAt: string; path: string };
+
+export type VoiceState = "idle" | "listening" | "thinking" | "speaking";
+
+export type VoiceMetrics = { sttMs: number; firstTextMs: number; firstAudioMs: number | null; totalMs: number; sttChunks: number };
+
+/** Mensajes JSON que manda el servidor de voz (el audio llega en binario). */
+export type VoiceServerMessage =
+  | { type: "auth_ok"; sessionId: string; protocol?: number; features?: string[] }
+  | { type: "auth_error"; reason: string }
+  | { type: "ready" }
+  | { type: "state"; state: VoiceState }
+  | { type: "transcription"; text: string; confidence: number }
+  | { type: "conversation"; id: string }
+  | { type: "response_delta"; text: string }
+  | { type: "response_text"; text: string }
+  | { type: "tool"; id: string; name: string; status: "running" | "ok" | "error" }
+  | { type: "confirmation_required"; tool: string; args: Record<string, unknown> }
+  | { type: "audio_start"; sampleRate: number; format: "pcm16" }
+  | { type: "audio_end" }
+  | { type: "audio_stop" }
+  | ({ type: "metrics" } & VoiceMetrics)
+  | { type: "pong" }
+  | { type: "error"; code: string; message: string };

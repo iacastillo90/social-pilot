@@ -31,6 +31,20 @@ server {
     client_max_body_size 20m;
   }
 
+  # WebSocket de voz del dashboard (perfil voice). Sin ese perfil responde 502 y
+  # el dashboard lo avisa. El navegador entra con un pase de /api/voice/session.
+  set $voice_upstream http://voice:8790;
+
+  location = /voice {
+    proxy_pass $voice_upstream;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 1h;
+    proxy_send_timeout 1h;
+  }
+
   location / {
     try_files $uri /index.html;
   }

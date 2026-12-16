@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUp, CircleAlert, CircleCheck, LoaderCircle, MessageSquarePlus, ShieldQuestion, Square, Trash2 } from "lucide-react";
+import { ArrowUp, CircleAlert, CircleCheck, LoaderCircle, MessageSquarePlus, Mic, MicOff, ShieldQuestion, Square, Trash2 } from "lucide-react";
 
 import { api, ApiError, type Action, type ChatMessageView, type ChatRequest, type ChatToolView, type ConversationSummary } from "./api";
-import { applyChatEvent, EMPTY_CHAT, fromConversation, startTurn, toolLabel, type ChatState } from "./chat-state";
+import { applyChatEvent, applyVoiceMessage, EMPTY_CHAT, fromConversation, startTurn, toolLabel, type ChatState } from "./chat-state";
 import { ErrorNote, Pill, useLoad, type ToastFn } from "./ui";
+import { VoiceClient, type VoiceStatus } from "./voice";
+
+const VOICE_LABEL: Record<VoiceStatus, string> = {
+  off: "",
+  connecting: "Conectando el micrófono…",
+  idle: "Micrófono listo",
+  listening: "Te escucho",
+  thinking: "Pensando…",
+  speaking: "Hablando… (habla encima para interrumpir)",
+};
 
 const SUGGESTIONS = [
   "¿Cuántas publicaciones me quedan hoy?",
@@ -29,6 +39,10 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
   /** Id que acaba de crear este mismo turno: al cambiar la URL no hay que recargarlo. */
   const ownIdRef = useRef<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const voiceRef = useRef<VoiceClient | null>(null);
+  /** Hubo un turno de voz desde la última recarga del historial. */
+  const voiceTurnRef = useRef(false);
+  const [voice, setVoice] = useState<VoiceStatus>("off");
 
   const list = useLoad(api.chat.list, 15000);
   const actions = useLoad(api.actions, 10000);
@@ -50,11 +64,18 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
   useEffect(() => {
     if (sub && sub === ownIdRef.current) return;
     abortRef.current?.abort();
+    voiceRef.current?.stop();
     if (sub) void loadConversation(sub);
     else setState(EMPTY_CHAT);
   }, [sub, loadConversation]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      voiceRef.current?.stop();
+    },
+    [],
+  );
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
@@ -106,6 +127,55 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
     [busy, list, actions, onChanged],
   );
 
+  /** Vuelve al historial guardado (con los borradores y sus ids) después de un turno de voz. */
+  const syncAfterVoice = useCallback(
+    async (id: string | null) => {
+      if (id) {
+        const saved = await api.chat.get(id).catch(() => null);
+        if (saved) setState((s) => (s.draft ? s : { ...fromConversation(saved), error: s.error }));
+      }
+      void list.reload();
+      void actions.reload();
+      onChanged();
+    },
+    [list, actions, onChanged],
+  );
+
+  const conversationRef = useRef<string | null>(null);
+  conversationRef.current = state.conversationId;
+
+  const startVoice = async () => {
+    if (voiceRef.current || busy) return;
+    const client = new VoiceClient({
+      onStatus: setVoice,
+      onMessage: (msg) => {
+        if (msg.type === "conversation" && msg.id !== conversationRef.current) {
+          ownIdRef.current = msg.id;
+          go(msg.id);
+        }
+        if (msg.type === "state" && msg.state === "thinking") voiceTurnRef.current = true;
+        setState((s) => applyVoiceMessage(s, msg));
+        if (msg.type === "state" && (msg.state === "listening" || msg.state === "idle") && voiceTurnRef.current) {
+          voiceTurnRef.current = false;
+          void syncAfterVoice(conversationRef.current);
+        }
+      },
+      onEnd: (error) => {
+        if (voiceRef.current === client) voiceRef.current = null;
+        if (error) toast(error, { tone: "error" });
+      },
+    });
+    voiceRef.current = client;
+    try {
+      await client.start(state.conversationId);
+    } catch (e) {
+      voiceRef.current = null;
+      toast((e as Error).message, { tone: "error" });
+    }
+  };
+
+  const stopVoice = () => voiceRef.current?.stop();
+
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     const text = input.trim();
@@ -122,7 +192,8 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
   };
 
   const decide = (confirmation: "approve" | "reject") => {
-    if (state.conversationId) void send({ conversationId: state.conversationId, confirmation });
+    if (voiceRef.current) voiceRef.current.confirm(confirmation);
+    else if (state.conversationId) void send({ conversationId: state.conversationId, confirmation });
   };
 
   const remove = async (c: ConversationSummary) => {
@@ -150,7 +221,10 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
           {(list.data ?? []).map((c) => (
             <li key={c.id} className={c.id === state.conversationId ? "on" : ""}>
               <a href={`#/asistente/${c.id}`} aria-current={c.id === state.conversationId ? "page" : undefined}>
-                <b>{c.title || "Sin título"}</b>
+                <b>
+                  {c.channel === "voice" && <Mic size={13} aria-label="Por voz" />}
+                  {c.title || "Sin título"}
+                </b>
                 <small>{new Date(c.updatedAt).toLocaleString("es", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small>
               </a>
               <button type="button" className="icon-btn" aria-label={`Borrar "${c.title}"`} onClick={() => void remove(c)}>
@@ -189,7 +263,7 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
           ))}
           {state.draft && <Message message={state.draft} actions={actionsById} toast={toast} writing onChanged={() => void actions.reload()} />}
 
-          {state.pending && !busy && (
+          {state.pending && !busy && voice !== "thinking" && voice !== "speaking" && (
             <div className="chat-confirm" role="group" aria-label="El asistente pide tu permiso">
               <ShieldQuestion size={18} />
               <div>
@@ -217,6 +291,18 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
           <div ref={endRef} />
         </div>
 
+        {voice !== "off" && (
+          <div className={`chat-voice ${voice}`} role="status" aria-live="polite">
+            <span className="chat-voice-dot" aria-hidden="true" />
+            <span>{VOICE_LABEL[voice]}</span>
+            {(voice === "thinking" || voice === "speaking") && (
+              <button type="button" className="btn ghost sm" onClick={() => voiceRef.current?.cancel()}>
+                Interrumpir
+              </button>
+            )}
+          </div>
+        )}
+
         <form className="chat-compose" onSubmit={submit}>
           <label htmlFor="chat-input" className="sr">
             Mensaje para el asistente
@@ -226,16 +312,26 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
             rows={1}
             value={input}
             maxLength={8000}
-            placeholder="Escribe un mensaje"
+            disabled={voice !== "off"}
+            placeholder={voice === "off" ? "Escribe un mensaje" : "Modo voz: apaga el micrófono para escribir"}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKey}
           />
+          {voice === "off" ? (
+            <button type="button" className="btn ghost" aria-label="Hablar con el asistente" title="Hablar" disabled={busy} onClick={() => void startVoice()}>
+              <Mic size={18} />
+            </button>
+          ) : (
+            <button type="button" className="btn ghost on" aria-label="Apagar el micrófono" title="Apagar el micrófono" onClick={stopVoice}>
+              <MicOff size={18} />
+            </button>
+          )}
           {busy ? (
             <button type="button" className="btn ghost" aria-label="Detener respuesta" onClick={() => abortRef.current?.abort()}>
               <Square size={16} />
             </button>
           ) : (
-            <button className="btn primary" aria-label="Enviar" disabled={!input.trim()}>
+            <button className="btn primary" aria-label="Enviar" disabled={!input.trim() || voice !== "off"}>
               <ArrowUp size={18} />
             </button>
           )}

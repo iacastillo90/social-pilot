@@ -26,8 +26,8 @@ export class PiperTTS {
   private options: PiperTTSOptions;
   private piperPath: string;
   private modelsDir: string;
-  private currentProcess: ChildProcess | null = null;
-  private isSpeaking = false;
+  /** Procesos en curso: puede haber varias sesiones hablando a la vez. */
+  private readonly processes = new Set<ChildProcess>();
   private cachedSampleRate: number | null = null;
 
   constructor(options: PiperTTSOptions) {
@@ -37,8 +37,6 @@ export class PiperTTS {
   }
 
   async speak(text: string, options: PiperSpeakOptions = {}): Promise<TTSResult> {
-    this.stop();
-
     const { voice } = this.options.config;
     const modelPath = join(this.modelsDir, `${voice}.onnx`);
     const configPath = join(this.modelsDir, `${voice}.onnx.json`);
@@ -66,17 +64,13 @@ export class PiperTTS {
       let bytes = 0;
 
       const proc = spawn(this.piperPath, args, { stdio: ['pipe', 'pipe', 'pipe'] });
-      this.currentProcess = proc;
-      this.isSpeaking = true;
+      this.processes.add(proc);
 
       let onAbort: () => void = () => {};
 
       const cleanup = (): void => {
         signal?.removeEventListener('abort', onAbort);
-        if (this.currentProcess === proc) {
-          this.currentProcess = null;
-          this.isSpeaking = false;
-        }
+        this.processes.delete(proc);
       };
 
       const finish = (action: () => void): void => {
@@ -151,16 +145,14 @@ export class PiperTTS {
     return this.cachedSampleRate ?? DEFAULT_SAMPLE_RATE;
   }
 
+  /** Corta toda síntesis en curso (al apagar). Cada sesión corta la suya con su `signal`. */
   stop(): void {
-    if (this.currentProcess) {
-      this.currentProcess.kill('SIGTERM');
-      this.currentProcess = null;
-    }
-    this.isSpeaking = false;
+    for (const proc of this.processes) proc.kill('SIGTERM');
+    this.processes.clear();
   }
 
   isActive(): boolean {
-    return this.isSpeaking;
+    return this.processes.size > 0;
   }
 
   async getVoices(): Promise<Array<{ id: string; name: string; lang: string }>> {

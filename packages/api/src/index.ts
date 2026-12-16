@@ -13,6 +13,7 @@ import {
 import { createInProcessToolProvider } from "@social-pilot/mcp-server";
 
 import { chatRequestSchema, presentConversation, streamChatTurn } from "./chat.js";
+import type { VoiceSessionIssuer } from "./voice.js";
 import { createLlmClient, LlmError, type LlmClient } from "./llm.js";
 import { createPersonaService, PersonaError } from "./persona.js";
 import { createResearcher, ResearchError, type ResearchDeps } from "./research.js";
@@ -81,6 +82,8 @@ export type ApiDependencies = {
   assistantTools?: ToolProvider | undefined;
   /** Zona horaria del prompt del asistente. */
   timeZone?: string | undefined;
+  /** Emite pases para el WebSocket de voz. Sin esto, POST /api/voice/session responde 501. */
+  voiceSessions?: VoiceSessionIssuer | undefined;
 };
 
 class HttpError extends Error {
@@ -773,6 +776,12 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       }
     }
 
+    if (method === "POST" && url.pathname === "/api/voice/session") {
+      if (!deps.voiceSessions) throw new HttpError(501, "La voz no está configurada en esta API.");
+      send(res, 200, await deps.voiceSessions());
+      return;
+    }
+
     if (method === "GET" && url.pathname === "/api/assistant/tools") {
       send(res, 200, { tools: await requireChat().assistant.describeTools() });
       return;
@@ -897,3 +906,4 @@ export * from "./persona.js";
 export * from "./research.js";
 export * from "./media.js";
 export * from "./auth.js";
+export * from "./voice.js";

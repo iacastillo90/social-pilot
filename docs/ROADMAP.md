@@ -54,19 +54,20 @@ Objetivo: que el asistente conozca a la persona y escriba con su voz.
 
 ## Fase 3: chat interno con texto y voz
 
-Estado: **chat de texto del dashboard hecho; voz del dispositivo integrada en Docker; micrófono del
-dashboard pendiente**. El perfil `voice` ejecuta `packages/voice-server` (WebSocket con token, control de
+Estado: **hecha**. Chat de texto y micrófono del dashboard sobre el mismo núcleo; voz del dispositivo
+con protocolo v1 (VAD en el servidor, transcripción por trozos, voz frase por frase y métricas de
+latencia). El perfil `voice` ejecuta `packages/voice-server` (WebSocket con token, control de
 `Origin`, solo PCM16) y `packages/voice-backend` (whisper.cpp, LLM con herramientas MCP, Piper). La voz y el
 chat comparten el núcleo `packages/assistant`: un solo cliente LLM, conversaciones guardadas y la misma
 política de acciones. El chat (vista **Asistente**) responde en streaming por SSE, muestra las herramientas
 que usa, y los borradores que crea se aprueban o rechazan ahí mismo contra la cola real. Publicar pide un
-botón explícito o un "sí". La capa de voz del navegador quedó archivada en `archive/voice`; el plan la
-reemplaza por el micrófono del dashboard sobre el mismo WebSocket.
+botón explícito o un "sí". El micrófono del dashboard (botón en **Asistente**) usa el mismo WebSocket con
+un pase de 5 minutos; la capa de voz anterior del navegador queda archivada en `archive/voice`.
 
 Objetivo: hablar con el asistente desde el dashboard.
 
 - Panel de chat en el dashboard con historial guardado (hecho).
-- Botón de micrófono: voz a texto, respuesta en streaming y texto a voz, con interrupción (barge-in).
+- Botón de micrófono: voz a texto, respuesta en streaming y texto a voz, con interrupción (barge-in) (hecho).
 - El chat puede pedir borradores, pero las acciones con efecto siguen pasando por la cola de aprobación,
   que se puede resolver desde el mismo chat con un botón explícito.
 

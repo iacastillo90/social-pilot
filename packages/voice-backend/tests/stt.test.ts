@@ -50,3 +50,30 @@ describe("WhisperCppSTT", () => {
     await expect(stt.start()).rejects.toThrow(/grabación local/i);
   });
 });
+
+describe("WhisperCppSTT cancelación", () => {
+  it("kills whisper.cpp when the turn is cancelled", async () => {
+    const fs = await import("node:fs/promises");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "whisper-test-"));
+    const binary = path.join(dir, "fake-whisper");
+    await fs.writeFile(binary, "#!/bin/sh\nsleep 5\n", "utf8");
+    await fs.chmod(binary, 0o755);
+    const model = path.join(dir, "model.bin");
+    await fs.writeFile(model, "");
+    try {
+      const stt = new WhisperCppSTT({
+        config: { engine: "whisper-cpp", model: "base", language: "es-AR", binaryPath: binary, modelPath: model },
+      });
+      const controller = new AbortController();
+      const pending = stt.transcribeBuffer(Buffer.alloc(320), 16000, controller.signal);
+      setTimeout(() => controller.abort(), 50);
+      const started = Date.now();
+      await expect(pending).rejects.toThrow(/cancelada/);
+      expect(Date.now() - started).toBeLessThan(2000);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+});

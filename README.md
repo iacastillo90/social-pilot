@@ -1,6 +1,6 @@
 # social-pilot
 
-**Estado**: Fases 1 y 2 del [roadmap](docs/ROADMAP.md) implementadas sobre LinkedIn: servidor MCP (stdio y HTTP), API HTTP, dashboard web y Docker, con cupos, auditoría, cola de aprobación humana y adapter oficial con OAuth 2.0. La voz corre en Docker (perfil `voice`: WebSocket para el ESP32-S3, whisper.cpp, LLM con herramientas MCP y Piper); el dashboard tiene un chat de texto con el asistente (vista **Asistente**); el micrófono del dashboard está en curso (ver el roadmap).
+**Estado**: Fases 1 y 2 del [roadmap](docs/ROADMAP.md) implementadas sobre LinkedIn: servidor MCP (stdio y HTTP), API HTTP, dashboard web y Docker, con cupos, auditoría, cola de aprobación humana y adapter oficial con OAuth 2.0. La voz corre en Docker (perfil `voice`: WebSocket para el ESP32-S3, whisper.cpp, LLM con herramientas MCP y Piper); el dashboard tiene el chat con el asistente (vista **Asistente**), por texto o con el micrófono.
 
 ## Qué es
 
@@ -24,7 +24,7 @@ packages/
 ├── api/           # API HTTP del dashboard (node:http, sin framework)
 ├── assistant/     # Núcleo del asistente: cliente LLM único (OpenAI y Anthropic, herramientas, streaming), conversaciones guardadas y política de acciones
 ├── voice-backend/ # STT (whisper.cpp) y TTS (Piper) alrededor del núcleo del asistente
-├── voice-server/  # WebSocket para el ESP32-S3 (auth, wake word, audio PCM)
+├── voice-server/  # WebSocket de voz para el ESP32-S3 y el dashboard (protocolo v1, VAD, TTS por frase)
 apps/
 ├── dashboard/     # Dashboard web (React + Vite, diseño de mac-talento360-demo, tema claro/oscuro), servido por nginx en Docker
 archive/           # Código retirado del workspace activo (capa de voz del navegador)
@@ -72,8 +72,10 @@ docker compose --profile minio up --build -d
 El perfil `voice` levanta `mcp-http` y `freellmapi` junto con el servidor de voz. La imagen incluye
 `whisper.cpp` y el modelo `ggml-base` para transcribir el PCM del dispositivo sin depender del
 micrófono del host, y `Piper` con la voz `es_AR-daniela-high` para devolver la respuesta como audio
-(`audio_start` → PCM 16-bit → `audio_end`). Si el dispositivo vuelve a hablar, el servidor corta la
-síntesis en curso (barge-in). Si preferís otro proveedor de LLM, configuralo en **Ajustes > Asistente**:
+frase por frase mientras el modelo escribe. Con el protocolo v1 el servidor detecta cuándo terminaste de
+hablar (VAD), transcribe por trozos y corta el audio si hablas encima (barge-in); cada turno deja sus
+latencias en el log. El botón de micrófono de **Asistente** habla con el mismo servidor a través de nginx
+(`/voice`) con un pase de 5 minutos; el navegador nunca ve el token del dispositivo. Si preferís otro proveedor de LLM, configuralo en **Ajustes > Asistente**:
 el servidor de voz lee la misma configuración cifrada.
 
 Sin `LINKEDIN_ACCESS_TOKEN` todo funciona salvo publicar: el dashboard lo indica y la ejecución devuelve un

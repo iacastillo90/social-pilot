@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { ChatEvent } from "../src/api";
-import { applyChatEvent, EMPTY_CHAT, startTurn, toolLabel, type ChatState } from "../src/chat-state";
+import type { ChatEvent, VoiceServerMessage } from "../src/api";
+import { applyChatEvent, applyVoiceMessage, EMPTY_CHAT, startTurn, toolLabel, type ChatState } from "../src/chat-state";
 
 function run(state: ChatState, events: ChatEvent[]): ChatState {
   return events.reduce((s, e) => applyChatEvent(s, e, new Date("2026-12-16T10:00:00Z")), state);
@@ -55,5 +55,47 @@ describe("chat state", () => {
   it("labels known tools in Spanish and falls back to the name", () => {
     expect(toolLabel("linkedin_draft_post")).toBe("Preparé un borrador de publicación");
     expect(toolLabel("calendar_list")).toBe("calendar list");
+  });
+});
+
+describe("voice messages in the chat", () => {
+  it("shows a spoken turn: transcript, streamed answer, tools and close", () => {
+    let s = EMPTY_CHAT;
+    const steps: VoiceServerMessage[] = [
+      { type: "state", state: "listening" },
+      { type: "state", state: "thinking" },
+      { type: "transcription", text: "¿Qué tengo pendiente?", confidence: 0.9 },
+      { type: "conversation", id: "conv_voice_1" },
+      { type: "tool", id: "t1", name: "linkedin_list_pending_actions", status: "running" },
+      { type: "tool", id: "t1", name: "linkedin_list_pending_actions", status: "ok" },
+      { type: "response_delta", text: "Tienes " },
+      { type: "response_delta", text: "un borrador." },
+      { type: "state", state: "speaking" },
+      { type: "response_text", text: "Tienes un borrador." },
+    ];
+    for (const m of steps) s = applyVoiceMessage(s, m);
+    expect(s.conversationId).toBe("conv_voice_1");
+    expect(s.draft).toMatchObject({ content: "Tienes un borrador.", tools: [{ id: "t1", status: "ok" }] });
+
+    s = applyVoiceMessage(s, { type: "state", state: "listening" });
+    expect(s.draft).toBeNull();
+    expect(s.messages).toEqual([
+      { role: "user", content: "¿Qué tengo pendiente?" },
+      { role: "assistant", content: "Tienes un borrador.", tools: [{ id: "t1", name: "linkedin_list_pending_actions", status: "ok" }] },
+    ]);
+  });
+
+  it("drops a turn that was only noise and keeps confirmations for the buttons", () => {
+    let s = applyVoiceMessage(EMPTY_CHAT, { type: "state", state: "thinking" });
+    s = applyVoiceMessage(s, { type: "transcription", text: "", confidence: 0.9 });
+    expect(s.draft).toBeNull();
+    s = applyVoiceMessage(s, { type: "state", state: "listening" });
+    expect(s.messages).toEqual([]);
+
+    const now = new Date("2026-12-16T10:00:00Z");
+    s = applyVoiceMessage(s, { type: "confirmation_required", tool: "linkedin_execute_approved", args: { actionId: "a1" } }, now);
+    expect(s.pending).toEqual({ tool: "linkedin_execute_approved", args: { actionId: "a1" }, requestedAt: now.toISOString() });
+    s = applyVoiceMessage(s, { type: "state", state: "thinking" });
+    expect(s.pending).toBeNull();
   });
 });

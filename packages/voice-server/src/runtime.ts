@@ -1,7 +1,9 @@
-import { parseList, resolveAccessToken } from '@social-pilot/core';
+import { parseList, resolveAccessToken, VOICE_TICKET_SUBJECT, VOICE_TOKEN_FILE } from '@social-pilot/core';
 
-export const VOICE_TOKEN_FILE = 'voice.token';
+export { VOICE_TICKET_SUBJECT, VOICE_TOKEN_FILE };
+
 export const MCP_HTTP_TOKEN_FILE = 'mcp-http.token';
+
 
 export type VoiceServerRuntimeConfig = {
   port: number;
@@ -9,6 +11,8 @@ export type VoiceServerRuntimeConfig = {
   mcpHttpUrl: string;
   /** Orígenes de navegador aceptados en el WebSocket; el ESP32 no manda Origin. */
   allowedOrigins: string[];
+  /** Trozo mínimo (ms) para transcribir mientras la persona habla; 0 lo desactiva. */
+  sttChunkMs: number;
 };
 
 export type VoiceServerSecrets = {
@@ -29,6 +33,13 @@ function parsePort(raw: string | undefined, fallback: number, name: string): num
   return port;
 }
 
+function parseMs(raw: string | undefined, fallback: number, name: string): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0 || value > 60_000) throw new Error(`${name} inválido: ${raw}`);
+  return value;
+}
+
 export function loadVoiceServerRuntimeConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): VoiceServerRuntimeConfig {
@@ -37,6 +48,7 @@ export function loadVoiceServerRuntimeConfig(
     host: env.VOICE_HOST?.trim() || '0.0.0.0',
     mcpHttpUrl: env.MCP_HTTP_URL?.trim() || 'http://127.0.0.1:8788/mcp',
     allowedOrigins: parseList(env.VOICE_ALLOWED_ORIGINS),
+    sttChunkMs: parseMs(env.VOICE_STT_CHUNK_MS, 2000, 'VOICE_STT_CHUNK_MS'),
   };
 }
 

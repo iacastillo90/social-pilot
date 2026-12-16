@@ -13,6 +13,7 @@ describe("loadVoiceServerRuntimeConfig", () => {
       host: "0.0.0.0",
       mcpHttpUrl: "http://127.0.0.1:8788/mcp",
       allowedOrigins: [],
+      sttChunkMs: 2000,
     });
   });
 
@@ -23,18 +24,21 @@ describe("loadVoiceServerRuntimeConfig", () => {
         VOICE_HOST: "127.0.0.1",
         MCP_HTTP_URL: "http://mcp-http:8788/mcp",
         VOICE_ALLOWED_ORIGINS: "http://localhost:8090, https://panel.example.com",
+        VOICE_STT_CHUNK_MS: "0",
       }),
     ).toEqual({
       port: 9000,
       host: "127.0.0.1",
       mcpHttpUrl: "http://mcp-http:8788/mcp",
       allowedOrigins: ["http://localhost:8090", "https://panel.example.com"],
+      sttChunkMs: 0,
     });
   });
 
   it("rejects invalid ports", () => {
     expect(() => loadVoiceServerRuntimeConfig({ VOICE_PORT: "0" })).toThrow(/VOICE_PORT/);
     expect(() => loadVoiceServerRuntimeConfig({ VOICE_PORT: "abc" })).toThrow(/VOICE_PORT/);
+    expect(() => loadVoiceServerRuntimeConfig({ VOICE_STT_CHUNK_MS: "-5" })).toThrow(/VOICE_STT_CHUNK_MS/);
   });
 });
 

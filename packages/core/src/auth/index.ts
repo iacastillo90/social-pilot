@@ -122,3 +122,43 @@ function hostName(host: string): string {
   const colon = value.lastIndexOf(":");
   return colon === -1 ? value : value.slice(0, colon);
 }
+
+/** Archivo del token de los dispositivos de voz, en el almacenamiento de datos. */
+export const VOICE_TOKEN_FILE = "voice.token";
+/** `sub` de los pases que firma la API para que el dashboard abra el WebSocket de voz. */
+export const VOICE_TICKET_SUBJECT = "voice-dashboard";
+
+/** Pase de corta duración para entrar a un servicio sin entregar su token permanente. */
+export type AccessTicket = { sub: string; exp: number };
+
+const TICKET_PREFIX = "v1";
+
+function ticketSignature(secret: string, body: string): string {
+  return crypto.createHmac("sha256", secret).update(`${TICKET_PREFIX}.${body}`).digest("base64url");
+}
+
+/**
+ * Firma un pase con el secreto del servicio (por ejemplo, `voice.token`). Lo usa
+ * el dashboard para abrir el WebSocket de voz: el navegador nunca ve el token
+ * del dispositivo y el pase vence solo.
+ */
+export function createAccessTicket(secret: string, sub: string, ttlMs: number, now = Date.now()): { ticket: string; expiresAt: string } {
+  const exp = now + ttlMs;
+  const body = Buffer.from(JSON.stringify({ sub, exp } satisfies AccessTicket)).toString("base64url");
+  return { ticket: `${TICKET_PREFIX}.${body}.${ticketSignature(secret, body)}`, expiresAt: new Date(exp).toISOString() };
+}
+
+/** Verifica un pase: firma en tiempo constante y vencimiento. Devuelve undefined si no vale. */
+export function verifyAccessTicket(secret: string, ticket: unknown, now = Date.now()): AccessTicket | undefined {
+  if (typeof ticket !== "string") return undefined;
+  const [prefix, body, signature] = ticket.split(".");
+  if (prefix !== TICKET_PREFIX || !body || !signature) return undefined;
+  if (!safeTokenEqual(ticketSignature(secret, body), signature)) return undefined;
+  try {
+    const parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as Partial<AccessTicket>;
+    if (typeof parsed.sub !== "string" || typeof parsed.exp !== "number" || parsed.exp <= now) return undefined;
+    return { sub: parsed.sub, exp: parsed.exp };
+  } catch {
+    return undefined;
+  }
+}

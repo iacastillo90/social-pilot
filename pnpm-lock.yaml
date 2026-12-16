@@ -328,6 +328,9 @@ importers:
 
   packages/voice-server:
     dependencies:
+      '@social-pilot/assistant':
+        specifier: workspace:*
+        version: link:../assistant
       '@social-pilot/core':
         specifier: workspace:*
         version: link:../core

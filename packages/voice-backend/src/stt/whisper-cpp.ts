@@ -54,7 +54,7 @@ export class WhisperCppSTT {
     return language;
   }
 
-  async transcribeBuffer(pcm: Buffer, sampleRate = 16000): Promise<STTResult> {
+  async transcribeBuffer(pcm: Buffer, sampleRate = 16000, signal?: AbortSignal): Promise<STTResult> {
     if (pcm.length === 0) {
       throw new Error('No hay audio para transcribir.');
     }
@@ -78,6 +78,7 @@ export class WhisperCppSTT {
           '-np',
         ],
         this.options.config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+        signal,
       );
 
       const raw = JSON.parse(await fs.readFile(`${outputBase}.json`, 'utf8')) as unknown;
@@ -159,8 +160,12 @@ async function assertAccessible(target: string, label: string): Promise<void> {
   }
 }
 
-function runCommand(command: string, args: string[], timeoutMs: number): Promise<void> {
+function runCommand(command: string, args: string[], timeoutMs: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
     const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';
 
@@ -168,6 +173,14 @@ function runCommand(command: string, args: string[], timeoutMs: number): Promise
       child.kill('SIGKILL');
       reject(new Error(`whisper.cpp excedió el tiempo límite (${timeoutMs} ms).`));
     }, timeoutMs);
+    // La persona volvió a hablar o se desconectó: no tiene sentido terminar esta transcripción.
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      child.kill('SIGKILL');
+      reject(abortError());
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    child.on('close', () => signal?.removeEventListener('abort', onAbort));
 
     child.stderr?.on('data', (chunk: Buffer) => {
       stderr += chunk.toString();
@@ -187,6 +200,12 @@ function runCommand(command: string, args: string[], timeoutMs: number): Promise
       }
     });
   });
+}
+
+function abortError(): Error {
+  const error = new Error('Transcripción cancelada');
+  error.name = 'AbortError';
+  return error;
 }
 
 export function createWhisperCppSTT(options: WhisperCppSTTOptions): WhisperCppSTT {
