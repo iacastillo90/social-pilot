@@ -154,6 +154,22 @@ const TOOL_DESCRIPTIONS: Record<keyof ToolHandlers, string> = {
   linkedin_execute_approved: "Execute an action a human already approved",
 };
 
+/**
+ * Pistas MCP para los clientes (y para la política del asistente): qué
+ * herramientas solo leen y cuál publica de verdad.
+ */
+export const TOOL_ANNOTATIONS: Record<keyof ToolHandlers, { readOnlyHint: boolean; destructiveHint?: boolean; openWorldHint?: boolean }> = {
+  linkedin_get_quota_status: { readOnlyHint: true },
+  linkedin_get_persona: { readOnlyHint: true },
+  linkedin_list_pending_actions: { readOnlyHint: true },
+  // Los borradores no publican: crean una acción pendiente o un texto para el humano.
+  linkedin_draft_post: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  linkedin_draft_message_reply: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  linkedin_draft_profile_update: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  // Publica en la red lo que un humano ya aprobó.
+  linkedin_execute_approved: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+};
+
 export function createMcpServer(deps?: ServerDependencies): Server {
   const handlers = createToolHandlers({
     approvalsStore: deps?.approvalsStore ?? createApprovalsStore(),
@@ -171,7 +187,7 @@ export function createMcpServer(deps?: ServerDependencies): Server {
     const contract = TOOL_CONTRACTS[name];
     server.registerTool(
       name,
-      { description: TOOL_DESCRIPTIONS[name], inputSchema: contract.input },
+      { description: TOOL_DESCRIPTIONS[name], inputSchema: contract.input, annotations: TOOL_ANNOTATIONS[name] },
       async (args: unknown) => {
         try {
           return await handlers[name](args ?? {});
@@ -193,3 +209,5 @@ export async function startMcpServer(deps?: ServerDependencies): Promise<Server>
   await server.connect(new StdioServerTransport());
   return server;
 }
+
+export * from "./in-process.js";

@@ -1,6 +1,6 @@
 # social-pilot
 
-**Estado**: Fases 1 y 2 del [roadmap](docs/ROADMAP.md) implementadas sobre LinkedIn: servidor MCP (stdio y HTTP), API HTTP, dashboard web y Docker, con cupos, auditoría, cola de aprobación humana y adapter oficial con OAuth 2.0. La voz corre en Docker (perfil `voice`: WebSocket para el ESP32-S3, whisper.cpp, LLM con herramientas MCP y Piper); el chat de texto y el micrófono del dashboard están en curso (ver el roadmap).
+**Estado**: Fases 1 y 2 del [roadmap](docs/ROADMAP.md) implementadas sobre LinkedIn: servidor MCP (stdio y HTTP), API HTTP, dashboard web y Docker, con cupos, auditoría, cola de aprobación humana y adapter oficial con OAuth 2.0. La voz corre en Docker (perfil `voice`: WebSocket para el ESP32-S3, whisper.cpp, LLM con herramientas MCP y Piper); el dashboard tiene un chat de texto con el asistente (vista **Asistente**); el micrófono del dashboard está en curso (ver el roadmap).
 
 ## Qué es
 
@@ -114,6 +114,7 @@ En **Ajustes** puedes cargar:
 
 ## Cómo se usa el dashboard
 
+- **Asistente**: chat con el asistente. La respuesta aparece mientras se escribe y se ve qué herramientas usa. Puede revisar cupos, leer tu perfil y preparar borradores; cada borrador aparece en el chat con **Aprobar** y **Rechazar**, que usan la misma cola que Hoy. Publicar algo aprobado pide tu permiso con un botón (o respondiendo "sí"). Las conversaciones se guardan y se pueden borrar. Necesita el LLM de **Ajustes > Asistente**.
 - **Hoy**: una sola bandeja con lo que espera tu decisión. Las publicaciones se ven como en LinkedIn y se pueden **editar** antes de aprobar (el texto editado recibe un hash nuevo y queda pendiente). Con LinkedIn conectado, **Aprobar y publicar** hace las dos cosas. Al crear una publicación podés adjuntar una imagen ya subida en **Perfil** (JPEG o PNG); se sube a la Images API de LinkedIn y se referencia en el post. Rechazar pide un motivo opcional. Toda decisión espera 5 segundos con **Deshacer** antes de enviarse. Las respuestas a mensajes y los cambios de perfil se copian, se aplican a mano en LinkedIn y se marcan como hechos.
 - **Calendario**: los próximos 7 días, las publicaciones **programadas** (con *Cancelar programación* y, con LinkedIn conectado, *Publicar ahora*) y el historial de lo publicado, rechazado, vencido o con error, con enlace a LinkedIn.
 - **Programar**: desde Hoy, una publicación se aprueba para una fecha y hora (sugerencias de hoy 18:00, mañana 9:00 y lunes 9:00, o cualquier hora entre 5 minutos y 30 días). Aprobar sigue siendo la decisión humana; a esa hora la API la publica sola si LinkedIn está conectado. Si no lo está, la publicación espera hasta una hora después y luego vence.

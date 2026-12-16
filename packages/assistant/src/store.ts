@@ -76,7 +76,7 @@ export class ConversationRepository {
     await Promise.all(removed.map((id) => fs.rm(this.filePath(id), { force: true })));
   }
 
-  async list(options: { limit?: number; channel?: ConversationChannel } = {}): Promise<ConversationSummary[]> {
+  async list(options: { limit?: number | undefined; channel?: ConversationChannel | undefined } = {}): Promise<ConversationSummary[]> {
     const index = await this.readIndex();
     const filtered = options.channel ? index.filter((entry) => entry.channel === options.channel) : index;
     return filtered.slice(0, options.limit ?? 50);

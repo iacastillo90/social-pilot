@@ -258,6 +258,9 @@ importers:
       '@social-pilot/core':
         specifier: workspace:*
         version: link:../core
+      '@social-pilot/mcp-server':
+        specifier: workspace:*
+        version: link:../mcp-server
       mammoth:
         specifier: ^1.13.1
         version: 1.13.1

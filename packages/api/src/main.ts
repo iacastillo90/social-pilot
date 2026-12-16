@@ -12,8 +12,10 @@ import {
   loadConfig,
 } from "@social-pilot/core";
 
+import { ConversationRepository } from "@social-pilot/assistant";
+
 import { describeDashboardAuth, resolveDashboardAuth } from "./auth.js";
-import { createApiServer, createMediaStore } from "./index.js";
+import { createApiServer, createMediaStore, withMediaImages } from "./index.js";
 
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.HOST ?? "127.0.0.1";
@@ -35,6 +37,7 @@ const stores = {
   draftLog: createDraftLog(),
 };
 
+const config = loadConfig();
 const server = createApiServer({
   ...stores,
   mediaStore,
@@ -44,10 +47,11 @@ const server = createApiServer({
   credentials,
   publicUrl,
   authToken,
+  conversations: new ConversationRepository({ storageDir: config.storageDir }),
+  timeZone: config.timezone,
 });
 
 server.listen(port, host, async () => {
-  const config = loadConfig();
   const publisher = await resolvePublisher().catch(() => undefined);
   console.log(
     `[social-pilot api] listening on http://${host}:${port} · storage ${config.storageDir} · ` +
@@ -58,7 +62,14 @@ server.listen(port, host, async () => {
 });
 
 // Publica lo que el humano aprobó con hora programada. Revisa cada 30 s.
-const scheduler = new ActionService({ ...stores, resolvePublisher });
+// Mismo publisher que la API: resuelve las imágenes del almacén de materiales.
+const scheduler = new ActionService({
+  ...stores,
+  resolvePublisher: async () => {
+    const publisher = await resolvePublisher();
+    return publisher ? withMediaImages(publisher, mediaStore) : undefined;
+  },
+});
 const SCHEDULER_MS = Number(process.env.SOCIAL_PILOT_SCHEDULER_MS ?? 30000);
 const schedulerTimer = setInterval(() => {
   scheduler

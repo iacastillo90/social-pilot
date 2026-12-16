@@ -1,0 +1,380 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { ArrowUp, CircleAlert, CircleCheck, LoaderCircle, MessageSquarePlus, ShieldQuestion, Square, Trash2 } from "lucide-react";
+
+import { api, ApiError, type Action, type ChatMessageView, type ChatRequest, type ChatToolView, type ConversationSummary } from "./api";
+import { applyChatEvent, EMPTY_CHAT, fromConversation, startTurn, toolLabel, type ChatState } from "./chat-state";
+import { ErrorNote, Pill, useLoad, type ToastFn } from "./ui";
+
+const SUGGESTIONS = [
+  "¿Cuántas publicaciones me quedan hoy?",
+  "Escribe un post sobre lo que aprendí esta semana",
+  "¿Qué tengo pendiente de aprobar?",
+];
+
+function go(id: string | null): void {
+  window.location.hash = id ? `#/asistente/${id}` : "#/asistente";
+}
+
+/**
+ * Chat de texto con el asistente. La respuesta llega por SSE mientras se
+ * escribe, se ve qué herramientas usa y, cuando una acción pide permiso, la
+ * decisión es un botón (o un "sí"/"no" escrito): nunca la toma el modelo.
+ */
+export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastFn; onChanged: () => void }) {
+  const [state, setState] = useState<ChatState>(EMPTY_CHAT);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState<Error | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  /** Id que acaba de crear este mismo turno: al cambiar la URL no hay que recargarlo. */
+  const ownIdRef = useRef<string | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  const list = useLoad(api.chat.list, 15000);
+  const actions = useLoad(api.actions, 10000);
+  const actionsById = useMemo(() => new Map((actions.data ?? []).map((a) => [a.id, a])), [actions.data]);
+
+  const loadConversation = useCallback(async (id: string) => {
+    try {
+      setState(fromConversation(await api.chat.get(id)));
+      setLoadError(null);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        go(null);
+        return;
+      }
+      setLoadError(e as Error);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (sub && sub === ownIdRef.current) return;
+    abortRef.current?.abort();
+    if (sub) void loadConversation(sub);
+    else setState(EMPTY_CHAT);
+  }, [sub, loadConversation]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [state.messages.length, state.draft?.content, state.draft?.tools?.length, state.pending]);
+
+  const send = useCallback(
+    async (body: ChatRequest) => {
+      if (busy) return;
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setBusy(true);
+      setState((s) => startTurn(s, body.message ?? ""));
+      let id = body.conversationId ?? null;
+      let failed = false;
+      try {
+        await api.chat.send(
+          body,
+          (event) => {
+            if (event.type === "conversation" && event.id !== id) {
+              id = event.id;
+              ownIdRef.current = event.id;
+              go(event.id);
+            }
+            if (event.type === "error") failed = true;
+            setState((s) => applyChatEvent(s, event));
+          },
+          controller.signal,
+        );
+      } catch (e) {
+        failed = true;
+        if (!controller.signal.aborted) setState((s) => ({ ...s, draft: null, error: (e as Error).message }));
+      } finally {
+        setBusy(false);
+        abortRef.current = null;
+      }
+      // Un turno fallido o cortado no se guarda: se recupera lo escrito y se vuelve al historial real.
+      if (failed || controller.signal.aborted) {
+        if (body.message) setInput(body.message);
+      }
+      if (id) {
+        const saved = await api.chat.get(id).catch(() => null);
+        if (saved) setState((s) => ({ ...fromConversation(saved), error: s.error }));
+        else if (failed) go(null);
+      }
+      void list.reload();
+      void actions.reload();
+      onChanged();
+    },
+    [busy, list, actions, onChanged],
+  );
+
+  const submit = (e?: FormEvent) => {
+    e?.preventDefault();
+    const text = input.trim();
+    if (!text || busy) return;
+    setInput("");
+    void send({ message: text, ...(state.conversationId ? { conversationId: state.conversationId } : {}) });
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      submit();
+    }
+  };
+
+  const decide = (confirmation: "approve" | "reject") => {
+    if (state.conversationId) void send({ conversationId: state.conversationId, confirmation });
+  };
+
+  const remove = async (c: ConversationSummary) => {
+    try {
+      await api.chat.remove(c.id);
+      if (c.id === state.conversationId) go(null);
+      void list.reload();
+      toast("Conversación borrada");
+    } catch (e) {
+      toast((e as Error).message, { tone: "error" });
+    }
+  };
+
+  const open = Boolean(sub);
+  const empty = state.messages.length === 0 && !state.draft;
+
+  return (
+    <div className={`chat ${open ? "is-open" : ""}`}>
+      <aside className="chat-list" aria-label="Conversaciones">
+        <button type="button" className="btn primary block" onClick={() => go(null)}>
+          <MessageSquarePlus size={16} /> Nueva conversación
+        </button>
+        <ErrorNote error={list.error} onRetry={() => void list.reload()} />
+        <ul>
+          {(list.data ?? []).map((c) => (
+            <li key={c.id} className={c.id === state.conversationId ? "on" : ""}>
+              <a href={`#/asistente/${c.id}`} aria-current={c.id === state.conversationId ? "page" : undefined}>
+                <b>{c.title || "Sin título"}</b>
+                <small>{new Date(c.updatedAt).toLocaleString("es", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small>
+              </a>
+              <button type="button" className="icon-btn" aria-label={`Borrar "${c.title}"`} onClick={() => void remove(c)}>
+                <Trash2 size={15} />
+              </button>
+            </li>
+          ))}
+        </ul>
+        {list.data?.length === 0 && <p className="fine">Todavía no hay conversaciones.</p>}
+      </aside>
+
+      <section className="chat-main" aria-label="Conversación">
+        {open && (
+          <a className="chat-back link" href="#/asistente">
+            ← Conversaciones
+          </a>
+        )}
+        <ErrorNote error={loadError} onRetry={() => sub && void loadConversation(sub)} />
+
+        <div className="chat-log" aria-live="polite" aria-busy={busy}>
+          {empty && (
+            <div className="chat-hello">
+              <h1>¿En qué te ayudo?</h1>
+              <p>Puedo revisar tus cupos, leer tu perfil y preparar publicaciones. Nada se publica sin que lo apruebes.</p>
+              <div className="chat-suggest">
+                {SUGGESTIONS.map((s) => (
+                  <button key={s} type="button" className="btn ghost sm" disabled={busy} onClick={() => void send({ message: s })}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {state.messages.map((m, i) => (
+            <Message key={i} message={m} actions={actionsById} toast={toast} onChanged={() => { void actions.reload(); onChanged(); }} />
+          ))}
+          {state.draft && <Message message={state.draft} actions={actionsById} toast={toast} writing onChanged={() => void actions.reload()} />}
+
+          {state.pending && !busy && (
+            <div className="chat-confirm" role="group" aria-label="El asistente pide tu permiso">
+              <ShieldQuestion size={18} />
+              <div>
+                <b>{toolLabel(state.pending.tool)}</b>
+                <p>El asistente quiere hacer esto y necesita tu permiso. También puedes responder "sí" o "no".</p>
+                <ArgsSummary args={state.pending.args} actions={actionsById} />
+                <div className="row">
+                  <button type="button" className="btn primary sm" onClick={() => decide("approve")}>
+                    Aprobar
+                  </button>
+                  <button type="button" className="btn ghost sm danger" onClick={() => decide("reject")}>
+                    Rechazar
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {state.error && (
+            <div className="chat-error" role="alert">
+              <CircleAlert size={16} />
+              <span>No pude responder: {state.error}</span>
+            </div>
+          )}
+          <div ref={endRef} />
+        </div>
+
+        <form className="chat-compose" onSubmit={submit}>
+          <label htmlFor="chat-input" className="sr">
+            Mensaje para el asistente
+          </label>
+          <textarea
+            id="chat-input"
+            rows={1}
+            value={input}
+            maxLength={8000}
+            placeholder="Escribe un mensaje"
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={onKey}
+          />
+          {busy ? (
+            <button type="button" className="btn ghost" aria-label="Detener respuesta" onClick={() => abortRef.current?.abort()}>
+              <Square size={16} />
+            </button>
+          ) : (
+            <button className="btn primary" aria-label="Enviar" disabled={!input.trim()}>
+              <ArrowUp size={18} />
+            </button>
+          )}
+        </form>
+      </section>
+    </div>
+  );
+}
+
+function Message({
+  message,
+  actions,
+  toast,
+  onChanged,
+  writing = false,
+}: {
+  message: ChatMessageView;
+  actions: Map<string, Action>;
+  toast: ToastFn;
+  onChanged: () => void;
+  writing?: boolean;
+}) {
+  if (message.role === "user") return <p className="chat-msg me">{message.content}</p>;
+  return (
+    <div className="chat-msg bot">
+      {message.tools?.length ? (
+        <ul className="chat-tools">
+          {message.tools.map((t) => (
+            <ToolChip key={t.id} tool={t} />
+          ))}
+        </ul>
+      ) : null}
+      {message.tools
+        ?.filter((t) => t.actionId)
+        .map((t) => (
+          <ActionCard key={t.id} action={actions.get(t.actionId as string)} toast={toast} onChanged={onChanged} />
+        ))}
+      {message.content && <p>{message.content}</p>}
+      {writing && !message.content && (
+        <span className="chat-typing" role="status" aria-label="El asistente está escribiendo">
+          <i />
+          <i />
+          <i />
+        </span>
+      )}
+    </div>
+  );
+}
+
+function ToolChip({ tool }: { tool: ChatToolView }) {
+  const icon =
+    tool.status === "running" ? (
+      <LoaderCircle size={13} className="spin" />
+    ) : tool.status === "error" ? (
+      <CircleAlert size={13} />
+    ) : tool.status === "confirmation" ? (
+      <ShieldQuestion size={13} />
+    ) : (
+      <CircleCheck size={13} />
+    );
+  const note = { running: "", ok: "", error: " (falló)", confirmation: " (pide permiso)" }[tool.status];
+  return (
+    <li className={`chat-tool ${tool.status}`}>
+      {icon}
+      {toolLabel(tool.name)}
+      {note}
+    </li>
+  );
+}
+
+const STATUS_LABEL: Partial<Record<Action["status"], [string, "ok" | "warn" | "bad" | "info" | "mute"]>> = {
+  pending: ["Espera tu aprobación", "warn"],
+  approved: ["Aprobada", "ok"],
+  executed: ["Publicada", "ok"],
+  rejected: ["Rechazada", "mute"],
+  expired: ["Venció", "mute"],
+  failed: ["Falló al publicar", "bad"],
+  executing: ["Publicando", "info"],
+};
+
+/** Borrador creado en el chat: se aprueba o rechaza aquí mismo, contra la cola real. */
+function ActionCard({ action, toast, onChanged }: { action: Action | undefined; toast: ToastFn; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  if (!action) return null;
+  const [label, tone] = STATUS_LABEL[action.status] ?? [action.status, "mute"];
+  const act = async (fn: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      toast(done);
+      onChanged();
+    } catch (e) {
+      toast((e as Error).message, { tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="chat-action">
+      <div className="panel-h">
+        <b>Borrador de publicación</b>
+        <Pill tone={tone}>{label}</Pill>
+      </div>
+      <p className="post-text">{action.payload.text}</p>
+      {action.status === "pending" ? (
+        <div className="row">
+          <button type="button" className="btn primary sm" disabled={busy} onClick={() => void act(() => api.approve(action), "Publicación aprobada")}>
+            Aprobar
+          </button>
+          <button type="button" className="btn ghost sm danger" disabled={busy} onClick={() => void act(() => api.reject(action), "Publicación rechazada")}>
+            Rechazar
+          </button>
+          <a className="btn ghost sm" href="#/hoy">
+            Editar en Hoy
+          </a>
+        </div>
+      ) : action.status === "approved" ? (
+        <p className="fine">
+          Ya está aprobada. Puedes publicarla o programarla desde <a className="link" href="#/hoy">Hoy</a>.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function ArgsSummary({ args, actions }: { args: Record<string, unknown>; actions: Map<string, Action> }) {
+  const actionId = typeof args.actionId === "string" ? args.actionId : undefined;
+  const action = actionId ? actions.get(actionId) : undefined;
+  if (action) return <p className="post-text">{action.payload.text}</p>;
+  const entries = Object.entries(args);
+  if (!entries.length) return null;
+  return (
+    <dl className="facts">
+      {entries.map(([k, v]) => (
+        <div key={k} style={{ display: "contents" }}>
+          <dt>{k}</dt>
+          <dd>{typeof v === "string" ? v : JSON.stringify(v)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

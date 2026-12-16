@@ -4,6 +4,15 @@ import { z } from "zod";
 
 import { createSettings, SettingsError } from "./settings.js";
 import { CvExtractionError, extractCvText, type CvExtractors } from "./cv.js";
+import {
+  Assistant,
+  ConversationNotFoundError,
+  type ConversationRepository,
+  type ToolProvider,
+} from "@social-pilot/assistant";
+import { createInProcessToolProvider } from "@social-pilot/mcp-server";
+
+import { chatRequestSchema, presentConversation, streamChatTurn } from "./chat.js";
 import { createLlmClient, LlmError, type LlmClient } from "./llm.js";
 import { createPersonaService, PersonaError } from "./persona.js";
 import { createResearcher, ResearchError, type ResearchDeps } from "./research.js";
@@ -66,6 +75,12 @@ export type ApiDependencies = {
   linkedinUrls?: { auth?: string; token?: string; api?: string } | undefined;
   /** Si se define, todas las rutas /api (salvo /api/health) exigen `Authorization: Bearer <token>`. */
   authToken?: string | undefined;
+  /** Conversaciones del chat (y de la voz). Sin esto, las rutas del chat responden 501. */
+  conversations?: ConversationRepository | undefined;
+  /** Herramientas del asistente; por defecto las del servidor MCP, en el mismo proceso. */
+  assistantTools?: ToolProvider | undefined;
+  /** Zona horaria del prompt del asistente. */
+  timeZone?: string | undefined;
 };
 
 class HttpError extends Error {
@@ -253,6 +268,13 @@ async function readMultipart(
   }
 }
 
+function channelParam(url: URL): "chat" | "voice" | undefined {
+  const channel = url.searchParams.get("channel");
+  if (channel === null) return undefined;
+  if (channel === "chat" || channel === "voice") return channel;
+  throw new HttpError(400, "channel must be chat or voice");
+}
+
 function send(res: http.ServerResponse, status: number, body: unknown): void {
   const data = JSON.stringify(body);
   res.writeHead(status, {
@@ -376,6 +398,30 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
           quotaStore: deps.quotaStore,
         })
       : undefined;
+
+  const assistant =
+    llm && deps.conversations
+      ? new Assistant({
+          llm,
+          repository: deps.conversations,
+          tools:
+            deps.assistantTools ??
+            (createInProcessToolProvider({
+              approvalsStore: deps.approvalsStore,
+              auditLog: deps.auditLog,
+              quotaStore: deps.quotaStore,
+              draftLog: deps.draftLog,
+              personaStore: deps.personaStore,
+              resolvePublisher: () => service.getPublisher(),
+            }) as ToolProvider),
+          ...(deps.timeZone ? { timeZone: deps.timeZone } : {}),
+        })
+      : undefined;
+
+  function requireChat(): { assistant: Assistant; conversations: ConversationRepository } {
+    if (!assistant || !deps.conversations) throw new HttpError(501, "Chat not configured");
+    return { assistant, conversations: deps.conversations };
+  }
 
   /** Una publicación solo puede referenciar un `post_image` ya subido y de tipo publicable. */
   async function assertPostImage(imageMediaId: string | null | undefined): Promise<void> {
@@ -702,6 +748,36 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       return;
     }
 
+    if (method === "POST" && url.pathname === "/api/chat") {
+      const chat = requireChat();
+      const body = chatRequestSchema.parse(await readJson(req));
+      await streamChatTurn(chat.assistant, chat.conversations, body, res);
+      return;
+    }
+
+    if (parts[1] === "conversations") {
+      const { conversations } = requireChat();
+      if (method === "GET" && parts.length === 2) {
+        const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? 50) || 50, 1), 200);
+        send(res, 200, { conversations: await conversations.list({ limit, channel: channelParam(url) }) });
+        return;
+      }
+      if (parts[2] && parts.length === 3 && method === "GET") {
+        send(res, 200, presentConversation(await conversations.require(parts[2])));
+        return;
+      }
+      if (parts[2] && parts.length === 3 && method === "DELETE") {
+        if (!(await conversations.delete(parts[2]))) throw new ConversationNotFoundError(parts[2]);
+        send(res, 200, { ok: true });
+        return;
+      }
+    }
+
+    if (method === "GET" && url.pathname === "/api/assistant/tools") {
+      send(res, 200, { tools: await requireChat().assistant.describeTools() });
+      return;
+    }
+
     if (parts[1] === "actions") {
       const id = parts[2];
       const verb = parts[3];
@@ -777,6 +853,11 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
 
   return (req, res) => {
     route(req, res).catch((error: unknown) => {
+      // Una respuesta en streaming ya mandó sus cabeceras: solo queda cerrarla.
+      if (res.headersSent) {
+        res.end();
+        return;
+      }
       if (error instanceof HttpError || error instanceof SettingsError) {
         send(res, error.status, { error: error.message });
       } else if (error instanceof MediaError) {
@@ -785,7 +866,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
         send(res, error.status, { error: error.message });
       } else if (error instanceof ResearchError) {
         send(res, 400, { error: error.message });
-      } else if (error instanceof PersonaNotFoundError) {
+      } else if (error instanceof PersonaNotFoundError || error instanceof ConversationNotFoundError) {
         send(res, 404, { error: error.message });
       } else if (error instanceof CvExtractionError) {
         send(res, 422, { error: error.message });
@@ -811,6 +892,7 @@ export function createApiServer(deps: ApiDependencies): http.Server {
 
 export * from "./cv.js";
 export * from "./llm.js";
+export * from "./chat.js";
 export * from "./persona.js";
 export * from "./research.js";
 export * from "./media.js";
