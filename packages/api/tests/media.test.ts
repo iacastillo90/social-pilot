@@ -27,6 +27,9 @@ const PNG_1X1 = Buffer.from(
 
 const json = async (r: Response | Promise<Response>): Promise<unknown> => (await r).json();
 
+/** Cabecera que manda el dashboard en cada subida. */
+const CLIENT = { "X-Social-Pilot-Client": "test" };
+
 describe("Media & Profile API", () => {
   let dir: string;
   let base: string;
@@ -77,7 +80,7 @@ describe("Media & Profile API", () => {
     const content = "Iván Castillo\nData Engineer\n\nResumen\nExperto en datos.\n\nHabilidades\nPython, SQL";
     form.set("file", new File([content], "ivan-cv.txt", { type: "text/plain" }));
 
-    const uploadRes = await fetch(`${base}/media`, { method: "POST", body: form });
+    const uploadRes = await fetch(`${base}/media`, { method: "POST", headers: CLIENT, body: form });
     expect(uploadRes.status).toBe(201);
     const asset = (await uploadRes.json()) as { id: string; kind: string; filename: string; contentType: string; backend: string };
     expect(asset).toMatchObject({
@@ -111,12 +114,12 @@ describe("Media & Profile API", () => {
     const badKind = new FormData();
     badKind.set("kind", "invalid");
     badKind.set("file", new File(["test"], "test.txt", { type: "text/plain" }));
-    expect((await fetch(`${base}/media`, { method: "POST", body: badKind })).status).toBe(400);
+    expect((await fetch(`${base}/media`, { method: "POST", headers: CLIENT, body: badKind })).status).toBe(400);
 
     const fakePdf = new FormData();
     fakePdf.set("kind", "cv");
     fakePdf.set("file", new File(["not a pdf"], "fake.pdf", { type: "application/pdf" }));
-    expect((await fetch(`${base}/media`, { method: "POST", body: fakePdf })).status).toBe(400);
+    expect((await fetch(`${base}/media`, { method: "POST", headers: CLIENT, body: fakePdf })).status).toBe(400);
   });
 
   it("imports a uploaded CV into the profile and produces suggestions", async () => {
@@ -126,7 +129,7 @@ describe("Media & Profile API", () => {
     const form = new FormData();
     form.set("kind", "cv");
     form.set("file", new File([cvText], "cv.txt", { type: "text/plain" }));
-    const asset = (await json(fetch(`${base}/media`, { method: "POST", body: form }))) as { id: string; kind: string };
+    const asset = (await json(fetch(`${base}/media`, { method: "POST", headers: CLIENT, body: form }))) as { id: string; kind: string };
 
     await fetch(`${base}/profile/desired`, {
       method: "PUT",
@@ -174,11 +177,24 @@ describe("Media & Profile API", () => {
     form.set("kind", "cv");
     form.set("file", new File(["test"], "test.txt", { type: "text/plain" }));
 
-    expect((await fetch(`${base}/media`, { method: "POST", body: form })).status).toBe(401);
+    expect((await fetch(`${base}/media`, { method: "POST", headers: CLIENT, body: form })).status).toBe(401);
     expect((await fetch(`${base}/profile`)).status).toBe(401);
 
     const authedGet = await fetch(`${base}/profile`, { headers: { Authorization: "Bearer super-secret" } });
     expect(authedGet.status).toBe(200);
+  });
+
+  it("rejects uploads without the client header, as a cross-site form would send them", async () => {
+    await start();
+
+    const form = new FormData();
+    form.set("kind", "cv");
+    form.set("file", new File(["test"], "test.txt", { type: "text/plain" }));
+
+    const res = await fetch(`${base}/media`, { method: "POST", body: form });
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: string }).error).toMatch(/x-social-pilot-client/);
+    expect(((await (await fetch(`${base}/media`)).json()) as { assets: unknown[] }).assets).toHaveLength(0);
   });
   it("publishes a post with an uploaded PNG: the publisher receives the image bytes", async () => {
     const calls: Array<PostPayload & { image?: PostImage }> = [];
@@ -192,7 +208,7 @@ describe("Media & Profile API", () => {
     const form = new FormData();
     form.set("kind", "post_image");
     form.set("file", new File([PNG_1X1], "chart.png", { type: "image/png" }));
-    const uploadRes = await fetch(`${base}/media`, { method: "POST", body: form });
+    const uploadRes = await fetch(`${base}/media`, { method: "POST", headers: CLIENT, body: form });
     expect(uploadRes.status).toBe(201);
     const asset = (await uploadRes.json()) as { id: string; backend: string };
     expect(asset.backend).toBe("file");
@@ -231,13 +247,13 @@ describe("Media & Profile API", () => {
     const cvForm = new FormData();
     cvForm.set("kind", "cv");
     cvForm.set("file", new File(["Iván\nHabilidades\nts"], "cv.txt", { type: "text/plain" }));
-    const cv = (await json(fetch(`${base}/media`, { method: "POST", body: cvForm }))) as { id: string };
+    const cv = (await json(fetch(`${base}/media`, { method: "POST", headers: CLIENT, body: cvForm }))) as { id: string };
 
     const webpForm = new FormData();
     webpForm.set("kind", "post_image");
     webpForm.set("file", new File([Buffer.from("RIFF\u0000\u0000\u0000\u0000WEBP", "binary")], "x.webp", { type: "image/webp" }));
     // webp no es un tipo publicable: se rechaza al subir.
-    expect((await fetch(`${base}/media`, { method: "POST", body: webpForm })).status).toBe(415);
+    expect((await fetch(`${base}/media`, { method: "POST", headers: CLIENT, body: webpForm })).status).toBe(415);
 
     const draft = (imageMediaId: string) =>
       fetch(`${base}/posts`, {

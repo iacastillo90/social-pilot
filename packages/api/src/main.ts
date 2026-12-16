@@ -12,13 +12,15 @@ import {
   loadConfig,
 } from "@social-pilot/core";
 
+import { describeDashboardAuth, resolveDashboardAuth } from "./auth.js";
 import { createApiServer, createMediaStore } from "./index.js";
 
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.HOST ?? "127.0.0.1";
 const credentials = createCredentialsStore();
 const publicUrl = process.env.PUBLIC_URL?.trim() || "http://localhost:5173";
-const authToken = process.env.DASHBOARD_TOKEN?.trim() || undefined;
+const dashboardAuth = await resolveDashboardAuth(process.env, loadConfig().storageDir);
+const authToken = dashboardAuth.mode === "token" ? dashboardAuth.token : undefined;
 
 const mediaStore = createMediaStore();
 const profileStore = createProfileStore();
@@ -51,7 +53,7 @@ server.listen(port, host, async () => {
     `[social-pilot api] listening on http://${host}:${port} · storage ${config.storageDir} · ` +
       `media ${mediaStore.mode} · ` +
       `publishing ${publisher ? "enabled" : "disabled (no LinkedIn token)"} · ` +
-      `auth ${authToken ? "token" : "none"}`,
+      describeDashboardAuth(dashboardAuth),
   );
 });
 

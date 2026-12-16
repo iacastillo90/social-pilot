@@ -1,6 +1,17 @@
+# Plantilla: la imagen oficial de nginx la procesa con envsubst al arrancar
+# (solo reemplaza variables definidas, así que $host y compañía quedan intactas).
+
+# Cualquier Host que no sea uno de los nombres del dashboard se corta sin
+# respuesta: protege contra DNS rebinding (una web ajena que resuelve a 127.0.0.1).
+server {
+  listen 80 default_server;
+  server_name _;
+  return 444;
+}
+
 server {
   listen 80;
-  server_name _;
+  server_name ${DASHBOARD_HOSTNAMES};
   root /usr/share/nginx/html;
 
   add_header X-Content-Type-Options nosniff always;

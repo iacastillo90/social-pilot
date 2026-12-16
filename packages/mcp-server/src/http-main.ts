@@ -2,7 +2,9 @@
 /**
  * Entrypoint del servidor MCP por Streamable HTTP. Uso:
  *   node packages/mcp-server/dist/http-main.js
- * Variables: MCP_HTTP_PORT (default 8788), MCP_HTTP_HOST (default 127.0.0.1).
+ * Variables: MCP_HTTP_PORT (default 8788), MCP_HTTP_HOST (default 127.0.0.1),
+ * MCP_HTTP_TOKEN (si falta se genera `mcp-http.token` en el almacenamiento),
+ * MCP_HTTP_ALLOWED_HOSTS y MCP_HTTP_ALLOWED_ORIGINS (listas separadas por comas).
  * Mismo modelo de aprobación que stdio: ninguna herramienta aprueba; un humano
  * aprueba desde la CLI o el dashboard.
  */
@@ -13,8 +15,11 @@ import {
   createCredentialsStore,
   createDraftLog,
   createQuotaStore,
+  loadConfig,
+  parseList,
 } from "@social-pilot/core";
 
+import { DEFAULT_ALLOWED_HOSTS, resolveMcpHttpAuth } from "./http-auth.js";
 import { startMcpHttpServer } from "./http.js";
 
 const port = Number(process.env.MCP_HTTP_PORT ?? "8788");
@@ -24,6 +29,7 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
 
 const host = process.env.MCP_HTTP_HOST ?? "127.0.0.1";
 const resolvePublisher = createPublisherResolver(createCredentialsStore());
+const auth = await resolveMcpHttpAuth(process.env, loadConfig().storageDir);
 
 const running = await startMcpHttpServer(
   {
@@ -33,7 +39,13 @@ const running = await startMcpHttpServer(
     draftLog: createDraftLog(),
     resolvePublisher,
   },
-  { port, host },
+  {
+    port,
+    host,
+    authToken: auth.token,
+    allowedHosts: [...DEFAULT_ALLOWED_HOSTS, ...parseList(process.env.MCP_HTTP_ALLOWED_HOSTS)],
+    allowedOrigins: parseList(process.env.MCP_HTTP_ALLOWED_ORIGINS),
+  },
 );
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -47,7 +59,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 const publishing = await resolvePublisher().then(Boolean).catch(() => false);
 console.error(
-  `[linkedin-assistant] MCP server ready on http://${running.host}:${running.port}${running.path} (publishing ${
+  `[social-pilot] MCP server ready on http://${running.host}:${running.port}${running.path} (publishing ${
     publishing ? "enabled" : "disabled"
-  })`,
+  }, ${auth.description})`,
 );

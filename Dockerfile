@@ -74,7 +74,10 @@ HEALTHCHECK --interval=15s --timeout=3s --start-period=5s \
 CMD ["node", "packages/api/dist/main.js"]
 
 FROM nginx:1.29-alpine AS web
-COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
+# Nombres con los que se entra al dashboard (separados por espacios). Otro Host recibe 444.
+ENV DASHBOARD_HOSTNAMES="localhost 127.0.0.1"
+RUN rm -f /etc/nginx/conf.d/default.conf
+COPY docker/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/apps/dashboard/dist /usr/share/nginx/html
 EXPOSE 80
 

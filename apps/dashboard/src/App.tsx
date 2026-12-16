@@ -60,7 +60,10 @@ function TokenGate({ onSaved }: { onSaved: () => void }) {
         <h1>Entrar a Social Pilot</h1>
         <label htmlFor="token">Clave de acceso</label>
         <input id="token" type="password" value={value} onChange={(e) => setValue(e.target.value)} autoFocus />
-        <p className="fine">Te la entregó quien instaló Social Pilot.</p>
+        <p className="fine">
+          Se genera al primer arranque en el archivo <code>dashboard.token</code> del almacenamiento. Con Docker:{" "}
+          <code>docker compose exec backend cat /data/dashboard.token</code>
+        </p>
         <button className="btn primary block">Entrar</button>
       </form>
     </div>

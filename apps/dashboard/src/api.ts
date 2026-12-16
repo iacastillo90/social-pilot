@@ -72,15 +72,6 @@ export type Draft =
       doneAt?: string;
     };
 
-export type Overview = {
-  counts: Partial<Record<ActionStatus, number>>;
-  quota: Quota;
-  publishingEnabled: boolean;
-  conversations: number;
-  profileChanges: number;
-  recentAudit: AuditEvent[];
-};
-
 export type AppConfig = {
   timezone: string;
   actionTtlMinutes: number;
@@ -193,8 +184,11 @@ export function setToken(token: string): void {
   localStorage.setItem(TOKEN_KEY, token);
 }
 
+/** La API exige esta cabecera en las subidas: una web ajena no puede mandarla sin CORS. */
+export const CLIENT_HEADER = "X-Social-Pilot-Client";
+
 export function requestHeaders(init: RequestInit = {}): Record<string, string> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const headers: Record<string, string> = { Accept: "application/json", [CLIENT_HEADER]: "dashboard" };
   if (typeof init.body === "string") headers["Content-Type"] = "application/json";
   return headers;
 }
@@ -237,7 +231,6 @@ async function requestBlob(path: string, init: RequestInit = {}): Promise<Blob> 
 
 export const api = {
   config: () => request<AppConfig>("/config"),
-  overview: () => request<Overview>("/overview"),
   actions: (status?: ActionStatus) =>
     request<{ actions: Action[] }>(`/actions${status ? `?status=${status}` : ""}`).then((r) => r.actions),
   audit: () => request<{ events: AuditEvent[] }>("/audit").then((r) => r.events),

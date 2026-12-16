@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { bearerToken, isHostAllowed, isOriginAllowed, safeTokenEqual } from "@social-pilot/core";
 
 import { createMcpServer, type ServerDependencies } from "./index.js";
 
@@ -8,7 +9,16 @@ export type StartMcpHttpServerOptions = {
   port: number;
   host?: string;
   path?: string;
+  /** Si se define, cada request al endpoint MCP exige `Authorization: Bearer <token>`. */
+  authToken?: string | undefined;
+  /** Nombres de host aceptados en la cabecera Host (contra DNS rebinding). Vacío: sin control. */
+  allowedHosts?: readonly string[];
+  /** Orígenes de navegador aceptados. Sin cabecera Origin la request se acepta (cliente no navegador). */
+  allowedOrigins?: readonly string[];
 };
+
+/** Ruta sin autenticación para el healthcheck del contenedor. */
+export const MCP_HEALTH_PATH = "/healthz";
 
 export type RunningMcpHttpServer = {
   readonly host: string;
@@ -49,12 +59,32 @@ export async function startMcpHttpServer(
   });
 
   async function handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    const url = new URL(request.url ?? mcpPath, `http://${request.headers.host ?? "localhost"}`);
+    const url = new URL(request.url ?? mcpPath, "http://localhost");
+
+    if (!isHostAllowed(request.headers.host, options.allowedHosts ?? [])) {
+      return sendError(response, 403, "Host not allowed");
+    }
+    if (!isOriginAllowed(request.headers.origin, options.allowedOrigins ?? [])) {
+      return sendError(response, 403, "Origin not allowed");
+    }
+
+    if (url.pathname === MCP_HEALTH_PATH && request.method === "GET") {
+      response.statusCode = 200;
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ ok: true }));
+      return;
+    }
+
     if (url.pathname !== mcpPath) {
       response.statusCode = 404;
       response.setHeader("content-type", "application/json");
       response.end(JSON.stringify({ error: `Not found. The MCP endpoint is ${mcpPath}` }));
       return;
+    }
+
+    if (options.authToken && !safeTokenEqual(options.authToken, bearerToken(request.headers.authorization))) {
+      response.setHeader("www-authenticate", "Bearer");
+      return sendError(response, 401, "Missing or invalid MCP token");
     }
 
     if (request.method !== "POST") {
@@ -78,6 +108,12 @@ export async function startMcpHttpServer(
 
     await server.connect(transport);
     await transport.handleRequest(request, response);
+  }
+
+  function sendError(response: ServerResponse, status: number, message: string): void {
+    response.statusCode = status;
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32001, message }, id: null }));
   }
 
   await new Promise<void>((resolve, reject) => {
