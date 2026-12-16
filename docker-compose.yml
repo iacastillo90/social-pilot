@@ -33,6 +33,30 @@ services:
       - "127.0.0.1:9001:9001"
     restart: unless-stopped
 
+  freellmapi:
+    image: ghcr.io/tashfeenahmed/freellmapi:latest
+    profiles: ["llm", "voice"]
+    env_file:
+      - path: .env.freellmapi
+        required: false
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      FREELLMAPI_HOST_BIND: 127.0.0.1
+    ports:
+      - "127.0.0.1:${FREELMAPI_PORT:-3001}:3001"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - freellmapi-data:/app/server/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/ping').then((r) => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1));"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    restart: unless-stopped
+
   backend:
     build:
       context: .
@@ -42,6 +66,7 @@ services:
         required: false
     environment:
       SOCIAL_PILOT_STORAGE_DIR: /data
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://freellmapi:3001/v1}
       MINIO_ENDPOINT: ${MINIO_ENDPOINT:-}
       MINIO_PORT: 9000
       MINIO_USE_SSL: "false"
@@ -53,6 +78,9 @@ services:
       - "host.docker.internal:host-gateway"
     depends_on:
       minio:
+        condition: service_started
+        required: false
+      freellmapi:
         condition: service_started
         required: false
     volumes:
@@ -125,3 +153,4 @@ services:
 volumes:
   social-pilot-data:
   social-pilot-minio:
+  freellmapi-data:

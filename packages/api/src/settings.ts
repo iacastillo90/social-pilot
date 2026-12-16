@@ -6,6 +6,7 @@ import {
   LLM_PROVIDERS,
   NETWORKS,
   networkDefinition,
+  testLlmConnection,
   type CredentialPatch,
   type CredentialsStore,
   type NetworkId,
@@ -80,35 +81,7 @@ export function createSettings(deps: SettingsDeps) {
   }
 
   async function testLlm() {
-    const llm = (await deps.credentials.read()).llm;
-    const provider = LLM_PROVIDERS.find((p) => p.id === llm.provider);
-    const baseUrl = (llm.baseUrl || provider?.defaultBaseUrl || "").replace(/\/+$/, "");
-    if (!baseUrl) throw new SettingsError(400, "Primero define la URL base.");
-    if (provider?.keyRequired && !llm.apiKey) throw new SettingsError(400, "Este proveedor necesita una API key.");
-
-    const headers: Record<string, string> = { Accept: "application/json" };
-    if (llm.apiKey) {
-      if (provider?.auth === "anthropic") {
-        headers["x-api-key"] = llm.apiKey;
-        headers["anthropic-version"] = "2023-06-01";
-      } else {
-        headers.Authorization = `Bearer ${llm.apiKey}`;
-      }
-    }
-
-    let res: Response;
-    try {
-      res = await fetchImpl(`${baseUrl}/models`, { headers, signal: AbortSignal.timeout(10_000) });
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      throw new SettingsError(502, `No se pudo conectar con ${baseUrl}: ${reason}`);
-    }
-    if (!res.ok) {
-      throw new SettingsError(502, `El proveedor respondió ${res.status}. Revisa la API key y la URL base.`);
-    }
-    const data = (await res.json().catch(() => ({}))) as { data?: { id?: string }[] };
-    const models = (data.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === "string");
-    return { ok: true, models: models.slice(0, 50), modelFound: llm.model ? models.includes(llm.model) : null };
+    return testLlmConnection({ credentials: deps.credentials, fetchFn: fetchImpl, timeoutMs: 10_000 });
   }
 
   async function fetchUserinfo(accessToken: string): Promise<{ sub: string; name?: string }> {

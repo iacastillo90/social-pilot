@@ -52,6 +52,12 @@ docker compose run --rm -T mcp
 docker compose --profile mcp up mcp-http
 # endpoint: http://localhost:8788/mcp
 
+# Asistente local con FreeLLMAPI en Docker (perfil `llm`):
+cp .env.freellmapi.example .env.freellmapi   # completá ENCRYPTION_KEY (openssl rand -hex 32)
+docker compose --profile llm up -d freellmapi
+# En Ajustes > Asistente: proveedor FreeLLMAPI y la API key unificada `freellmapi-…`
+# que muestra el dashboard de FreeLLMAPI en http://localhost:3001.
+
 # Opcional: guardar CVs y fotos en MinIO en vez del volumen (MINIO_ENDPOINT=minio en .env):
 docker compose --profile minio up --build -d
 ```
@@ -71,7 +77,7 @@ O por HTTP (Streamable HTTP, stateless), apuntando el cliente a `http://localhos
 
 En **Ajustes** puedes cargar:
 
-- **Asistente** (modelo de lenguaje): proveedor (FreeLLMAPI local, OpenAI, Anthropic, Gemini, OpenRouter u otro compatible con OpenAI), URL base, modelo y API key, con un botón para probar la conexión.
+- **Asistente** (modelo de lenguaje): proveedor (FreeLLMAPI local, OpenAI, Anthropic, Gemini, OpenRouter u otro compatible con OpenAI), URL base, modelo y API key, con un botón para probar la conexión. FreeLLMAPI pide su API key unificada (`freellmapi-…`, se copia de su propio dashboard). La misma configuración la usan el dashboard y el backend de voz.
 - **LinkedIn** (pestaña Conexiones): Client ID y Client Secret de tu app en **Configuración avanzada**, y el botón **Conectar LinkedIn** (OAuth). Registra en tu app la URL de redirección que muestra la vista (`<PUBLIC_URL>/api/oauth/linkedin/callback`). El token obtenido se usa para publicar y, si se renueva, se guarda solo.
 - **Facebook, Instagram, WhatsApp y TikTok** (desplegable **Pronto**): los campos de sus APIs oficiales quedan listos para guardar; se usarán cuando se active cada red.
 

@@ -45,6 +45,10 @@ export interface VoiceBackendConfig {
     temperature?: number;
     /** System prompt para el asistente de voz */
     systemPrompt?: string;
+    /** true si el proveedor exige API key (FreeLLMAPI, OpenAI, etc.) */
+    keyRequired?: boolean;
+    /** Estilo de autenticación resuelto desde el catálogo de proveedores */
+    auth?: 'bearer' | 'anthropic' | 'none-optional';
   };
 
   /** Configuración de conexión MCP */

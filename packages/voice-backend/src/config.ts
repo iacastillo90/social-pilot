@@ -1,5 +1,9 @@
 import type { VoiceBackendConfig } from './types.js';
-import { loadConfig as loadCoreConfig } from '@social-pilot/core';
+import {
+  LLM_PROVIDERS,
+  loadConfig as loadCoreConfig,
+  type CredentialsStore,
+} from '@social-pilot/core';
 
 const DEFAULT_CONFIG: VoiceBackendConfig = {
   stt: {
@@ -77,4 +81,35 @@ export function loadVoiceConfig(overrides?: Partial<VoiceBackendConfig>): VoiceB
   }
   
   return result;
+}
+
+/**
+ * Aplica el asistente configurado en Ajustes sobre la configuración de voz.
+ * Si no hay nada guardado, conserva el fallback (Ollama local). Traduce el
+ * proveedor del catálogo al protocolo que habla `LLMService`: Anthropic usa su
+ * API; el resto (FreeLLMAPI, OpenAI, Gemini, OpenRouter, custom) usa
+ * `/chat/completions` compatible con OpenAI.
+ */
+export async function resolveVoiceLlmConfig(
+  credentials: CredentialsStore,
+  fallback: VoiceBackendConfig['llm'],
+): Promise<VoiceBackendConfig['llm']> {
+  const llm = (await credentials.read()).llm;
+  const provider = LLM_PROVIDERS.find((p) => p.id === llm.provider);
+  if (!provider) return fallback;
+
+  const envBaseUrl = provider.id === 'freellmapi' ? process.env.LLM_BASE_URL : undefined;
+  const baseUrl = (llm.baseUrl || envBaseUrl || provider.defaultBaseUrl || '').replace(/\/+$/, '');
+  if (!baseUrl) return fallback;
+
+  const model = llm.model?.trim() || fallback.model;
+  return {
+    ...fallback,
+    provider: provider.auth === 'anthropic' ? 'anthropic' : 'openai',
+    baseUrl,
+    model,
+    keyRequired: provider.keyRequired,
+    auth: provider.auth,
+    ...(llm.apiKey ? { apiKey: llm.apiKey } : {}),
+  };
 }

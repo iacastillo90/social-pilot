@@ -98,10 +98,12 @@ export const LLM_PROVIDERS: LlmProviderDefinition[] = [
   {
     id: "freellmapi",
     label: "FreeLLMAPI (local)",
-    // Desde Docker, el host se alcanza como host.docker.internal (ver docker-compose.yml).
+    // Desde Docker el servicio se llama `freellmapi` (LLM_BASE_URL); fuera de
+    // Docker, el host se alcanza como host.docker.internal.
     defaultBaseUrl: "http://host.docker.internal:3001/v1",
-    auth: "none-optional",
-    keyRequired: false,
+    // FreeLLMAPI exige el token unificado `freellmapi-…` que muestra su dashboard.
+    auth: "bearer",
+    keyRequired: true,
   },
   { id: "openai", label: "OpenAI", defaultBaseUrl: "https://api.openai.com/v1", auth: "bearer", keyRequired: true },
   { id: "anthropic", label: "Anthropic", defaultBaseUrl: "https://api.anthropic.com/v1", auth: "anthropic", keyRequired: true },
