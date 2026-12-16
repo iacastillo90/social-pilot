@@ -1,6 +1,6 @@
 # social-pilot
 
-**Estado**: Fase 1 del [roadmap](docs/ROADMAP.md): servidor MCP, API HTTP y dashboard web, todo levantable con Docker. Cupos, auditoría, cola de aprobación humana y adapter oficial de LinkedIn con OAuth 2.0.
+**Estado**: Fases 1 y 2 del [roadmap](docs/ROADMAP.md) implementadas sobre LinkedIn: servidor MCP (stdio y HTTP), API HTTP, dashboard web y Docker, con cupos, auditoría, cola de aprobación humana y adapter oficial con OAuth 2.0. La Fase 3 (voz) tiene código en `packages/voice-backend` y `packages/voice-server`, pero todavía no está integrada al dashboard ni a Docker.
 
 ## Qué es
 
@@ -26,6 +26,7 @@ packages/
 ├── voice-server/  # WebSocket para el ESP32-S3 (auth, wake word, audio PCM)
 apps/
 ├── dashboard/     # Dashboard web (React + Vite, diseño de mac-talento360-demo, tema claro/oscuro), servido por nginx en Docker
+archive/           # Código retirado del workspace activo (capa de voz del navegador)
 scripts/
 ├── approve.ts     # CLI de aprobación humana
 docs/
@@ -121,10 +122,10 @@ corepack pnpm start:mcp:http   # servidor MCP por Streamable HTTP en http://127.
 | Red | Estado | Notas |
 |-----|--------|-------|
 | LinkedIn (Fase A) | ✅ API oficial completa | API oficial con OAuth 2.0 de miembro, scope `w_member_social`, refresh token automático |
-| Meta (Instagram, Facebook) | Planificado (A2) | API oficial, requiere cuenta profesional. Límite 50 posts/24h. Hosting temporal de medios necesario. |
-| TikTok | Planificado (A2) | API de publicación. En modo privado hasta aprobación. |
-| WhatsApp | Opcional (A3) | Solo Cloud API oficial (pago por mensaje). No se permiten librerías no oficiales. |
-| Telegram | Planificado (A4) | Bot con Bot API (gratis), long polling. Canales de notificaciones y aprobación. |
+| Meta (Instagram, Facebook) | Implementado, no conectado | Adapter en `packages/adapters/src/meta` (Graph API). Falta conectar la cola y el campo `network`; versión de API configurable pendiente. |
+| TikTok | Implementado, no conectado | Adapter en `packages/adapters/src/tiktok` (Content Posting API, `SELF_ONLY`). Falta conectar la cola. |
+| WhatsApp | Experimental (apagado por defecto) | Adapter Evolution API (Baileys, no oficial) en `packages/adapters/src/evolution`, sin integrar a la cola. La Cloud API oficial también está implementada. No usar en cuentas productivas. |
+| Telegram | Planificado (Fase 4) | Bot con Bot API (gratis), long polling. Canales de notificaciones y aprobación. |
 
 ## Autenticación LinkedIn
 

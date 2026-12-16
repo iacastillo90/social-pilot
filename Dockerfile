@@ -80,7 +80,7 @@ EXPOSE 80
 
 # Servidor WebSocket del asistente de voz (STT whisper.cpp + TTS Piper + LLM/MCP).
 # Base Debian porque el release oficial de Piper es glibc; whisper-cli se compila
-# estático en Alpine y corre igual sobre Debian.
+# en glibc para que corra en esta imagen.
 FROM node:24-bookworm-slim AS voice
 ARG WHISPER_MODEL=base
 ARG PIPER_VERSION=2023.11.14-2
