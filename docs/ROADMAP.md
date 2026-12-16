@@ -54,9 +54,12 @@ Objetivo: que el asistente conozca a la persona y escriba con su voz.
 
 ## Fase 3: chat interno con texto y voz
 
-Estado: **código inicial, sin integrar**. `packages/voice-backend` (STT/LLM/TTS → MCP) y
-`packages/voice-server` (WebSocket del ESP32-S3) existen y tienen tests parciales, pero ningún servicio del
-compose los ejecuta. La capa de voz del navegador quedó archivada en `archive/voice`.
+Estado: **voz del dispositivo integrada en Docker; chat del dashboard pendiente**. El perfil `voice`
+ejecuta `packages/voice-server` (WebSocket con token, control de `Origin`, solo PCM16) y
+`packages/voice-backend` (whisper.cpp, LLM con herramientas MCP, Piper). Cada conexión tiene su propio
+historial con límite, y el barge-in cancela el LLM y las herramientas además de la síntesis. La capa de voz
+del navegador quedó archivada en `archive/voice`; el plan de trabajo la reemplaza por el micrófono del
+dashboard sobre el mismo WebSocket.
 
 Objetivo: hablar con el asistente desde el dashboard.
 

@@ -66,8 +66,10 @@ Estados de acción: `pending`, `approved`, `rejected`, `executed`, `expired`.
 
 `packages/api` expone el mismo flujo de aprobación que el servidor MCP, más los materiales y el
 perfil. El servidor de desarrollo escucha en `:8787`; el dashboard (nginx, `:8090`) proxya `/api/`.
-Todas las rutas exigen `Authorization: Bearer <token>` cuando `DASHBOARD_TOKEN` está definido
-(salvo `/api/health`).
+Todas las rutas exigen `Authorization: Bearer <token>` (salvo `/api/health`). El token sale de
+`DASHBOARD_TOKEN` o, si no está, de `<storageDir>/dashboard.token`, que se genera al primer arranque.
+`DASHBOARD_AUTH=off` lo desactiva solo fuera de producción. `POST /api/media` exige además la cabecera
+`X-Social-Pilot-Client`, para que un formulario de otro sitio no pueda subir archivos.
 
 | Método y ruta | Efecto |
 | --- | --- |
@@ -115,6 +117,19 @@ Publicación con imagen:
 - La investigación (`packages/api/src/research.ts`) exige `consent: true` y solo consulta APIs públicas sin clave (GitHub REST, dev.to, Wikipedia REST) y las URLs que indica la persona, con su RSS si existe. Bloquea hosts locales y privados, limita tamaño y redirecciones. No consulta LinkedIn ni buscadores.
 - La síntesis usa el LLM de Ajustes > Asistente (`packages/api/src/llm.ts`: protocolo OpenAI o Anthropic). Se descartan los datos sin una fuente real (`cv` o el id de un hallazgo). Al regenerar, lo que el humano escribió o corrigió (`origin: "manual"`) se conserva.
 - Los borradores del plan editorial pasan por `ActionService.draftPost`: quedan `pending`, auditados y sujetos al cupo; nunca se publican sin aprobación.
+
+### 3.2 MCP por HTTP y WebSocket de voz
+
+- MCP Streamable HTTP (`packages/mcp-server/src/http.ts`, `:8788/mcp`): exige `Authorization: Bearer`
+  (`MCP_HTTP_TOKEN` o `<storageDir>/mcp-http.token`); rechaza con 403 un `Host` fuera de la lista
+  (`localhost`, `127.0.0.1`, `[::1]`, `mcp-http` y `MCP_HTTP_ALLOWED_HOSTS`) o un `Origin` de navegador no
+  listado en `MCP_HTTP_ALLOWED_ORIGINS`. `GET /healthz` responde sin token para el healthcheck.
+- WebSocket de voz (`packages/voice-server`, `:8790`): el primer mensaje es `auth` con el token
+  (`VOICE_AUTH_TOKEN` o `<storageDir>/voice.token`). Una conexión con `Origin` de navegador fuera de
+  `VOICE_ALLOWED_ORIGINS` se rechaza en el handshake. `audio_start` solo acepta `format: "pcm16"` y
+  `sampleRate` entre 8000 y 48000; si no, responde `UNSUPPORTED_FORMAT` o `INVALID_SAMPLE_RATE`.
+  Un `audio_start` nuevo o el cierre de la conexión cancelan el turno en curso (LLM, herramientas y
+  síntesis), y cada conexión conserva su historial hasta 40 mensajes.
 
 Rutas del dashboard: `GET /api/persona`, `PUT /api/persona/sources`, `POST /api/persona/research`, `POST|DELETE /api/persona/findings[/:id]`, `DELETE /api/persona/cv`, `POST /api/persona/synthesize`, `POST|PUT|DELETE /api/persona/insights[/:id]`, `PUT /api/persona/plan`, `POST /api/persona/drafts` (`count` 1–5, `topic` opcional).
 
