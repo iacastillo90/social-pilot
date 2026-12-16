@@ -28,7 +28,7 @@ export class JsonCollection<T extends { id: string }> {
   constructor(
     storageDir: string,
     fileName: string,
-    private readonly schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+    private readonly schema: z.ZodType<T, unknown>,
     private readonly kind: string,
     private readonly maxItems = 2000,
   ) {
