@@ -14,15 +14,30 @@ export interface VoiceServerConfig {
   processAudio?: (audio: Buffer, session: DeviceSession) => Promise<string>;
   /** Callback opcional para la respuesta final en texto (inyección para tests). */
   respond?: (text: string, session: DeviceSession) => Promise<string>;
+  /** Sintetiza la respuesta y transmite PCM 16-bit; `signal` cancela por barge-in. */
+  speak?: (
+    text: string,
+    session: DeviceSession,
+    options: {
+      signal: AbortSignal;
+      onChunk: (chunk: { pcm: Buffer; sampleRate: number }) => void;
+    },
+  ) => Promise<void>;
 }
 
-type SocketSession = { ws: WebSocket; session: DeviceSession };
+type SocketSession = {
+  ws: WebSocket;
+  session: DeviceSession;
+  /** Cambia con cada `audio_start`; los turnos viejos se descartan. */
+  turnId: number;
+  audioBytes: number;
+  speech?: AbortController | undefined;
+};
 
 export class VoiceServer {
   private wss: WebSocketServer | null = null;
   private sessions = new Map<WebSocket, SocketSession>();
   private config: VoiceServerConfig;
-  private audioBytesTotal = 0;
 
   constructor(config: VoiceServerConfig) {
     this.config = config;
@@ -60,7 +75,7 @@ export class VoiceServer {
       connectedAt: new Date().toISOString(),
     };
 
-    this.sessions.set(ws, { ws, session });
+    this.sessions.set(ws, { ws, session, turnId: 0, audioBytes: 0 });
 
     ws.on('message', (data: RawData, isBinary: boolean) => {
       try {
@@ -105,14 +120,17 @@ export class VoiceServer {
         break;
       case 'audio_start':
         if (!entry.session.authenticated) break;
+        entry.turnId += 1;
+        entry.speech?.abort();
+        entry.speech = undefined;
+        entry.audioBytes = 0;
         entry.session.audioBuffer = [];
         entry.session.audioFormat = msg.format;
         entry.session.sampleRate = msg.sampleRate;
-        this.audioBytesTotal = 0;
         break;
       case 'audio_end':
         if (!entry.session.authenticated) break;
-        void this.handleAudioEnd(ws, entry.session);
+        void this.handleAudioEnd(ws, entry);
         break;
       case 'ping':
         this.send(ws, { type: 'pong' });
@@ -142,8 +160,8 @@ export class VoiceServer {
     if (!entry || !entry.session.authenticated) return;
 
     const max = this.config.maxAudioBytes ?? 10 * 1024 * 1024;
-    this.audioBytesTotal += chunk.length;
-    if (this.audioBytesTotal > max) {
+    entry.audioBytes += chunk.length;
+    if (entry.audioBytes > max) {
       this.send(ws, { type: 'error', code: 'AUDIO_TOO_LARGE', message: `Audio supera ${max} bytes` });
       entry.session.audioBuffer = [];
       return;
@@ -152,7 +170,9 @@ export class VoiceServer {
     entry.session.audioBuffer.push(chunk);
   }
 
-  private async handleAudioEnd(ws: WebSocket, session: DeviceSession): Promise<void> {
+  private async handleAudioEnd(ws: WebSocket, entry: SocketSession): Promise<void> {
+    const { session } = entry;
+    const turnId = entry.turnId;
     const audio = Buffer.concat(session.audioBuffer);
     session.audioBuffer = [];
 
@@ -166,14 +186,51 @@ export class VoiceServer {
         ? await this.config.processAudio(audio, session)
         : `Transcripción simulada (${audio.length} bytes, ${session.audioFormat ?? 'pcm16'} @ ${session.sampleRate}Hz)`;
 
+      if (entry.turnId !== turnId) return;
       this.send(ws, { type: 'transcription', text, confidence: 0.9 });
 
       const response = this.config.respond
         ? await this.respond(text, session)
         : `Procesé tu mensaje: "${text}"`;
 
+      if (entry.turnId !== turnId) return;
       this.send(ws, { type: 'response_text', text: response });
+
+      if (!this.config.speak) return;
+
+      const controller = new AbortController();
+      entry.speech = controller;
+      let audioStarted = false;
+
+      const onChunk = ({ pcm, sampleRate }: { pcm: Buffer; sampleRate: number }): void => {
+        if (entry.turnId !== turnId || controller.signal.aborted) return;
+        if (!audioStarted) {
+          this.send(ws, { type: 'audio_start', sampleRate, format: 'pcm16' });
+          audioStarted = true;
+        }
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(pcm);
+        }
+      };
+
+      try {
+        await this.config.speak(response, session, { signal: controller.signal, onChunk });
+      } catch (error) {
+        if (!controller.signal.aborted && entry.turnId === turnId) {
+          this.send(ws, {
+            type: 'error',
+            code: 'TTS_ERROR',
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+      } finally {
+        if (entry.speech === controller) entry.speech = undefined;
+        if (audioStarted && !controller.signal.aborted && entry.turnId === turnId) {
+          this.send(ws, { type: 'audio_end' });
+        }
+      }
     } catch (error) {
+      if (entry.turnId !== turnId) return;
       this.send(ws, {
         type: 'error',
         code: 'PROCESSING_ERROR',
@@ -209,7 +266,8 @@ export class VoiceServer {
 
   async stop(): Promise<void> {
     if (!this.wss) return;
-    for (const [ws] of this.sessions) {
+    for (const [ws, entry] of this.sessions) {
+      entry.speech?.abort();
       ws.close(1001, 'server_shutdown');
     }
     this.sessions.clear();

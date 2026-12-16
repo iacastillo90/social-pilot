@@ -97,8 +97,15 @@ export interface STTResult {
   isFinal: boolean;
 }
 
+/** Fragmento de audio sintetizado: PCM 16-bit mono en el sample rate del modelo. */
+export interface TTSAudioChunk {
+  pcm: Buffer;
+  sampleRate: number;
+}
+
 export interface TTSResult {
-  audioPath: string;
+  sampleRate: number;
+  bytes: number;
   duration: number;
 }
 
@@ -143,7 +150,7 @@ export type VoiceBackendEvent =
   | { type: 'mcp_tool_result'; tool: string; result: string }
   | { type: 'llm_response'; response: string }
   | { type: 'tts_started' }
-  | { type: 'tts_finished'; path: string }
+  | { type: 'tts_finished'; bytes: number; sampleRate: number }
   | { type: 'error'; message: string }
   | { type: 'wake_word_detected' };
 

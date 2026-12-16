@@ -15,7 +15,7 @@ const DEFAULT_CONFIG: VoiceBackendConfig = {
   },
   tts: {
     engine: 'piper',
-    voice: 'es_ES-sharvard-medium',
+    voice: 'es_AR-daniela-high',
     rate: 1.0,
   },
   llm: {
@@ -56,8 +56,16 @@ export function loadVoiceConfig(overrides?: Partial<VoiceBackendConfig>): VoiceB
   const whisperTimeout = Number(process.env.WHISPER_TIMEOUT_MS);
   if (Number.isInteger(whisperTimeout) && whisperTimeout > 0) sttEnv.timeoutMs = whisperTimeout;
 
+  const ttsEnv: Partial<VoiceBackendConfig['tts']> = {};
+  if (process.env.PIPER_BIN) ttsEnv.piperPath = process.env.PIPER_BIN;
+  if (process.env.PIPER_MODELS_DIR) ttsEnv.modelsDir = process.env.PIPER_MODELS_DIR;
+  if (process.env.PIPER_VOICE) ttsEnv.voice = process.env.PIPER_VOICE;
+  const piperRate = Number(process.env.PIPER_RATE);
+  if (Number.isFinite(piperRate) && piperRate > 0) ttsEnv.rate = piperRate;
+
   const coreOverrides: Partial<VoiceBackendConfig> = {
     stt: { ...DEFAULT_CONFIG.stt, ...sttEnv },
+    tts: { ...DEFAULT_CONFIG.tts, ...ttsEnv },
     mcp: {
       transport: ((coreConfig.mcpTransport as string) ?? 'stdio') as VoiceBackendConfig['mcp']['transport'],
       httpUrl: (coreConfig.mcpHttpUrl as string) ?? undefined,
@@ -72,6 +80,7 @@ export function loadVoiceConfig(overrides?: Partial<VoiceBackendConfig>): VoiceB
   // Apply core config overrides
   if (coreOverrides.stt) result.stt = { ...DEFAULT_CONFIG.stt, ...coreOverrides.stt };
   if (coreOverrides.tts) result.tts = { ...DEFAULT_CONFIG.tts, ...coreOverrides.tts };
+
   if (coreOverrides.llm) result.llm = { ...DEFAULT_CONFIG.llm, ...coreOverrides.llm };
   if (coreOverrides.mcp) result.mcp = { ...DEFAULT_CONFIG.mcp, ...coreOverrides.mcp };
   if (coreOverrides.logLevel) result.logLevel = coreOverrides.logLevel;
