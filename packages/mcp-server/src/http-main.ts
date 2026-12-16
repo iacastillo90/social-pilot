@@ -8,7 +8,7 @@
  * Mismo modelo de aprobación que stdio: ninguna herramienta aprueba; un humano
  * aprueba desde la CLI o el dashboard.
  */
-import { createPublisherResolver } from "@social-pilot/adapters";
+import { createNetworkPublisherResolver, createPublisherResolver } from "@social-pilot/adapters";
 import {
   createApprovalsStore,
   createAuditLog,
@@ -28,7 +28,10 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
 }
 
 const host = process.env.MCP_HTTP_HOST ?? "127.0.0.1";
-const resolvePublisher = createPublisherResolver(createCredentialsStore());
+const credentials = createCredentialsStore();
+const resolvePublisher = createPublisherResolver(credentials);
+// Sin almacén de medios en este proceso: lo que lleve imagen o video se ejecuta desde el dashboard.
+const resolveNetworkPublisher = createNetworkPublisherResolver({ credentials, env: process.env });
 const auth = await resolveMcpHttpAuth(process.env, loadConfig().storageDir);
 
 const running = await startMcpHttpServer(
@@ -38,6 +41,7 @@ const running = await startMcpHttpServer(
     quotaStore: createQuotaStore(),
     draftLog: createDraftLog(),
     resolvePublisher,
+    resolveNetworkPublisher,
   },
   {
     port,

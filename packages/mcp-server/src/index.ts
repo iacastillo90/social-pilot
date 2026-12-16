@@ -18,8 +18,11 @@ import {
   type AuditLog,
   type DraftLog,
   type PersonaStore,
+  type NetworkPublisher,
   type PostPublisher,
   type QuotaStore,
+  type SocialNetwork,
+  networkOf,
 } from "@social-pilot/core";
 
 import { ASSISTANT_TOOLS, type AssistantToolDeps, type AssistantToolName } from "./tools/assistant.js";
@@ -43,6 +46,8 @@ export type ServerDependencies = {
   adapter?: Adapter | undefined;
   /** Arma el adapter en cada ejecución (credenciales guardadas desde el dashboard). */
   resolvePublisher?: (() => Promise<Adapter | undefined>) | undefined;
+  /** Publicadores de Facebook, Instagram, TikTok y WhatsApp; sin esto, esas acciones no se ejecutan. */
+  resolveNetworkPublisher?: ((network: Exclude<SocialNetwork, "linkedin">) => Promise<NetworkPublisher | undefined>) | undefined;
   /** Tareas, notas, recordatorios, agenda y memoria. Por defecto, el del almacenamiento. */
   planner?: Planner | undefined;
   /** Buscador web; por defecto según WEB_SEARCH_URL o BRAVE_SEARCH_API_KEY. */
@@ -61,6 +66,8 @@ export interface ToolHandlers {
   linkedin_get_quota_status: (args?: unknown) => Promise<ToolResult>;
   linkedin_get_persona: (args?: unknown) => Promise<ToolResult>;
   linkedin_draft_post: (args: unknown) => Promise<ToolResult>;
+  social_draft_post: (args: unknown) => Promise<ToolResult>;
+  whatsapp_draft_message: (args: unknown) => Promise<ToolResult>;
   linkedin_draft_message_reply: (args: unknown) => Promise<ToolResult>;
   linkedin_draft_profile_update: (args: unknown) => Promise<ToolResult>;
   linkedin_list_pending_actions: (args: unknown) => Promise<ToolResult>;
@@ -87,6 +94,7 @@ export function createToolHandlers(deps: ServerDependencies): ToolHandlers {
     draftLog: deps.draftLog,
     publisher: deps.adapter,
     resolvePublisher: deps.resolvePublisher,
+    resolveNetworkPublisher: deps.resolveNetworkPublisher,
   });
 
   return {
@@ -120,6 +128,39 @@ export function createToolHandlers(deps: ServerDependencies): ToolHandlers {
       });
     },
 
+    social_draft_post: async (args) => {
+      const validated = TOOL_CONTRACTS.social_draft_post.input.parse(args);
+      const action = await service.draftPost({
+        text: validated.text,
+        visibility: validated.visibility,
+        ...(validated.network !== "linkedin" ? { network: validated.network } : {}),
+        ...(validated.imageMediaId ? { imageMediaId: validated.imageMediaId } : {}),
+        ...(validated.videoMediaId ? { videoMediaId: validated.videoMediaId } : {}),
+      });
+      return ok({
+        actionId: action.id,
+        network: validated.network,
+        preview: validated.text,
+        payloadHash: action.payloadHash,
+        expiresAt: action.expiresAt,
+        status: "pending" as const,
+      });
+    },
+
+    whatsapp_draft_message: async (args) => {
+      const validated = TOOL_CONTRACTS.whatsapp_draft_message.input.parse(args);
+      const action = await service.draftMessage(validated);
+      const payload = action.payload as { to: string; text: string };
+      return ok({
+        actionId: action.id,
+        to: payload.to,
+        preview: payload.text,
+        payloadHash: action.payloadHash,
+        expiresAt: action.expiresAt,
+        status: "pending" as const,
+      });
+    },
+
     linkedin_draft_message_reply: async (args) => {
       const validated = TOOL_CONTRACTS.linkedin_draft_message_reply.input.parse(args);
       return ok(await service.draftMessageReply(validated));
@@ -136,6 +177,7 @@ export function createToolHandlers(deps: ServerDependencies): ToolHandlers {
       const result = actions.map((a) => ({
         actionId: a.id,
         type: a.type,
+        network: networkOf(a),
         status: a.status,
         createdAt: a.createdAt,
         expiresAt: a.expiresAt,
@@ -156,15 +198,19 @@ export function createToolHandlers(deps: ServerDependencies): ToolHandlers {
 }
 
 const TOOL_DESCRIPTIONS: Record<keyof ToolHandlers, string> = {
-  linkedin_get_quota_status: "Get the current daily quota status for LinkedIn actions",
+  linkedin_get_quota_status: "Get the current daily quota status for each network and action",
   linkedin_get_persona:
     "Read the user's formal profile (summary, experience, skills, topics, tone and editorial plan) curated in the dashboard. Use it to write drafts in the user's voice. Read-only.",
   linkedin_draft_post: "Draft a LinkedIn post (creates a pending action; a human must approve it)",
+  social_draft_post:
+    "Draft a post for linkedin, facebook, instagram or tiktok (creates a pending action; a human must approve it). Instagram needs imageMediaId; TikTok needs videoMediaId and takes no image. Media ids come from the dashboard materials.",
+  whatsapp_draft_message:
+    "Draft a WhatsApp message to a phone number in international format, e.g. 56912345678 (creates a pending action; a human must approve it before it is sent)",
   linkedin_draft_message_reply:
     "Draft a message reply (returns draft text for the human to apply). Pass receivedMessage and contactName when known so the human sees the context.",
   linkedin_draft_profile_update:
     "Draft a profile update (returns draft text for the human to apply). Pass currentText when the user shared it so the dashboard can compare.",
-  linkedin_list_pending_actions: "List actions and their approval status",
+  linkedin_list_pending_actions: "List actions, their network and their approval status",
   linkedin_execute_approved: "Execute an action a human already approved",
 };
 
@@ -178,6 +224,8 @@ export const TOOL_ANNOTATIONS: Record<keyof ToolHandlers, { readOnlyHint: boolea
   linkedin_list_pending_actions: { readOnlyHint: true },
   // Los borradores no publican: crean una acción pendiente o un texto para el humano.
   linkedin_draft_post: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  social_draft_post: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  whatsapp_draft_message: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   linkedin_draft_message_reply: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   linkedin_draft_profile_update: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   // Publica en la red lo que un humano ya aprobó.
@@ -193,6 +241,7 @@ export function createMcpServer(deps?: ServerDependencies): Server {
     personaStore: deps?.personaStore ?? createPersonaStore(),
     adapter: deps?.adapter,
     resolvePublisher: deps?.resolvePublisher,
+    resolveNetworkPublisher: deps?.resolveNetworkPublisher,
   });
 
   const server = new McpServer({ name: MCP_SERVER_NAME, version: "0.1.0" }, { capabilities: { tools: {} } });

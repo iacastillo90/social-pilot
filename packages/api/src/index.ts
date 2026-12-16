@@ -19,7 +19,7 @@ import { createPersonaService, PersonaError } from "./persona.js";
 import { createResearcher, ResearchError, type ResearchDeps } from "./research.js";
 import {
   MediaError,
-  MAX_MEDIA_BYTES,
+  MAX_VIDEO_BYTES,
   MEDIA_KINDS,
   type MediaKind,
   type MediaStore,
@@ -33,6 +33,11 @@ import {
   PersonaNotFoundError,
   PlannerInputError,
   PlannerNotFoundError,
+  POST_NETWORKS,
+  PostRuleError,
+  networkOf,
+  type NetworkPublisher,
+  type SocialNetwork,
   WebError,
   linkedinDraftPostInputSchema,
   loadConfig,
@@ -57,6 +62,7 @@ import {
 } from "@social-pilot/core";
 
 import { plannerRoute } from "./planner-routes.js";
+import { verifyPublicMediaSignature } from "./public-media.js";
 
 export type ApiDependencies = {
   approvalsStore: ApprovalsStore;
@@ -75,6 +81,10 @@ export type ApiDependencies = {
   publisher?: PostPublisher | undefined;
   /** Arma el adapter en cada ejecución (credenciales guardadas o variables de entorno). */
   resolvePublisher?: (() => Promise<PostPublisher | undefined>) | undefined;
+  /** Publicadores de Facebook, Instagram, TikTok y WhatsApp (credenciales guardadas o variables de entorno). */
+  resolveNetworkPublisher?: ((network: Exclude<SocialNetwork, "linkedin">) => Promise<NetworkPublisher | undefined>) | undefined;
+  /** Clave que firma los enlaces temporales de imágenes para Instagram. Sin ella, /api/public-media responde 404. */
+  publicMediaSecret?: Buffer | undefined;
   /** Credenciales cifradas editables desde el dashboard. */
   credentials?: CredentialsStore | undefined;
   /** URL pública del dashboard (redirect de OAuth). */
@@ -131,14 +141,34 @@ const decisionSchema = z
 
 const postImageId = z.string().min(1).max(200);
 
-/** El dashboard envía el estado completo; incluye la imagen elegida (opcional). */
-const postSchema = linkedinDraftPostInputSchema.extend({ imageMediaId: postImageId.optional() });
+/**
+ * El dashboard envía el estado completo: red (LinkedIn si falta), texto, imagen
+ * o video. El largo por red y qué medio exige cada una lo valida el servicio.
+ */
+const postSchema = z
+  .object({
+    network: z.enum(POST_NETWORKS).optional(),
+    text: z.string().min(1).max(5000),
+    visibility: linkedinDraftPostInputSchema.shape.visibility,
+    imageMediaId: postImageId.optional(),
+    videoMediaId: postImageId.optional(),
+  })
+  .strict();
+
+const networkFilterSchema = z.enum([...POST_NETWORKS, "whatsapp"]).optional();
+
+const messageSchema = z
+  .object({
+    to: z.string().min(8).max(20),
+    text: z.string().min(1).max(4096),
+  })
+  .strict();
 
 const editSchema = z
   .object({
     payloadHash: z.string().regex(/^[0-9a-f]{64}$/),
     reviewer: z.string().min(1).max(100).optional(),
-    text: linkedinDraftPostInputSchema.shape.text,
+    text: z.string().min(1).max(5000),
     visibility: linkedinDraftPostInputSchema.shape.visibility,
     /** Clave ausente: conserva la imagen; null: la quita; string: la reemplaza. */
     imageMediaId: postImageId.nullable().optional(),
@@ -238,7 +268,7 @@ async function readJson(req: http.IncomingMessage): Promise<unknown> {
 
 async function readMultipart(
   req: http.IncomingMessage,
-  maxBytes: number = MAX_MEDIA_BYTES,
+  maxBytes: number = MAX_VIDEO_BYTES + 64 * 1024,
 ): Promise<{ kind: MediaKind; filename: string; contentType: string; body: Buffer }> {
   if (!req.headers[CLIENT_HEADER]) {
     throw new HttpError(403, `Missing ${CLIENT_HEADER} header`);
@@ -312,8 +342,9 @@ function effectiveStatus(action: PendingAction, now: Date): PendingAction["statu
   return action.status;
 }
 
+/** La acción como la ve el dashboard: estado efectivo (vencida) y red de destino. */
 function present(action: PendingAction, now = new Date()) {
-  return { ...action, status: effectiveStatus(action, now) };
+  return { ...action, status: effectiveStatus(action, now), network: networkOf(action) };
 }
 
 function narrowProfileUpdate(body: unknown): Partial<Record<typeof PROFILE_FIELDS[number], string>> {
@@ -391,6 +422,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
           },
         }
       : {}),
+    ...(deps.resolveNetworkPublisher ? { resolveNetworkPublisher: deps.resolveNetworkPublisher } : {}),
   });
 
   const settings = deps.credentials
@@ -434,6 +466,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
               personaStore: deps.personaStore,
               planner: deps.planner,
               resolvePublisher: () => service.getPublisher(),
+              resolveNetworkPublisher: deps.resolveNetworkPublisher,
             }) as ToolProvider),
           ...(deps.planner ? { planner: deps.planner } : {}),
           ...(deps.timeZone ? { timeZone: deps.timeZone } : {}),
@@ -455,6 +488,28 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
     if (!PUBLISHABLE_IMAGE_TYPES.includes(asset.contentType)) {
       throw new HttpError(415, "LinkedIn only publishes JPEG or PNG images");
     }
+  }
+
+  /** Un video de publicación tiene que ser un `post_video` ya subido. */
+  async function assertPostVideo(videoMediaId: string | undefined): Promise<void> {
+    if (!videoMediaId) return;
+    if (!deps.mediaStore) throw new HttpError(501, "Media store not configured");
+    const asset = await deps.mediaStore.get(videoMediaId);
+    if (!asset) throw new HttpError(400, `Unknown videoMediaId: ${videoMediaId}`);
+    if (asset.kind !== "post_video") throw new HttpError(400, "videoMediaId must reference a post_video asset");
+  }
+
+  /** Qué redes, además de LinkedIn, tienen credenciales para ejecutar. */
+  async function connectedNetworks(): Promise<Record<Exclude<SocialNetwork, "linkedin">, boolean>> {
+    const check = async (network: Exclude<SocialNetwork, "linkedin">) =>
+      Boolean(await deps.resolveNetworkPublisher?.(network).catch(() => undefined));
+    const [facebook, instagram, tiktok, whatsapp] = await Promise.all([
+      check("facebook"),
+      check("instagram"),
+      check("tiktok"),
+      check("whatsapp"),
+    ]);
+    return { facebook, instagram, tiktok, whatsapp };
   }
 
   const publishingEnabled = async () => Boolean(await service.getPublisher().catch(() => undefined));
@@ -485,6 +540,26 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       return;
     }
 
+    // Imagen de una publicación para Instagram: la descarga Meta, sin cabecera de
+    // autorización. La protege una firma HMAC de corta duración (ver public-media.ts).
+    if (method === "GET" && parts[1] === "public-media" && parts[2] && parts.length === 3) {
+      const id = parts[2];
+      if (!deps.publicMediaSecret || !deps.mediaStore) throw new HttpError(404, "Not found");
+      if (!verifyPublicMediaSignature(deps.publicMediaSecret, id, url.searchParams.get("exp"), url.searchParams.get("sig"))) {
+        throw new HttpError(403, "Invalid or expired link");
+      }
+      const { asset, body } = await deps.mediaStore.read(id);
+      if (asset.kind !== "post_image") throw new HttpError(404, "Not found");
+      res.writeHead(200, {
+        "Content-Type": asset.contentType,
+        "Content-Length": body.length,
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.end(body);
+      return;
+    }
+
     if (deps.authToken && !safeTokenEqual(deps.authToken, bearerToken(req.headers.authorization))) {
       throw new HttpError(401, "Missing or invalid dashboard token");
     }
@@ -500,6 +575,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
         assistantConfigured: await assistantConfigured(),
         authRequired: Boolean(deps.authToken),
         mediaMode: deps.mediaStore?.mode ?? "none",
+        networks: await connectedNetworks(),
       });
       return;
     }
@@ -761,12 +837,21 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
     if (method === "POST" && path === "posts") {
       const body = postSchema.parse(await readJson(req));
       await assertPostImage(body.imageMediaId);
+      await assertPostVideo(body.videoMediaId);
       const action = await service.draftPost({
         text: body.text,
         visibility: body.visibility,
+        ...(body.network && body.network !== "linkedin" ? { network: body.network } : {}),
         ...(body.imageMediaId ? { imageMediaId: body.imageMediaId } : {}),
+        ...(body.videoMediaId ? { videoMediaId: body.videoMediaId } : {}),
       });
       send(res, 201, present(action));
+      return;
+    }
+
+    if (method === "POST" && path === "messages") {
+      const body = messageSchema.parse(await readJson(req));
+      send(res, 201, present(await service.draftMessage(body)));
       return;
     }
 
@@ -845,10 +930,11 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
 
       if (method === "GET" && !id) {
         const status = statusSchema.parse(url.searchParams.get("status") ?? undefined);
+        const network = networkFilterSchema.parse(url.searchParams.get("network") ?? undefined);
         const now = new Date();
         const actions = (await deps.approvalsStore.list())
           .map((a) => present(a, now))
-          .filter((a) => !status || a.status === status)
+          .filter((a) => (!status || a.status === status) && (!network || a.network === network))
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         send(res, 200, { actions });
         return;
@@ -925,6 +1011,8 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
         send(res, error.status, { error: error.message });
       } else if (error instanceof LlmError || error instanceof PersonaError) {
         send(res, error.status, { error: error.message });
+      } else if (error instanceof PostRuleError) {
+        send(res, 400, { error: error.message });
       } else if (error instanceof ResearchError || error instanceof WebError || error instanceof PlannerInputError || error instanceof DeviceInputError) {
         send(res, 400, { error: error.message });
       } else if (error instanceof PersonaNotFoundError || error instanceof ConversationNotFoundError || error instanceof PlannerNotFoundError) {
@@ -958,4 +1046,5 @@ export * from "./persona.js";
 export * from "./research.js";
 export * from "./media.js";
 export * from "./auth.js";
+export * from "./public-media.js";
 export * from "./voice.js";
