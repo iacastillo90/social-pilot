@@ -17,7 +17,15 @@ import {
 import { ConversationRepository } from "@social-pilot/assistant";
 
 import { describeDashboardAuth, resolveDashboardAuth } from "./auth.js";
-import { createApiServer, createMediaAccess, createMediaStore, loadPublicMediaSecret, withMediaImages } from "./index.js";
+import {
+  createApiServer,
+  createMediaAccess,
+  createMediaStore,
+  createTelegramApprovals,
+  loadPublicMediaSecret,
+  telegramConfigFromEnv,
+  withMediaImages,
+} from "./index.js";
 import { createVoiceSessionIssuer } from "./voice.js";
 
 const port = Number(process.env.PORT ?? 8787);
@@ -107,8 +115,25 @@ const schedulerTimer = setInterval(() => {
 }, SCHEDULER_MS);
 schedulerTimer.unref();
 
+// Aprobaciones por Telegram: solo con token y listas de chats y usuarios permitidos.
+const telegramConfig = telegramConfigFromEnv(process.env);
+let stopTelegram: (() => void) | undefined;
+if (telegramConfig && "error" in telegramConfig) {
+  console.error(`[social-pilot api] Telegram desactivado: ${telegramConfig.error}`);
+} else if (telegramConfig) {
+  stopTelegram = createTelegramApprovals({
+    config: telegramConfig,
+    approvalsStore: stores.approvalsStore,
+    service: scheduler,
+    storageDir: config.storageDir,
+    timeZone: config.timezone,
+  }).start();
+  console.log(`[social-pilot api] Telegram approvals enabled for ${telegramConfig.allowedChatIds.length} chat(s)`);
+}
+
 function shutdown(): void {
   clearInterval(schedulerTimer);
+  stopTelegram?.();
   server.close(() => process.exit(0));
 }
 process.on("SIGTERM", shutdown);

@@ -1048,3 +1048,4 @@ export * from "./media.js";
 export * from "./auth.js";
 export * from "./public-media.js";
 export * from "./voice.js";
+export * from "./telegram.js";
