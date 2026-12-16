@@ -12,6 +12,12 @@
       ],
       "@social-pilot/api": [
         "packages/api/src/index.ts"
+      ],
+      "@social-pilot/voice-backend": [
+        "packages/voice-backend/src/index.ts"
+      ],
+      "@social-pilot/voice-server": [
+        "packages/voice-server/src/index.ts"
       ]
     }
   },

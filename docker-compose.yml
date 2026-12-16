@@ -10,6 +10,11 @@
 #   docker compose --profile mcp up mcp-http
 #   endpoint: http://localhost:${MCP_HTTP_PORT:-8788}/mcp
 #
+# Asistente de voz (WebSocket + whisper.cpp + LLM/MCP):
+#   cp .env.freellmapi.example .env.freellmapi   # completá ENCRYPTION_KEY
+#   VOICE_AUTH_TOKEN=... docker compose --profile voice up --build voice
+#   endpoint: ws://localhost:${VOICE_HOST_PORT:-8790}
+#
 # Archivos (CVs, fotos): por defecto se guardan en el volumen social-pilot-data.
 # Para usar MinIO (S3 compatible), define MINIO_ENDPOINT=minio en .env y levanta:
 #   docker compose --profile minio up --build -d
@@ -121,7 +126,7 @@ services:
     build:
       context: .
       target: backend
-    profiles: ["mcp"]
+    profiles: ["mcp", "voice"]
     command: ["node", "packages/mcp-server/dist/http-main.js"]
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -148,6 +153,37 @@ services:
       timeout: 3s
       start_period: 5s
       retries: 3
+    restart: unless-stopped
+
+  voice:
+    build:
+      context: .
+      target: voice
+    profiles: ["voice"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SOCIAL_PILOT_STORAGE_DIR: /data
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://freellmapi:3001/v1}
+      VOICE_PORT: 8790
+      VOICE_AUTH_TOKEN: ${VOICE_AUTH_TOKEN:-}
+      MCP_HTTP_URL: http://mcp-http:8788/mcp
+      WHISPER_CPP_BIN: /opt/whisper/whisper-cli
+      WHISPER_MODEL_PATH: /opt/whisper/models/ggml-base.bin
+    ports:
+      - "127.0.0.1:${VOICE_HOST_PORT:-8790}:8790"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      mcp-http:
+        condition: service_started
+        required: false
+      freellmapi:
+        condition: service_started
+        required: false
+    volumes:
+      - social-pilot-data:/data
     restart: unless-stopped
 
 volumes:

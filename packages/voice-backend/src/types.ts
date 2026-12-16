@@ -9,8 +9,12 @@ export interface VoiceBackendConfig {
     model: 'tiny' | 'base' | 'small' | 'medium' | 'large';
     /** Idioma para transcripción */
     language: SupportedLanguage;
-    /** Ruta al modelo whisper.cpp (opcional, se descarga si no existe) */
+    /** Ruta al modelo whisper.cpp (default: env WHISPER_MODEL_PATH) */
     modelPath?: string;
+    /** Ruta al binario whisper.cpp (default: env WHISPER_CPP_BIN o `whisper-cli`) */
+    binaryPath?: string;
+    /** Tiempo máximo de una transcripción en ms (default 120000) */
+    timeoutMs?: number;
     /** Umbral de silencio para detener grabación (0-1) */
     silenceThreshold?: number;
     /** Duración máxima de grabación en segundos */
@@ -103,6 +107,7 @@ export interface LLMMessage {
   content: string;
   toolCalls?: ToolCall[];
   toolCallId?: string;
+  toolName?: string;
 }
 
 export interface ToolCall {

@@ -14,8 +14,6 @@
   },
   "dependencies": {
     "@social-pilot/core": "workspace:*",
-    "whisper-node": "^1.1.0",
-    "node-record-lpcm16": "^1.0.1",
     "ws": "^8.18.0"
   },
   "devDependencies": {

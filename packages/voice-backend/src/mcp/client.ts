@@ -78,51 +78,71 @@ export class MCPClient {
     if (!this.httpUrl) {
       throw new Error('HTTP URL required for HTTP transport');
     }
-    
-    // Initialize via HTTP
-    await this.httpRequest('initialize', {
+
+    await this.httpRpc('initialize', {
       protocolVersion: '2024-11-05',
       capabilities: {},
       clientInfo: { name: 'voice-backend', version: '1.0.0' },
     });
-    
-    await this.httpRequest('notifications/initialized', {});
-    
-    const toolsResult = await this.httpRequest('tools/list', {});
+
+    await this.httpNotify('notifications/initialized', {});
+
+    const toolsResult = await this.httpRpc('tools/list', {});
     this.tools = (toolsResult as { tools: MCPTool[] }).tools ?? [];
     this.options.onToolList?.(this.tools);
-    
+
     this.initialized = true;
   }
 
-  private async httpRequest(method: string, params: Record<string, unknown>): Promise<unknown> {
-    if (!this.httpUrl) throw new Error('HTTP URL not set');
-    
-    const response = await fetch(this.httpUrl, {
+  private async httpRpc(method: string, params: Record<string, unknown>): Promise<unknown> {
+    const id = ++this.requestId;
+    const response = await fetch(this.requireHttpUrl(), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Accept': 'application/json, text/event-stream',
+        // El transporte Streamable HTTP puede responder JSON o SSE; aceptamos ambos.
+        Accept: 'application/json, text/event-stream',
       },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: ++this.requestId,
-        method,
-        params,
-      }),
+      body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
     });
-    
+
     if (!response.ok) {
       throw new Error(`MCP HTTP error: ${response.status}`);
     }
-    
-    const data = await response.json() as { result?: unknown; error?: { message: string } };
-    
-    if (data.error) {
-      throw new Error(data.error.message);
+
+    const messages = parseHttpMessages(response.headers.get('content-type'), await response.text());
+    const reply = messages.find((message) => {
+      const candidate = message as { id?: unknown };
+      return candidate.id === id;
+    }) as { result?: unknown; error?: { message: string } } | undefined;
+
+    if (!reply) {
+      throw new Error(`MCP HTTP response missing id ${id} for ${method}`);
     }
-    
-    return data.result;
+    if (reply.error) {
+      throw new Error(reply.error.message);
+    }
+    return reply.result;
+  }
+
+  private async httpNotify(method: string, params: Record<string, unknown>): Promise<void> {
+    const response = await fetch(this.requireHttpUrl(), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', method, params }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`MCP HTTP error: ${response.status}`);
+    }
+  }
+
+  private requireHttpUrl(): string {
+    if (!this.httpUrl) throw new Error('HTTP URL not set');
+    return this.httpUrl;
   }
 
   private handleData(data: string): void {
@@ -167,47 +187,50 @@ export class MCPClient {
   }
 
   async sendRequest(method: string, params: Record<string, unknown>): Promise<unknown> {
-    if (!this.initialized) {
-      throw new Error('MCP client not initialized');
+    // Se usa también durante `initialize`, antes de marcar `initialized`.
+    if (this.transport === 'http') {
+      return this.httpRpc(method, params);
     }
-    
+
+    if (!this.process?.stdin) {
+      throw new Error('MCP stdio process is not running');
+    }
+
     const id = ++this.requestId;
     const request = { jsonrpc: '2.0', id, method, params };
-    
+
     return new Promise((resolve, reject) => {
-      this.pendingRequests.set(String(id), { resolve, reject });
-      
-      const payload = JSON.stringify(request) + '\n';
-      
-      if (this.transport === 'stdio') {
-        this.process?.stdin?.write(payload, (err) => {
-          if (err) {
-            this.pendingRequests.delete(String(id));
-            reject(err);
-          }
-        });
-      } else {
-        // HTTP transport uses httpRequest directly
-        this.httpRequest(method, params).then(resolve).catch(reject);
-      }
-      
-      // Timeout
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         if (this.pendingRequests.has(String(id))) {
           this.pendingRequests.delete(String(id));
           reject(new Error(`MCP request timeout: ${method}`));
         }
       }, 30000);
+
+      const settle = (fn: () => void) => {
+        clearTimeout(timer);
+        fn();
+      };
+      this.pendingRequests.set(String(id), {
+        resolve: (value) => settle(() => resolve(value)),
+        reject: (error) => settle(() => reject(error)),
+      });
+
+      this.process?.stdin?.write(JSON.stringify(request) + '\n', (err) => {
+        if (err) {
+          this.pendingRequests.delete(String(id));
+          settle(() => reject(err));
+        }
+      });
     });
   }
 
   async sendNotification(method: string, params: Record<string, unknown>): Promise<void> {
-    const request = { jsonrpc: '2.0', method, params };
-    const payload = JSON.stringify(request) + '\n';
-    
-    if (this.transport === 'stdio') {
-      this.process?.stdin?.write(payload);
+    if (this.transport === 'http') {
+      await this.httpNotify(method, params);
+      return;
     }
+    this.process?.stdin?.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
   }
 
   getTools(): MCPTool[] {
@@ -238,6 +261,52 @@ export class MCPClient {
     }
     this.initialized = false;
   }
+}
+
+/**
+ * Parsea la respuesta de un POST MCP Streamable HTTP: puede ser JSON plano
+ * (`application/json`) o eventos SSE (`text/event-stream`). Los keep-alives y
+ * mensajes sin `data:` se ignoran.
+ */
+export function parseHttpMessages(contentType: string | null, body: string): unknown[] {
+  const type = contentType?.toLowerCase() ?? '';
+  if (type.includes('text/event-stream')) {
+    return parseSseMessages(body);
+  }
+
+  const trimmed = body.trim();
+  if (!trimmed) return [];
+
+  try {
+    const parsed = JSON.parse(trimmed);
+    return Array.isArray(parsed) ? parsed : [parsed];
+  } catch {
+    // Algunos servidores devuelven SSE con content-type incorrecto.
+    return parseSseMessages(body);
+  }
+}
+
+export function parseSseMessages(body: string): unknown[] {
+  const messages: unknown[] = [];
+
+  for (const block of body.split(/\r?\n\r?\n/)) {
+    const dataLines = block
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).trimStart());
+    if (dataLines.length === 0) continue;
+
+    const data = dataLines.join('\n').trim();
+    if (!data || data === '[DONE]') continue;
+
+    try {
+      messages.push(JSON.parse(data));
+    } catch {
+      // Fragmento incompleto o keep-alive: se descarta.
+    }
+  }
+
+  return messages;
 }
 
 export function createMCPClient(options: MCPClientOptions): MCPClient {

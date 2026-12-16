@@ -22,8 +22,8 @@ packages/
 ├── adapters/      # API oficial de LinkedIn, FakeAdapter para tests, navegador desactivado
 ├── mcp-server/    # Servidor MCP por stdio y por Streamable HTTP (dist/main.js, dist/http-main.js)
 ├── api/           # API HTTP del dashboard (node:http, sin framework)
-├── voice-backend/ # STT/LLM/TTS → MCP (en integración; sin Docker todavía)
-├── voice-server/  # Servidor WebSocket del ESP32-S3 (en integración)
+├── voice-backend/ # STT (whisper.cpp) + LLM + herramientas MCP para el asistente de voz
+├── voice-server/  # WebSocket para el ESP32-S3 (auth, wake word, audio PCM)
 apps/
 ├── dashboard/     # Dashboard web (React + Vite, diseño de mac-talento360-demo, tema claro/oscuro), servido por nginx en Docker
 archive/           # Código retirado del workspace activo (capa de voz del navegador)
@@ -58,9 +58,18 @@ docker compose --profile llm up -d freellmapi
 # En Ajustes > Asistente: proveedor FreeLLMAPI y la API key unificada `freellmapi-…`
 # que muestra el dashboard de FreeLLMAPI en http://localhost:3001.
 
+# Asistente de voz (WebSocket + whisper.cpp + LLM/MCP):
+cp .env.freellmapi.example .env.freellmapi   # completá ENCRYPTION_KEY
+VOICE_AUTH_TOKEN=un-token-largo docker compose --profile voice up --build -d voice
+# endpoint: ws://localhost:8790 (el ESP32-S3 se autentica con ese token)
 # Opcional: guardar CVs y fotos en MinIO en vez del volumen (MINIO_ENDPOINT=minio en .env):
 docker compose --profile minio up --build -d
 ```
+
+El perfil `voice` levanta `mcp-http` y `freellmapi` junto con el servidor de voz. La imagen incluye
+`whisper.cpp` y el modelo `ggml-base`; el audio PCM del dispositivo se transcribe sin depender del
+micrófono del host. Si preferís otro proveedor de LLM, configuralo en **Ajustes > Asistente**: el
+servidor de voz lee la misma configuración cifrada.
 
 Sin `LINKEDIN_ACCESS_TOKEN` todo funciona salvo publicar: el dashboard lo indica y la ejecución devuelve un
 error visible. El dashboard solo escucha en `127.0.0.1`; si lo expones en la red, define `DASHBOARD_TOKEN`.

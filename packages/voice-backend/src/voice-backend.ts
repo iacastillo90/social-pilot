@@ -1,10 +1,19 @@
 import { createCredentialsStore, type CredentialsStore } from '@social-pilot/core';
-import type { VoiceBackendConfig, VoiceBackendEvent, EventCallback, VoiceIntent, LLMMessage } from './types.js';
+import type {
+  VoiceBackendConfig,
+  VoiceBackendEvent,
+  EventCallback,
+  VoiceIntent,
+  LLMMessage,
+  STTResult,
+} from './types.js';
 import { loadVoiceConfig, resolveVoiceLlmConfig } from './config.js';
 import { WhisperCppSTT, createWhisperCppSTT } from './stt/whisper-cpp.js';
 import { PiperTTS, createPiperTTS } from './tts/piper.js';
 import { LLMService, createLLMService } from './llm/index.js';
 import { MCPClient, createMCPClient } from './mcp/client.js';
+
+const MAX_TOOL_ROUNDS = 5;
 
 export class VoiceBackend {
   private config: VoiceBackendConfig;
@@ -101,12 +110,25 @@ export class VoiceBackend {
 
   async startListening(): Promise<void> {
     if (this.isListening) return;
-    
+
+    await this.stt?.start();
+
     this.isListening = true;
     this.emit({ type: 'listening_started' });
     this.log('info', 'Escuchando...');
-    
-    await this.stt?.start();
+  }
+
+  /** Transcribe PCM 16-bit mono que llega por WebSocket (sin micrófono local). */
+  async transcribeAudio(pcm: Buffer, sampleRate?: number): Promise<STTResult> {
+    if (!this.stt) throw new Error('El backend de voz no está inicializado.');
+    return this.stt.transcribeBuffer(pcm, sampleRate ?? this.config.audio.sampleRate);
+  }
+
+  /** Corre el turno completo (LLM + herramientas MCP) y devuelve el texto final. */
+  async respond(userText: string): Promise<string> {
+    const response = await this.runConversation(userText);
+    this.emit({ type: 'llm_response', response });
+    return response;
   }
 
   async stopListening(): Promise<void> {
@@ -188,39 +210,45 @@ export class VoiceBackend {
   }
 
   private async processWithLLM(userText: string): Promise<void> {
-    const llm = this.llm;
-    const mcp = this.mcp;
-    if (!llm || !mcp) return;
-    
     try {
-      const response = await llm.chat(userText);
-      
-      // Handle tool calls
-      if (response.toolCalls && response.toolCalls.length > 0) {
-        for (const toolCall of response.toolCalls) {
-          this.emit({ type: 'mcp_tool_call', tool: toolCall.name, args: toolCall.arguments });
-          
-          try {
-            const result = await mcp.callTool(toolCall.name, toolCall.arguments);
-            this.emit({ type: 'mcp_tool_result', tool: toolCall.name, result });
-            
-            // Feed tool result back to LLM
-            llm.addToolResult(toolCall.id, result);
-          } catch (err) {
-            this.emit({ type: 'error', message: `Error en herramienta ${toolCall.name}: ${err instanceof Error ? err.message : String(err)}` });
-          }
-        }
-        
-        // Get final response after tool calls
-        const finalResponse = await llm.chat('');
-        await this.speak(finalResponse.content);
-      } else if (response.content) {
-        // Direct response, speak it
-        await this.speak(response.content);
-      }
+      const response = await this.runConversation(userText);
+      this.emit({ type: 'llm_response', response });
+      await this.speak(response);
     } catch (error) {
       this.emit({ type: 'error', message: `LLM processing error: ${error instanceof Error ? error.message : String(error)}` });
     }
+  }
+
+  private async runConversation(userText: string): Promise<string> {
+    const llm = this.llm;
+    const mcp = this.mcp;
+    if (!llm || !mcp) throw new Error('El backend de voz no está inicializado.');
+
+    let response = await llm.chat(userText);
+
+    for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
+      if (!response.toolCalls || response.toolCalls.length === 0) {
+        return response.content;
+      }
+
+      for (const toolCall of response.toolCalls) {
+        this.emit({ type: 'mcp_tool_call', tool: toolCall.name, args: toolCall.arguments });
+
+        try {
+          const result = await mcp.callTool(toolCall.name, toolCall.arguments);
+          this.emit({ type: 'mcp_tool_result', tool: toolCall.name, result });
+          llm.addToolResult(toolCall.id, result);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          this.emit({ type: 'error', message: `Error en herramienta ${toolCall.name}: ${message}` });
+          llm.addToolResult(toolCall.id, JSON.stringify({ error: message }));
+        }
+      }
+
+      response = await llm.chat();
+    }
+
+    throw new Error('El asistente encadenó demasiadas llamadas a herramientas.');
   }
 
   private async speak(text: string): Promise<void> {
