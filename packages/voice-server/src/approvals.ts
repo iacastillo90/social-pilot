@@ -23,8 +23,16 @@ const SUMMARY_MAX = 280;
 
 const TYPE_LABELS: Record<string, string> = {
   publish_post: 'una publicación',
+  send_message: 'un mensaje de WhatsApp',
   message_reply: 'una respuesta a un mensaje',
   profile_update: 'un cambio de perfil',
+};
+
+const NETWORK_NAMES: Record<string, string> = {
+  linkedin: 'LinkedIn',
+  facebook: 'Facebook',
+  instagram: 'Instagram',
+  tiktok: 'TikTok',
 };
 
 function clip(text: string): string {
@@ -36,7 +44,9 @@ function clip(text: string): string {
 export function describePending(action: Pick<PendingAction, 'type' | 'payload'>): string {
   const label = TYPE_LABELS[action.type] ?? 'una acción';
   const payload = action.payload as { text?: unknown; network?: unknown } | undefined;
-  const network = typeof payload?.network === 'string' ? ` en ${payload.network}` : '';
+  // Un mensaje ya dice "de WhatsApp"; una publicación dice en qué red sale.
+  const network =
+    action.type !== 'send_message' && typeof payload?.network === 'string' ? ` en ${NETWORK_NAMES[payload.network] ?? payload.network}` : '';
   const text = typeof payload?.text === 'string' && payload.text.trim() ? `: ${clip(payload.text)}` : '';
   return `${label}${network}${text}`;
 }

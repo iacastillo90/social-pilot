@@ -1,6 +1,6 @@
 # social-pilot
 
-**Estado**: Fases 1 a 5 del [roadmap](docs/ROADMAP.md) implementadas. Publicación en LinkedIn con servidor MCP (stdio y HTTP), API HTTP, dashboard web y Docker, con cupos, auditoría, cola de aprobación humana y adapter oficial con OAuth 2.0. Asistente general (chat de texto y voz) con organizador de tareas, recordatorios, agenda, notas y memoria, y búsqueda web. La voz corre en Docker (perfil `voice`: WebSocket, whisper.cpp, LLM con herramientas MCP y Piper). El firmware del ESP32-S3 vive en [`firmware/esp32`](firmware/esp32/README.md): compila en CI y falta probarlo en el equipo.
+**Estado**: Fases 1 a 6 del [roadmap](docs/ROADMAP.md) implementadas. Publicación en LinkedIn, Facebook, Instagram y TikTok, y mensajes de WhatsApp, con servidor MCP (stdio y HTTP), API HTTP, dashboard web y Docker, con cupos, auditoría, cola de aprobación humana (dashboard, CLI, botón del dispositivo o Telegram) y adapters oficiales. Asistente general (chat de texto y voz) con organizador de tareas, recordatorios, agenda, notas y memoria, y búsqueda web. La voz corre en Docker (perfil `voice`: WebSocket, whisper.cpp, LLM con herramientas MCP y Piper). El firmware del ESP32-S3 vive en [`firmware/esp32`](firmware/esp32/README.md): compila en CI y falta probarlo en el equipo.
 
 ## Qué es
 
@@ -147,10 +147,13 @@ corepack pnpm start:mcp:http   # servidor MCP por Streamable HTTP en http://127.
 | Red | Estado | Notas |
 |-----|--------|-------|
 | LinkedIn (Fase A) | ✅ API oficial completa | API oficial con OAuth 2.0 de miembro, scope `w_member_social`, refresh token automático |
-| Meta (Instagram, Facebook) | Implementado, no conectado | Adapter en `packages/adapters/src/meta` (Graph API). Falta conectar la cola y el campo `network`; versión de API configurable pendiente. |
-| TikTok | Implementado, no conectado | Adapter en `packages/adapters/src/tiktok` (Content Posting API, `SELF_ONLY`). Falta conectar la cola. |
-| WhatsApp | Experimental (apagado por defecto) | Adapter Evolution API (Baileys, no oficial) en `packages/adapters/src/evolution`, sin integrar a la cola. La Cloud API oficial también está implementada. No usar en cuentas productivas. |
-| Telegram | Planificado (Fase 4) | Bot con Bot API (gratis), long polling. Canales de notificaciones y aprobación. |
+| Facebook | ✅ Graph API | Página de Facebook, texto o texto con imagen. Credenciales en Ajustes > Conexiones o `FACEBOOK_*`. |
+| Instagram | ✅ Graph API | Cuenta profesional, imagen obligatoria. Meta descarga la imagen de un enlace firmado de 1 h: requiere `PUBLIC_URL` https. |
+| TikTok | ✅ Content Posting API | Video hasta 64 MB. Sin auditoría de TikTok solo publica privado (`TIKTOK_PRIVACY=SELF_ONLY`). |
+| WhatsApp | ✅ Cloud API oficial | Mensajes de texto con aprobación. Fuera de 24 h exige plantillas y cobra por conversación. El adapter de Evolution API (Baileys, no oficial) queda **experimental** y no se usa. |
+| Telegram | ✅ Bot API | No publica: aprueba o rechaza lo pendiente con botones. Solo usuarios y chats permitidos. |
+
+Las redes nuevas se probaron con APIs simuladas; la primera prueba real necesita credenciales propias (ver `docs/SPEC.md`, sección 5).
 
 ## Autenticación LinkedIn
 
@@ -200,10 +203,12 @@ corepack pnpm run approve reject <actionId>
 | `linkedin_get_quota_status` | Consulta cupos de publicación |
 | `linkedin_get_persona` | Lee el perfil formal y el plan editorial (solo lectura) |
 | `linkedin_draft_post` | Crea borrador de publicación (no publica) |
+| `social_draft_post` | Borrador para LinkedIn, Facebook, Instagram o TikTok (no publica) |
+| `whatsapp_draft_message` | Borrador de mensaje de WhatsApp (no envía) |
 | `linkedin_draft_message_reply` | Borrador de respuesta a mensaje |
 | `linkedin_draft_profile_update` | Borrador de actualización de perfil |
-| `linkedin_list_pending_actions` | Lista acciones pendientes |
-| `linkedin_execute_approved` | Ejecuta acción aprobada (publica) |
+| `linkedin_list_pending_actions` | Lista acciones pendientes con su red |
+| `linkedin_execute_approved` | Ejecuta acción aprobada (publica o envía en su red) |
 | `tasks_list`, `task_create`, `task_update`, `task_delete` | Tareas de la persona |
 | `notes_search`, `note_create`, `note_update`, `note_delete` | Notas |
 | `reminders_list`, `reminder_create`, `reminder_update`, `reminder_cancel` | Recordatorios |

@@ -116,13 +116,25 @@ Objetivo original: un dispositivo de escritorio que escucha, habla, ve y gesticu
 
 ## Fase 6: otras redes
 
-Objetivo: repetir el patrón adapter + cola + cupos en más plataformas, cada una con su API oficial.
+Estado: **hecha en código, probada con APIs simuladas**. Falta probar cada red con una cuenta real
+(credenciales propias y, en Meta y TikTok, revisión de la app).
 
-| Red | API | Notas |
-| --- | --- | --- |
-| Facebook e Instagram | Meta Graph API | Requiere cuenta profesional y revisión de la app. |
-| WhatsApp | WhatsApp Business Cloud API | Mensajes con plantillas aprobadas y costo por conversación. |
-| TikTok | Content Posting API | Publicación privada hasta que TikTok audite la app. |
-| Telegram | Bot API | Útil además como canal de aprobación móvil. |
+| Red | API | Qué publica | Notas |
+| --- | --- | --- | --- |
+| Facebook | Meta Graph API v21.0 | Texto o texto con imagen en una página | Token de página. |
+| Instagram | Instagram Graph API | Imagen con texto (obligatoria) | Meta descarga la imagen desde un enlace firmado de 1 h: requiere `PUBLIC_URL` https. |
+| TikTok | Content Posting API (Direct Post) | Video de hasta 64 MB | Sin auditoría de TikTok solo publica privado: `TIKTOK_PRIVACY=SELF_ONLY`. Renueva el token solo. |
+| WhatsApp | WhatsApp Business Cloud API | Mensaje de texto a un número | Fuera de la ventana de 24 h WhatsApp exige plantillas aprobadas. Evolution API queda como experimental y no se usa. |
+| Telegram | Bot API | No publica: aprueba y rechaza | Avisa las pendientes con botones; solo cuentan usuarios y chats permitidos. |
 
-El dashboard pasa a filtrar por red y los cupos se definen por red y por acción.
+Lo que quedó:
+
+- Mismo patrón para todas: borrador → cola → aprobación humana con hash → ejecución con cupo. El cupo es
+  por red y por acción (`facebook_post`, `instagram_post`, `tiktok_post`, `whatsapp_message`, además de
+  los de LinkedIn) y se configura con `SOCIAL_PILOT_QUOTA_*`.
+- Reglas por red en el servicio (largo del texto, imagen obligatoria en Instagram, video solo en TikTok),
+  así valen igual desde el MCP, la API y el dashboard. El hash de las publicaciones de LinkedIn no cambió.
+- Herramientas MCP `social_draft_post` y `whatsapp_draft_message`; la lista de pendientes muestra la red.
+- Dashboard: red en cada tarjeta, filtro por red en Hoy, redactor con red, imagen o video y número de
+  WhatsApp, cupos por red en Ajustes, claves de cada red en Ajustes > Conexiones y videos en Materiales.
+- Aprobación por Telegram (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_IDS`, `TELEGRAM_ALLOWED_USER_IDS`).
