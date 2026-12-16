@@ -77,6 +77,12 @@ class FakeLlm implements LlmClient {
     this.requests.push(req);
     return { text: this.reply(req), model: "fake-model" };
   }
+  async chat(): Promise<never> {
+    throw new Error("FakeLlm solo responde complete()");
+  }
+  stream(): AsyncIterable<never> {
+    throw new Error("FakeLlm solo responde complete()");
+  }
 }
 
 describe("persona API (Fase 2)", () => {

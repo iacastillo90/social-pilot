@@ -11,6 +11,9 @@
       "path": "packages/mcp-server"
     },
     {
+      "path": "packages/assistant"
+    },
+    {
       "path": "packages/api"
     }
   ]

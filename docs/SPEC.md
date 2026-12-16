@@ -131,6 +131,24 @@ Publicación con imagen:
   Un `audio_start` nuevo o el cierre de la conexión cancelan el turno en curso (LLM, herramientas y
   síntesis), y cada conexión conserva su historial hasta 40 mensajes.
 
+### 3.3 Núcleo del asistente (`packages/assistant`)
+
+- **Cliente LLM único** (`createLlmClient`): lo usan el perfil, los borradores, la voz y el chat. Lee
+  Ajustes > Asistente en cada llamada (un cambio de proveedor aplica sin reiniciar). Habla dos protocolos:
+  Anthropic (`/messages`) y compatible con OpenAI (`/chat/completions`: FreeLLMAPI, OpenAI, Gemini,
+  OpenRouter y cualquier otro, incluido Ollama en `/v1`). Soporta herramientas y streaming por SSE, y
+  cancela con `AbortSignal`.
+- **Conversaciones guardadas** en `<storageDir>/conversations/<id>.json` con un índice para listarlas.
+  Canal `chat` o `voice`; el modelo ve los últimos 40 mensajes y se guardan hasta 400, siempre cortando por
+  turnos completos. Se conservan las 500 más recientes. Los ids se validan antes de tocar el disco.
+- **Turno cancelable** (`runTurn`): hasta 5 rondas de herramientas; si el turno falla o se cancela, la
+  conversación vuelve a como estaba y no se guarda nada.
+- **Política de acciones** (`createToolPolicy`): `allow`, `confirm` o `deny` por herramienta.
+  `linkedin_execute_approved` y las herramientas marcadas `destructiveHint` piden confirmación: el turno no
+  las ejecuta y deja la acción pendiente en la conversación. Se ejecuta solo si el siguiente mensaje del
+  usuario es un "sí" (lo decide el código, no el modelo) o un botón explícito, dentro de 5 minutos; cualquier
+  otro mensaje la descarta. Las herramientas `deny` no se le muestran al modelo.
+
 Rutas del dashboard: `GET /api/persona`, `PUT /api/persona/sources`, `POST /api/persona/research`, `POST|DELETE /api/persona/findings[/:id]`, `DELETE /api/persona/cv`, `POST /api/persona/synthesize`, `POST|PUT|DELETE /api/persona/insights[/:id]`, `PUT /api/persona/plan`, `POST /api/persona/drafts` (`count` 1–5, `topic` opcional).
 
 

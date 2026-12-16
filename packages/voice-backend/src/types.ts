@@ -1,3 +1,5 @@
+import type { MCPClientConfig } from '@social-pilot/assistant';
+
 export type SupportedLanguage = 'es-AR' | 'en-US' | 'es-ES';
 
 export interface VoiceBackendConfig {
@@ -35,39 +37,8 @@ export interface VoiceBackendConfig {
     rate?: number;
   };
 
-  /** Configuración de LLM */
-  llm: {
-    /** Proveedor: 'ollama' (local), 'openai', 'anthropic', 'gemini' */
-    provider: 'ollama' | 'openai' | 'anthropic' | 'gemini';
-    /** Modelo a usar */
-    model: string;
-    /** URL base para Ollama (default: http://localhost:11434) */
-    baseUrl?: string;
-    /** API Key para proveedores remotos */
-    apiKey?: string;
-    /** Temperature */
-    temperature?: number;
-    /** System prompt para el asistente de voz */
-    systemPrompt?: string;
-    /** true si el proveedor exige API key (FreeLLMAPI, OpenAI, etc.) */
-    keyRequired?: boolean;
-    /** Estilo de autenticación resuelto desde el catálogo de proveedores */
-    auth?: 'bearer' | 'anthropic' | 'none-optional';
-  };
-
-  /** Configuración de conexión MCP */
-  mcp: {
-    /** Tipo de conexión: 'stdio' (local) o 'http' (remoto) */
-    transport: 'stdio' | 'http';
-    /** Para HTTP: URL del servidor MCP */
-    httpUrl?: string;
-    /** Para HTTP: token Bearer del servidor MCP (MCP_HTTP_TOKEN o mcp-http.token) */
-    authToken?: string;
-    /** Para stdio: comando para iniciar el servidor MCP (default: 'social-pilot-mcp') */
-    stdioCommand?: string;
-    /** Argumentos para stdio */
-    stdioArgs?: string[];
-  };
+  /** Servidor MCP con las herramientas del asistente. */
+  mcp: MCPClientConfig;
 
   /** Audio input */
   audio: {
@@ -111,45 +82,11 @@ export interface TTSResult {
   duration: number;
 }
 
-export interface LLMMessage {
-  role: 'system' | 'user' | 'assistant' | 'tool';
-  content: string;
-  toolCalls?: ToolCall[];
-  toolCallId?: string;
-  toolName?: string;
-}
-
-export interface ToolCall {
-  id: string;
-  name: string;
-  arguments: Record<string, unknown>;
-}
-
-export interface LLMResponse {
-  content: string;
-  toolCalls?: ToolCall[];
-}
-
-export interface MCPTool {
-  name: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-}
-
-export interface VoiceIntent {
-  intent: string;
-  confidence: number;
-  entities: Record<string, string>;
-  rawText: string;
-}
-
 export type VoiceBackendEvent =
-  | { type: 'listening_started' }
-  | { type: 'listening_stopped' }
   | { type: 'stt_result'; result: STTResult }
-  | { type: 'intent_parsed'; intent: VoiceIntent }
-  | { type: 'mcp_tool_call'; tool: string; args: Record<string, unknown> }
-  | { type: 'mcp_tool_result'; tool: string; result: string }
+  | { type: 'tool_call'; tool: string; args: Record<string, unknown> }
+  | { type: 'tool_result'; tool: string; result: string }
+  | { type: 'confirmation_required'; tool: string; args: Record<string, unknown> }
   | { type: 'llm_response'; response: string }
   | { type: 'tts_started' }
   | { type: 'tts_finished'; bytes: number; sampleRate: number }

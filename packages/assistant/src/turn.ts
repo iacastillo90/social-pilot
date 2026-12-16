@@ -1,0 +1,161 @@
+import type { Conversation } from "./conversation.js";
+import type { ChatRequest, ChatResult, LlmClient, ToolCall, ToolDefinition } from "./llm/types.js";
+import { readConfirmation, type ToolDecision } from "./policy.js";
+import type { ToolCallOptions } from "./tools.js";
+
+export const DEFAULT_MAX_TOOL_ROUNDS = 5;
+/** Una confirmación vieja no se puede aprobar con un "sí" suelto horas después. */
+export const CONFIRMATION_TTL_MS = 5 * 60_000;
+
+export type TurnEvent =
+  | { type: "text"; delta: string }
+  | { type: "tool_call"; id: string; tool: string; args: Record<string, unknown> }
+  | { type: "tool_result"; id: string; tool: string; result: string }
+  | { type: "tool_error"; id: string; tool: string; message: string }
+  | { type: "confirmation_required"; id: string; tool: string; args: Record<string, unknown> }
+  | { type: "confirmation_resolved"; tool: string; decision: "approve" | "reject" };
+
+export type TurnInput = {
+  conversation: Conversation;
+  systemPrompt: string;
+  userText: string;
+  llm: Pick<LlmClient, "chat" | "stream">;
+  tools: readonly ToolDefinition[];
+  decide: (toolName: string) => ToolDecision;
+  callTool: (name: string, args: Record<string, unknown>, options: ToolCallOptions) => Promise<string>;
+  /** Decisión explícita sobre la confirmación pendiente (botón del chat). Si falta, se lee del texto. */
+  confirmation?: "approve" | "reject" | undefined;
+  /** Cancela el turno entre pasos y en cada llamada al LLM o a una herramienta. */
+  signal?: AbortSignal | undefined;
+  /** Emite el texto a medida que llega (voz y chat). */
+  stream?: boolean;
+  maxToolRounds?: number;
+  now?: () => Date;
+  onEvent?: (event: TurnEvent) => void;
+};
+
+/**
+ * Un turno del asistente: el LLM responde y, mientras pida herramientas, se
+ * ejecutan según la política y se le devuelven los resultados. Un error de
+ * herramienta no corta el turno: se le informa al modelo.
+ *
+ * Si el turno falla o se cancela, la conversación vuelve a como estaba: nunca
+ * queda una llamada sin su resultado, que el proveedor rechazaría después.
+ */
+export async function runTurn(input: TurnInput): Promise<string> {
+  const { conversation, signal } = input;
+  const maxRounds = input.maxToolRounds ?? DEFAULT_MAX_TOOL_ROUNDS;
+  const now = input.now ?? (() => new Date());
+  const emit = (event: TurnEvent): void => input.onEvent?.(event);
+
+  signal?.throwIfAborted();
+  const before = conversation.snapshot();
+  try {
+    conversation.addUser(input.userText);
+    await resolvePendingConfirmation(input, now, emit);
+
+    for (let round = 0; round <= maxRounds; round += 1) {
+      const response = await askModel(input, emit);
+      signal?.throwIfAborted();
+
+      if (response.toolCalls.length === 0) {
+        conversation.addAssistant(response);
+        return response.content;
+      }
+      if (round === maxRounds) break;
+      conversation.addAssistant(response);
+
+      for (const call of response.toolCalls) {
+        const result = await handleToolCall(input, call, now, emit);
+        signal?.throwIfAborted();
+        conversation.addToolResult(call, result);
+      }
+    }
+    throw new Error("El asistente encadenó demasiadas llamadas a herramientas.");
+  } catch (error) {
+    conversation.restore(before);
+    throw error;
+  }
+}
+
+async function askModel(input: TurnInput, emit: (event: TurnEvent) => void): Promise<ChatResult> {
+  const request: ChatRequest = {
+    messages: input.conversation.context(input.systemPrompt),
+    tools: input.tools,
+    signal: input.signal,
+  };
+  if (!input.stream) return input.llm.chat(request);
+
+  for await (const event of input.llm.stream(request)) {
+    if (event.type === "text") emit({ type: "text", delta: event.delta });
+    else if (event.type === "done") return event.result;
+  }
+  throw new Error("El asistente cortó la respuesta antes de terminar.");
+}
+
+async function handleToolCall(
+  input: TurnInput,
+  call: ToolCall,
+  now: () => Date,
+  emit: (event: TurnEvent) => void,
+): Promise<string> {
+  const decision = input.tools.some((tool) => tool.name === call.name) ? input.decide(call.name) : "deny";
+
+  if (decision === "deny") {
+    emit({ type: "tool_error", id: call.id, tool: call.name, message: "Herramienta no disponible." });
+    return JSON.stringify({ error: `La herramienta ${call.name} no está disponible para el asistente.` });
+  }
+
+  if (decision === "confirm") {
+    if (input.conversation.pendingConfirmation) {
+      return JSON.stringify({ error: "Ya hay una acción esperando confirmación. Resolvé esa primero." });
+    }
+    input.conversation.setPendingConfirmation({ call, requestedAt: now().toISOString() });
+    emit({ type: "confirmation_required", id: call.id, tool: call.name, args: call.arguments });
+    return JSON.stringify({
+      status: "confirmation_required",
+      message:
+        "No se ejecutó. Contale al usuario en una frase qué vas a hacer y pedile que confirme con un sí o que lo cancele con un no.",
+    });
+  }
+
+  return execute(input, call, emit);
+}
+
+async function execute(input: TurnInput, call: ToolCall, emit: (event: TurnEvent) => void): Promise<string> {
+  emit({ type: "tool_call", id: call.id, tool: call.name, args: call.arguments });
+  try {
+    const result = await input.callTool(call.name, call.arguments, { signal: input.signal });
+    emit({ type: "tool_result", id: call.id, tool: call.name, result });
+    return result;
+  } catch (error) {
+    input.signal?.throwIfAborted();
+    const message = error instanceof Error ? error.message : String(error);
+    emit({ type: "tool_error", id: call.id, tool: call.name, message });
+    return JSON.stringify({ error: message });
+  }
+}
+
+/**
+ * Si había una acción esperando un "sí", este mensaje la resuelve. Aprobada,
+ * se ejecuta y su resultado entra al historial como una llamada nueva, así el
+ * modelo responde con el resultado real. Cualquier otro mensaje la descarta.
+ */
+async function resolvePendingConfirmation(input: TurnInput, now: () => Date, emit: (event: TurnEvent) => void): Promise<void> {
+  const pending = input.conversation.pendingConfirmation;
+  if (!pending) return;
+  input.conversation.setPendingConfirmation(undefined);
+
+  const expired = now().getTime() - Date.parse(pending.requestedAt) > CONFIRMATION_TTL_MS;
+  const decision = input.confirmation ?? readConfirmation(input.userText);
+  if (expired || decision === null) return;
+
+  emit({ type: "confirmation_resolved", tool: pending.call.name, decision });
+  if (decision === "reject") return;
+
+  const call: ToolCall = { ...pending.call, id: `confirmed_${pending.call.id}` };
+  input.conversation.addAssistant({ content: "", toolCalls: [call] });
+  const result = await execute(input, call, emit);
+  input.signal?.throwIfAborted();
+  input.conversation.addToolResult(call, result);
+}

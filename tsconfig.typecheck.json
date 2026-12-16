@@ -10,6 +10,9 @@
       "@social-pilot/adapters": [
         "packages/adapters/src/index.ts"
       ],
+      "@social-pilot/assistant": [
+        "packages/assistant/src/index.ts"
+      ],
       "@social-pilot/api": [
         "packages/api/src/index.ts"
       ],

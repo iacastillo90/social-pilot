@@ -11,6 +11,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig*.json ./
 COPY packages/core/package.json packages/core/
 COPY packages/adapters/package.json packages/adapters/
 COPY packages/mcp-server/package.json packages/mcp-server/
+COPY packages/assistant/package.json packages/assistant/
 COPY packages/api/package.json packages/api/
 COPY packages/voice-backend/package.json packages/voice-backend/
 COPY packages/voice-server/package.json packages/voice-server/
@@ -48,6 +49,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/core/package.json packages/core/
 COPY packages/adapters/package.json packages/adapters/
 COPY packages/mcp-server/package.json packages/mcp-server/
+COPY packages/assistant/package.json packages/assistant/
 COPY packages/api/package.json packages/api/
 COPY packages/voice-backend/package.json packages/voice-backend/
 COPY packages/voice-server/package.json packages/voice-server/
@@ -64,6 +66,7 @@ COPY --from=prod-deps /app ./
 COPY --from=build /app/packages/core/dist packages/core/dist
 COPY --from=build /app/packages/adapters/dist packages/adapters/dist
 COPY --from=build /app/packages/mcp-server/dist packages/mcp-server/dist
+COPY --from=build /app/packages/assistant/dist packages/assistant/dist
 COPY --from=build /app/packages/api/dist packages/api/dist
 RUN mkdir -p /data && chown node:node /data
 USER node
@@ -113,6 +116,7 @@ RUN mkdir -p /opt/piper/models \
       "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_AR/daniela/high/${PIPER_VOICE}.onnx.json"
 COPY --from=prod-deps /app ./
 COPY --from=build /app/packages/core/dist packages/core/dist
+COPY --from=build /app/packages/assistant/dist packages/assistant/dist
 COPY --from=build /app/packages/voice-backend/dist packages/voice-backend/dist
 COPY --from=build /app/packages/voice-server/dist packages/voice-server/dist
 COPY --from=whisper /opt/whisper.cpp/build/bin/whisper-cli /opt/whisper/whisper-cli

@@ -1,13 +1,34 @@
-import type { VoiceBackendConfig, MCPTool } from '../types.js';
-import { spawn, ChildProcess } from 'child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
+
+import type { ToolCallOptions, ToolInfo, ToolProvider } from './tools.js';
+
+export type MCPClientConfig = {
+  /** 'http' (Streamable HTTP, el de Docker) o 'stdio' (proceso local). */
+  transport: 'stdio' | 'http';
+  /** Para HTTP: URL del endpoint MCP. */
+  httpUrl?: string;
+  /** Para HTTP: token Bearer del servidor MCP. */
+  authToken?: string;
+  /** Para stdio: comando que inicia el servidor MCP (default `social-pilot-mcp`). */
+  stdioCommand?: string;
+  stdioArgs?: string[];
+  /** Nombre con el que el cliente se presenta al servidor. */
+  clientName?: string;
+};
+
+export type MCPTool = ToolInfo;
 
 export interface MCPClientOptions {
-  config: VoiceBackendConfig['mcp'];
+  config: MCPClientConfig;
   onError: (error: Error) => void;
   onToolList?: (tools: MCPTool[]) => void;
 }
 
-export class MCPClient {
+/**
+ * Cliente MCP mínimo (JSON-RPC por stdio o Streamable HTTP). Es la fuente de
+ * herramientas del asistente, para la voz y para el chat.
+ */
+export class MCPClient implements ToolProvider {
   private options: MCPClientOptions;
   private transport: 'stdio' | 'http';
   private process: ChildProcess | null = null;
@@ -61,7 +82,7 @@ export class MCPClient {
     await this.sendRequest('initialize', {
       protocolVersion: '2024-11-05',
       capabilities: {},
-      clientInfo: { name: 'voice-backend', version: '1.0.0' },
+      clientInfo: { name: this.options.config.clientName ?? 'social-pilot-assistant', version: '1.0.0' },
     });
     
     await this.sendNotification('notifications/initialized', {});
@@ -82,7 +103,7 @@ export class MCPClient {
     await this.httpRpc('initialize', {
       protocolVersion: '2024-11-05',
       capabilities: {},
-      clientInfo: { name: 'voice-backend', version: '1.0.0' },
+      clientInfo: { name: this.options.config.clientName ?? 'social-pilot-assistant', version: '1.0.0' },
     });
 
     await this.httpNotify('notifications/initialized', {});
@@ -252,6 +273,13 @@ export class MCPClient {
     return this.tools;
   }
 
+  /** Herramientas del servidor; vuelve a pedirlas para ver las que se agregaron. */
+  async listTools(options: ToolCallOptions = {}): Promise<ToolInfo[]> {
+    const result = (await this.sendRequest('tools/list', {}, options)) as { tools?: MCPTool[] };
+    this.tools = result.tools ?? this.tools;
+    return this.tools;
+  }
+
   /**
    * Ejecuta una herramienta. Por HTTP, `signal` aborta la request; por stdio solo
    * se comprueba antes de enviar. Las herramientas con efecto no ejecutan nada:
@@ -264,11 +292,14 @@ export class MCPClient {
   ): Promise<string> {
     const result = await this.sendRequest('tools/call', { name, arguments: args }, options);
 
-    const toolResult = result as { content: Array<{ type: string; text: string }> };
-    return toolResult.content
-      .filter((c) => c.type === 'text')
+    const toolResult = result as { content?: Array<{ type: string; text?: string }>; isError?: boolean };
+    const text = (toolResult.content ?? [])
+      .filter((c) => c.type === 'text' && typeof c.text === 'string')
       .map((c) => c.text)
       .join('\n');
+    // Un error de la herramienta (validación, cupo agotado) no es un resultado: se informa como error.
+    if (toolResult.isError) throw new Error(text || `La herramienta ${name} falló.`);
+    return text;
   }
 
   isConnected(): boolean {

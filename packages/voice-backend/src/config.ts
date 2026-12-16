@@ -1,9 +1,5 @@
 import type { VoiceBackendConfig } from './types.js';
-import {
-  LLM_PROVIDERS,
-  loadConfig as loadCoreConfig,
-  type CredentialsStore,
-} from '@social-pilot/core';
+import { loadConfig as loadCoreConfig } from '@social-pilot/core';
 
 const DEFAULT_CONFIG: VoiceBackendConfig = {
   stt: {
@@ -17,22 +13,6 @@ const DEFAULT_CONFIG: VoiceBackendConfig = {
     engine: 'piper',
     voice: 'es_AR-daniela-high',
     rate: 1.0,
-  },
-  llm: {
-    provider: 'ollama',
-    model: 'llama3.2',
-    baseUrl: 'http://localhost:11434',
-    temperature: 0.7,
-    systemPrompt: `Eres un asistente de voz para gestionar LinkedIn. Puedes:
-- Consultar cupos disponibles
-- Crear borradores de posts, mensajes y perfil
-- Listar acciones pendientes
-- Ejecutar acciones aprobadas
-- Rechazar acciones
-
-Siempre responde en español argentino (rioplatense), de forma cálida y directa.
-Usa las herramientas MCP cuando el usuario pida algo que requiera acción.
-Si no estás seguro, pregunta. No inventes resultados.`,
   },
   mcp: {
     transport: 'stdio',
@@ -81,7 +61,6 @@ export function loadVoiceConfig(overrides?: Partial<VoiceBackendConfig>): VoiceB
   if (coreOverrides.stt) result.stt = { ...DEFAULT_CONFIG.stt, ...coreOverrides.stt };
   if (coreOverrides.tts) result.tts = { ...DEFAULT_CONFIG.tts, ...coreOverrides.tts };
 
-  if (coreOverrides.llm) result.llm = { ...DEFAULT_CONFIG.llm, ...coreOverrides.llm };
   if (coreOverrides.mcp) result.mcp = { ...DEFAULT_CONFIG.mcp, ...coreOverrides.mcp };
   if (coreOverrides.logLevel) result.logLevel = coreOverrides.logLevel;
   
@@ -89,7 +68,6 @@ export function loadVoiceConfig(overrides?: Partial<VoiceBackendConfig>): VoiceB
   if (overrides) {
     if (overrides.stt) result.stt = { ...result.stt, ...overrides.stt };
     if (overrides.tts) result.tts = { ...result.tts, ...overrides.tts };
-    if (overrides.llm) result.llm = { ...result.llm, ...overrides.llm };
     if (overrides.mcp) result.mcp = { ...result.mcp, ...overrides.mcp };
     if (overrides.audio) result.audio = { ...result.audio, ...overrides.audio };
     if (overrides.wakeWord) result.wakeWord = { ...result.wakeWord, ...overrides.wakeWord };
@@ -97,35 +75,4 @@ export function loadVoiceConfig(overrides?: Partial<VoiceBackendConfig>): VoiceB
   }
   
   return result;
-}
-
-/**
- * Aplica el asistente configurado en Ajustes sobre la configuración de voz.
- * Si no hay nada guardado, conserva el fallback (Ollama local). Traduce el
- * proveedor del catálogo al protocolo que habla `LLMService`: Anthropic usa su
- * API; el resto (FreeLLMAPI, OpenAI, Gemini, OpenRouter, custom) usa
- * `/chat/completions` compatible con OpenAI.
- */
-export async function resolveVoiceLlmConfig(
-  credentials: CredentialsStore,
-  fallback: VoiceBackendConfig['llm'],
-): Promise<VoiceBackendConfig['llm']> {
-  const llm = (await credentials.read()).llm;
-  const provider = LLM_PROVIDERS.find((p) => p.id === llm.provider);
-  if (!provider) return fallback;
-
-  const envBaseUrl = provider.id === 'freellmapi' ? process.env.LLM_BASE_URL : undefined;
-  const baseUrl = (llm.baseUrl || envBaseUrl || provider.defaultBaseUrl || '').replace(/\/+$/, '');
-  if (!baseUrl) return fallback;
-
-  const model = llm.model?.trim() || fallback.model;
-  return {
-    ...fallback,
-    provider: provider.auth === 'anthropic' ? 'anthropic' : 'openai',
-    baseUrl,
-    model,
-    keyRequired: provider.keyRequired,
-    auth: provider.auth,
-    ...(llm.apiKey ? { apiKey: llm.apiKey } : {}),
-  };
 }

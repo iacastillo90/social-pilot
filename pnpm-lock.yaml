@@ -252,6 +252,9 @@ importers:
       '@social-pilot/adapters':
         specifier: workspace:*
         version: link:../adapters
+      '@social-pilot/assistant':
+        specifier: workspace:*
+        version: link:../assistant
       '@social-pilot/core':
         specifier: workspace:*
         version: link:../core
@@ -267,6 +270,12 @@ importers:
       zod:
         specifier: ^3.24.0
         version: 3.25.76
+
+  packages/assistant:
+    dependencies:
+      '@social-pilot/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/core:
     dependencies:
@@ -288,6 +297,9 @@ importers:
 
   packages/voice-backend:
     dependencies:
+      '@social-pilot/assistant':
+        specifier: workspace:*
+        version: link:../assistant
       '@social-pilot/core':
         specifier: workspace:*
         version: link:../core
