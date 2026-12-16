@@ -23,6 +23,10 @@ export const DEFAULT_CONFIG: AppConfig = {
     publish_post: 5,
     message_reply: 20,
     profile_update: 5,
+    facebook_post: 5,
+    instagram_post: 3,
+    tiktok_post: 2,
+    whatsapp_message: 20,
   },
 };
 
@@ -30,6 +34,10 @@ const QUOTA_ENV: Record<QuotaAction, string> = {
   publish_post: "SOCIAL_PILOT_QUOTA_PUBLISH_POST",
   message_reply: "SOCIAL_PILOT_QUOTA_MESSAGE_REPLY",
   profile_update: "SOCIAL_PILOT_QUOTA_PROFILE_UPDATE",
+  facebook_post: "SOCIAL_PILOT_QUOTA_FACEBOOK_POST",
+  instagram_post: "SOCIAL_PILOT_QUOTA_INSTAGRAM_POST",
+  tiktok_post: "SOCIAL_PILOT_QUOTA_TIKTOK_POST",
+  whatsapp_message: "SOCIAL_PILOT_QUOTA_WHATSAPP_MESSAGE",
 };
 
 function envInt(name: string): number | undefined {

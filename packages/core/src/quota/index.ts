@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { loadConfig } from "../config/index.js";
+import { DEFAULT_CONFIG, loadConfig } from "../config/index.js";
 import { readJsonFile, withFileLock, writeJsonFile } from "../storage/index.js";
 import { QUOTA_ACTIONS, type QuotaAction } from "../types.js";
 
@@ -44,9 +44,10 @@ export class FileQuotaStore implements QuotaStore {
   private readonly limits: Record<QuotaAction, number>;
   private readonly timezone: string | undefined;
 
-  constructor(storageDir: string, limits: Record<QuotaAction, number>, timezone?: string) {
+  /** Los cupos que falten toman el valor por defecto (por ejemplo, de una red nueva). */
+  constructor(storageDir: string, limits: Partial<Record<QuotaAction, number>>, timezone?: string) {
     this.filePath = path.join(storageDir, "quota.json");
-    this.limits = limits;
+    this.limits = { ...DEFAULT_CONFIG.quota, ...limits };
     this.timezone = timezone;
   }
 
