@@ -1,8 +1,23 @@
+import { parseList, resolveAccessToken } from '@social-pilot/core';
+
+export const VOICE_TOKEN_FILE = 'voice.token';
+export const MCP_HTTP_TOKEN_FILE = 'mcp-http.token';
+
 export type VoiceServerRuntimeConfig = {
   port: number;
   host: string;
-  authToken?: string;
   mcpHttpUrl: string;
+  /** Orígenes de navegador aceptados en el WebSocket; el ESP32 no manda Origin. */
+  allowedOrigins: string[];
+};
+
+export type VoiceServerSecrets = {
+  /** Token que el dispositivo manda en `auth`; undefined solo con VOICE_AUTH=off. */
+  authToken: string | undefined;
+  /** Token del MCP por HTTP; undefined solo con MCP_HTTP_AUTH=off. */
+  mcpAuthToken: string | undefined;
+  /** De dónde salió cada token, sin mostrarlos. */
+  description: string;
 };
 
 function parsePort(raw: string | undefined, fallback: number, name: string): number {
@@ -17,20 +32,48 @@ function parsePort(raw: string | undefined, fallback: number, name: string): num
 export function loadVoiceServerRuntimeConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): VoiceServerRuntimeConfig {
-  const port = parsePort(env.VOICE_PORT, 8790, 'VOICE_PORT');
-  const host = env.VOICE_HOST?.trim() || '0.0.0.0';
-  const authToken = env.VOICE_AUTH_TOKEN?.trim() || undefined;
+  return {
+    port: parsePort(env.VOICE_PORT, 8790, 'VOICE_PORT'),
+    host: env.VOICE_HOST?.trim() || '0.0.0.0',
+    mcpHttpUrl: env.MCP_HTTP_URL?.trim() || 'http://127.0.0.1:8788/mcp',
+    allowedOrigins: parseList(env.VOICE_ALLOWED_ORIGINS),
+  };
+}
 
-  if (env.NODE_ENV === 'production' && !authToken) {
-    throw new Error('VOICE_AUTH_TOKEN es obligatorio en producción: el dispositivo debe autenticarse.');
+function isOff(value: string | undefined): boolean {
+  return value?.trim().toLowerCase() === 'off';
+}
+
+/**
+ * Tokens del servidor de voz. El del dispositivo sale de `VOICE_AUTH_TOKEN` o
+ * del archivo `voice.token` (generado al primer arranque); el del MCP, de
+ * `MCP_HTTP_TOKEN` o del archivo `mcp-http.token` que comparte con mcp-http.
+ * Apagar cualquiera de los dos exige `*_AUTH=off` y no se permite en producción.
+ */
+export async function resolveVoiceServerSecrets(
+  env: NodeJS.ProcessEnv,
+  storageDir: string,
+): Promise<VoiceServerSecrets> {
+  const production = env.NODE_ENV === 'production';
+  for (const name of ['VOICE_AUTH', 'MCP_HTTP_AUTH'] as const) {
+    if (production && isOff(env[name])) throw new Error(`${name}=off no se permite con NODE_ENV=production.`);
   }
 
-  const mcpHttpUrl = env.MCP_HTTP_URL?.trim() || 'http://127.0.0.1:8788/mcp';
+  const device = isOff(env.VOICE_AUTH)
+    ? undefined
+    : await resolveAccessToken({ envValue: env.VOICE_AUTH_TOKEN, storageDir, fileName: VOICE_TOKEN_FILE });
+  const mcp = isOff(env.MCP_HTTP_AUTH)
+    ? undefined
+    : await resolveAccessToken({ envValue: env.MCP_HTTP_TOKEN, storageDir, fileName: MCP_HTTP_TOKEN_FILE });
+
+  const describe = (label: string, token: typeof device, envName: string): string => {
+    if (!token) return `${label}: auth DESACTIVADA`;
+    return token.source === 'env' ? `${label}: ${envName}` : `${label}: ${token.filePath ?? ''}`;
+  };
 
   return {
-    port,
-    host,
-    mcpHttpUrl,
-    ...(authToken ? { authToken } : {}),
+    authToken: device?.token,
+    mcpAuthToken: mcp?.token,
+    description: `${describe('dispositivo', device, 'VOICE_AUTH_TOKEN')} · ${describe('MCP', mcp, 'MCP_HTTP_TOKEN')}`,
   };
 }

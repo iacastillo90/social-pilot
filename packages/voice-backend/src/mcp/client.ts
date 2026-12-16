@@ -94,16 +94,29 @@ export class MCPClient {
     this.initialized = true;
   }
 
-  private async httpRpc(method: string, params: Record<string, unknown>): Promise<unknown> {
+  /** Cabeceras de cada request HTTP; el token del MCP va como Bearer. */
+  private httpHeaders(): Record<string, string> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      // El transporte Streamable HTTP puede responder JSON o SSE; aceptamos ambos.
+      Accept: 'application/json, text/event-stream',
+    };
+    const token = this.options.config.authToken;
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return headers;
+  }
+
+  private async httpRpc(
+    method: string,
+    params: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
     const id = ++this.requestId;
     const response = await fetch(this.requireHttpUrl(), {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        // El transporte Streamable HTTP puede responder JSON o SSE; aceptamos ambos.
-        Accept: 'application/json, text/event-stream',
-      },
+      headers: this.httpHeaders(),
       body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+      signal: signal ?? null,
     });
 
     if (!response.ok) {
@@ -128,10 +141,7 @@ export class MCPClient {
   private async httpNotify(method: string, params: Record<string, unknown>): Promise<void> {
     const response = await fetch(this.requireHttpUrl(), {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json, text/event-stream',
-      },
+      headers: this.httpHeaders(),
       body: JSON.stringify({ jsonrpc: '2.0', method, params }),
     });
 
@@ -186,10 +196,15 @@ export class MCPClient {
     }
   }
 
-  async sendRequest(method: string, params: Record<string, unknown>): Promise<unknown> {
+  async sendRequest(
+    method: string,
+    params: Record<string, unknown>,
+    options: { signal?: AbortSignal | undefined } = {},
+  ): Promise<unknown> {
+    options.signal?.throwIfAborted();
     // Se usa también durante `initialize`, antes de marcar `initialized`.
     if (this.transport === 'http') {
-      return this.httpRpc(method, params);
+      return this.httpRpc(method, params, options.signal);
     }
 
     if (!this.process?.stdin) {
@@ -237,12 +252,18 @@ export class MCPClient {
     return this.tools;
   }
 
-  async callTool(name: string, args: Record<string, unknown>): Promise<string> {
-    const result = await this.sendRequest('tools/call', {
-      name,
-      arguments: args,
-    });
-    
+  /**
+   * Ejecuta una herramienta. Por HTTP, `signal` aborta la request; por stdio solo
+   * se comprueba antes de enviar. Las herramientas con efecto no ejecutan nada:
+   * crean una acción pendiente que un humano aprueba.
+   */
+  async callTool(
+    name: string,
+    args: Record<string, unknown>,
+    options: { signal?: AbortSignal | undefined } = {},
+  ): Promise<string> {
+    const result = await this.sendRequest('tools/call', { name, arguments: args }, options);
+
     const toolResult = result as { content: Array<{ type: string; text: string }> };
     return toolResult.content
       .filter((c) => c.type === 'text')

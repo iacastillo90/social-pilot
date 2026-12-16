@@ -61,6 +61,8 @@ export interface VoiceBackendConfig {
     transport: 'stdio' | 'http';
     /** Para HTTP: URL del servidor MCP */
     httpUrl?: string;
+    /** Para HTTP: token Bearer del servidor MCP (MCP_HTTP_TOKEN o mcp-http.token) */
+    authToken?: string;
     /** Para stdio: comando para iniciar el servidor MCP (default: 'social-pilot-mcp') */
     stdioCommand?: string;
     /** Argumentos para stdio */

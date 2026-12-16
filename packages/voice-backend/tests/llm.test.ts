@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   createLLMService,
@@ -9,6 +9,7 @@ import {
   normalizeOpenAIToolCalls,
   toOpenAIMessages,
 } from "../src/llm/index.js";
+import { Conversation } from "../src/conversation.js";
 import type { LLMMessage } from "../src/types.js";
 
 function json(res: import("node:http").ServerResponse, payload: unknown): void {
@@ -113,13 +114,16 @@ describe("LLMService with an OpenAI-compatible provider", () => {
       tools: [{ name: "list_pending", description: "Lista pendientes", parameters: { type: "object" } }],
     });
 
-    const first = await llm.chat("¿Qué hay pendiente?");
+    const conversation = new Conversation(llm.systemPrompt());
+    conversation.addUser("¿Qué hay pendiente?");
+    const first = await llm.complete(conversation.messages());
     expect(first.toolCalls).toEqual([
       { id: "call_1", name: "list_pending", arguments: { limit: 1 } },
     ]);
 
-    llm.addToolResult("call_1", "2 pendientes");
-    await expect(llm.chat()).resolves.toEqual({ content: "Hay 2 pendientes." });
+    conversation.addAssistant(first);
+    conversation.addToolResult(first.toolCalls![0]!, "2 pendientes");
+    await expect(llm.complete(conversation.messages())).resolves.toEqual({ content: "Hay 2 pendientes." });
 
     const secondMessages = bodies[1]?.messages as Array<Record<string, unknown>>;
     expect(secondMessages).toContainEqual({
@@ -128,5 +132,29 @@ describe("LLMService with an OpenAI-compatible provider", () => {
       content: "2 pendientes",
     });
     expect(bodies[1]?.tool_choice).toBe("auto");
+  });
+
+  it("aborts the provider request when the turn is cancelled", async () => {
+    let received = false;
+    server = createServer(() => {
+      received = true; // Nunca responde: solo el abort puede terminar la llamada.
+    });
+    await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", () => resolve()));
+    const { port } = server.address() as AddressInfo;
+
+    const errors: Error[] = [];
+    const llm = createLLMService({
+      config: { provider: "openai", model: "m", baseUrl: `http://127.0.0.1:${port}/v1` },
+      onError: (error) => errors.push(error),
+    });
+
+    const controller = new AbortController();
+    const pending = llm.complete([{ role: "user", content: "hola" }], { signal: controller.signal });
+    await vi.waitFor(() => expect(received).toBe(true));
+    controller.abort();
+
+    await expect(pending).rejects.toThrow(/abort/i);
+    expect(errors).toEqual([]);
+    server.closeAllConnections();
   });
 });

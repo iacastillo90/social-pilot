@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { createVoiceServer, type VoiceServer } from "../src/server.js";
 
@@ -29,9 +29,9 @@ class TestClient {
     });
   }
 
-  static async connect(): Promise<TestClient> {
+  static async connect(origin?: string): Promise<TestClient> {
     const ws = await new Promise<WebSocket>((resolve, reject) => {
-      const socket = new WebSocket(URL);
+      const socket = new WebSocket(URL, origin ? { origin } : {});
       socket.on("open", () => resolve(socket));
       socket.on("error", reject);
     });
@@ -251,5 +251,120 @@ describe("VoiceServer (protocolo ESP32-S3)", () => {
     client.send({ type: "ping" });
     expect((await client.next()).type).toBe("pong");
     client.close();
+  });
+
+  /** Autentica y deja la sesión lista para mandar audio. */
+  async function authed(origin?: string): Promise<TestClient> {
+    const client = await TestClient.connect(origin);
+    client.send({ type: "auth", token: "secret", deviceId: "esp32-01" });
+    expect((await client.next()).type).toBe("auth_ok");
+    return client;
+  }
+
+  function sendTurn(client: TestClient): void {
+    client.send({ type: "audio_start", sampleRate: 16000, format: "pcm16" });
+    client.sendBinary(Buffer.alloc(100, 1));
+    client.send({ type: "audio_end" });
+  }
+
+  it("barge-in cancela la llamada al LLM en curso y no envía su respuesta", async () => {
+    let llmSignal: AbortSignal | undefined;
+    let calls = 0;
+    server = createVoiceServer({
+      port: PORT,
+      authToken: "secret",
+      processAudio: async () => "hola",
+      respond: async (_text, _session, { signal }) => {
+        calls += 1;
+        if (calls > 1) return "segunda respuesta";
+        llmSignal = signal;
+        return new Promise<string>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        });
+      },
+    });
+    await server.start();
+
+    const client = await authed();
+    sendTurn(client);
+    expect((await client.next()).type).toBe("transcription");
+    await vi.waitFor(() => expect(llmSignal).toBeDefined());
+
+    sendTurn(client);
+    await vi.waitFor(() => expect(llmSignal?.aborted).toBe(true));
+
+    expect(await client.next()).toMatchObject({ type: "transcription" });
+    expect(await client.next()).toEqual({ type: "response_text", text: "segunda respuesta" });
+    client.close();
+  });
+
+  it("al desconectarse cancela el turno y libera la sesión", async () => {
+    let llmSignal: AbortSignal | undefined;
+    const ended: string[] = [];
+    server = createVoiceServer({
+      port: PORT,
+      authToken: "secret",
+      processAudio: async () => "hola",
+      respond: async (_text, _session, { signal }) => {
+        llmSignal = signal;
+        return new Promise<string>(() => {});
+      },
+      onSessionEnd: (session) => ended.push(session.id),
+    });
+    await server.start();
+
+    const client = await authed();
+    sendTurn(client);
+    await vi.waitFor(() => expect(llmSignal).toBeDefined());
+    client.close();
+
+    await vi.waitFor(() => expect(ended).toHaveLength(1));
+    expect(llmSignal?.aborted).toBe(true);
+    expect(server.connectionCount()).toBe(0);
+  });
+
+  it("rechaza opus con un error claro e ignora ese audio", async () => {
+    let processed = 0;
+    server = createVoiceServer({
+      port: PORT,
+      authToken: "secret",
+      processAudio: async () => {
+        processed += 1;
+        return "x";
+      },
+    });
+    await server.start();
+
+    const client = await authed();
+    client.send({ type: "audio_start", sampleRate: 16000, format: "opus" });
+    expect(await client.next()).toMatchObject({ type: "error", code: "UNSUPPORTED_FORMAT" });
+
+    client.sendBinary(Buffer.alloc(100, 1));
+    client.send({ type: "audio_end" });
+    expect(await client.next()).toMatchObject({ type: "error", code: "EMPTY_AUDIO" });
+    expect(processed).toBe(0);
+    client.close();
+  });
+
+  it("rechaza un sampleRate fuera de rango", async () => {
+    server = createVoiceServer({ port: PORT, authToken: "secret" });
+    await server.start();
+
+    const client = await authed();
+    client.send({ type: "audio_start", sampleRate: 1_000_000, format: "pcm16" });
+    expect(await client.next()).toMatchObject({ type: "error", code: "INVALID_SAMPLE_RATE" });
+    client.close();
+  });
+
+  it("no deja entrar a una página web ajena, sí a un origen permitido", async () => {
+    server = createVoiceServer({ port: PORT, authToken: "secret", allowedOrigins: ["http://localhost:8090"] });
+    await server.start();
+
+    await expect(TestClient.connect("https://evil.example")).rejects.toThrow(/401/);
+
+    const allowed = await authed("http://localhost:8090");
+    allowed.send({ type: "ping" });
+    expect((await allowed.next()).type).toBe("pong");
+    allowed.close();
   });
 });

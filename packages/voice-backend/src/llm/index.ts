@@ -180,77 +180,62 @@ export function systemInstruction(history: LLMMessage[]): string {
   return history.find((message) => message.role === 'system')?.content ?? '';
 }
 
+export const DEFAULT_SYSTEM_PROMPT =
+  'Eres un asistente de voz para gestionar LinkedIn. Responde en español argentino.';
+
+export type CompletionOptions = {
+  /** Cancela la llamada al proveedor (barge-in o desconexión). */
+  signal?: AbortSignal | undefined;
+};
+
+/**
+ * Cliente LLM sin estado: recibe el historial completo en cada llamada. El
+ * historial vive en `Conversation`, una por sesión, para que dos dispositivos
+ * no compartan contexto.
+ */
 export class LLMService {
   private options: LLMServiceOptions;
-  private conversationHistory: LLMMessage[] = [];
 
   constructor(options: LLMServiceOptions) {
     this.options = options;
-    this.initializeHistory();
   }
 
-  private initializeHistory(): void {
-    const systemPrompt = this.options.config.systemPrompt ??
-      'Eres un asistente de voz para gestionar LinkedIn. Responde en español argentino.';
-
-    this.conversationHistory = [
-      { role: 'system', content: systemPrompt },
-    ];
+  systemPrompt(): string {
+    return this.options.config.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
   }
 
-  async chat(message?: string): Promise<LLMResponse> {
-    if (message !== undefined && message.trim() !== '') {
-      this.conversationHistory.push({ role: 'user', content: message });
-    }
-
+  async complete(history: readonly LLMMessage[], options: CompletionOptions = {}): Promise<LLMResponse> {
+    const messages = [...history];
+    const signal = options.signal;
     try {
-      let response: LLMResponse;
-
       switch (this.options.config.provider) {
         case 'ollama':
-          response = await this.callOllama();
-          break;
+          return await this.callOllama(messages, signal);
         case 'openai':
-          response = await this.callOpenAI();
-          break;
+          return await this.callOpenAI(messages, signal);
         case 'anthropic':
-          response = await this.callAnthropic();
-          break;
+          return await this.callAnthropic(messages, signal);
         case 'gemini':
-          response = await this.callGemini();
-          break;
+          return await this.callGemini(messages, signal);
         default:
           throw new Error(`Proveedor LLM no soportado: ${String(this.options.config.provider)}`);
       }
-
-      if (response.content !== '') {
-        this.conversationHistory.push({ role: 'assistant', content: response.content });
-      }
-
-      if (response.toolCalls && response.toolCalls.length > 0) {
-        this.conversationHistory.push({
-          role: 'assistant',
-          content: '',
-          toolCalls: response.toolCalls,
-        });
-      }
-
-      return response;
     } catch (error) {
-      this.options.onError(error instanceof Error ? error : new Error(String(error)));
+      if (!signal?.aborted) this.options.onError(error instanceof Error ? error : new Error(String(error)));
       throw error;
     }
   }
 
-  private async callOllama(): Promise<LLMResponse> {
+  private async callOllama(history: LLMMessage[], signal: AbortSignal | undefined): Promise<LLMResponse> {
     const { baseUrl = 'http://localhost:11434', model, temperature = 0.7 } = this.options.config;
 
     const response = await fetch(`${baseUrl}/api/chat`, {
       method: 'POST',
+      signal: signal ?? null,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model,
-        messages: toOllamaMessages(this.conversationHistory),
+        messages: toOllamaMessages(history),
         stream: false,
         options: { temperature },
         tools: this.options.tools?.map((tool) => ({
@@ -279,7 +264,7 @@ export class LLMService {
     return result;
   }
 
-  private async callOpenAI(): Promise<LLMResponse> {
+  private async callOpenAI(history: LLMMessage[], signal: AbortSignal | undefined): Promise<LLMResponse> {
     const {
       apiKey,
       model = 'gpt-4o',
@@ -295,10 +280,11 @@ export class LLMService {
 
     const response = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
+      signal: signal ?? null,
       headers,
       body: JSON.stringify({
         model,
-        messages: toOpenAIMessages(this.conversationHistory),
+        messages: toOpenAIMessages(history),
         temperature,
         tools: this.options.tools?.map((tool) => ({
           type: 'function',
@@ -328,7 +314,7 @@ export class LLMService {
     return result;
   }
 
-  private async callAnthropic(): Promise<LLMResponse> {
+  private async callAnthropic(history: LLMMessage[], signal: AbortSignal | undefined): Promise<LLMResponse> {
     const {
       apiKey,
       model = 'claude-3-5-sonnet-20241022',
@@ -347,11 +333,12 @@ export class LLMService {
 
     const response = await fetch(`${baseUrl}/messages`, {
       method: 'POST',
+      signal: signal ?? null,
       headers,
       body: JSON.stringify({
         model,
-        system: systemInstruction(this.conversationHistory),
-        messages: toAnthropicMessages(this.conversationHistory),
+        system: systemInstruction(history),
+        messages: toAnthropicMessages(history),
         temperature,
         max_tokens: 4096,
         tools: this.options.tools?.map((tool) => ({
@@ -391,7 +378,7 @@ export class LLMService {
     return result;
   }
 
-  private async callGemini(): Promise<LLMResponse> {
+  private async callGemini(history: LLMMessage[], signal: AbortSignal | undefined): Promise<LLMResponse> {
     const {
       apiKey,
       model = 'gemini-1.5-pro',
@@ -402,14 +389,15 @@ export class LLMService {
 
     if (keyRequired && !apiKey) throw new Error('API key required for this provider');
 
-    const system = systemInstruction(this.conversationHistory);
+    const system = systemInstruction(history);
 
     const response = await fetch(`${baseUrl}/models/${model}:generateContent?key=${apiKey ?? ''}`, {
       method: 'POST',
+      signal: signal ?? null,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...(system !== '' ? { systemInstruction: { parts: [{ text: system }] } } : {}),
-        contents: toGeminiContents(this.conversationHistory),
+        contents: toGeminiContents(history),
         generationConfig: { temperature },
         tools: this.options.tools?.map((tool) => ({
           functionDeclarations: [{
@@ -451,27 +439,6 @@ export class LLMService {
     const result: LLMResponse = { content };
     if (toolCalls.length > 0) result.toolCalls = toolCalls;
     return result;
-  }
-
-  addToolResult(toolCallId: string, result: string): void {
-    const toolName = this.conversationHistory
-      .flatMap((message) => message.toolCalls ?? [])
-      .find((call) => call.id === toolCallId)?.name;
-
-    this.conversationHistory.push({
-      role: 'tool',
-      content: result,
-      toolCallId,
-      ...(toolName ? { toolName } : {}),
-    });
-  }
-
-  clearHistory(): void {
-    this.initializeHistory();
-  }
-
-  getHistory(): LLMMessage[] {
-    return [...this.conversationHistory];
   }
 }
 
