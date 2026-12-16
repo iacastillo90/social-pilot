@@ -54,18 +54,18 @@ Objetivo: que el asistente conozca a la persona y escriba con su voz.
 
 ## Fase 3: chat interno con texto y voz
 
-Estado: **voz del dispositivo integrada en Docker; chat del dashboard pendiente**. El perfil `voice`
-ejecuta `packages/voice-server` (WebSocket con token, control de `Origin`, solo PCM16) y
-`packages/voice-backend` (whisper.cpp, LLM con herramientas MCP, Piper). Cada conexión tiene su propio
-historial con límite, y el barge-in cancela el LLM y las herramientas además de la síntesis. La capa de voz
-del navegador quedó archivada en `archive/voice`; el plan de trabajo la reemplaza por el micrófono del
-dashboard sobre el mismo WebSocket. La voz y el futuro chat comparten el núcleo `packages/assistant`:
-un solo cliente LLM, conversaciones guardadas y la misma política de acciones.
+Estado: **chat de texto del dashboard hecho; voz del dispositivo integrada en Docker; micrófono del
+dashboard pendiente**. El perfil `voice` ejecuta `packages/voice-server` (WebSocket con token, control de
+`Origin`, solo PCM16) y `packages/voice-backend` (whisper.cpp, LLM con herramientas MCP, Piper). La voz y el
+chat comparten el núcleo `packages/assistant`: un solo cliente LLM, conversaciones guardadas y la misma
+política de acciones. El chat (vista **Asistente**) responde en streaming por SSE, muestra las herramientas
+que usa, y los borradores que crea se aprueban o rechazan ahí mismo contra la cola real. Publicar pide un
+botón explícito o un "sí". La capa de voz del navegador quedó archivada en `archive/voice`; el plan la
+reemplaza por el micrófono del dashboard sobre el mismo WebSocket.
 
 Objetivo: hablar con el asistente desde el dashboard.
 
-- Panel de chat en el dashboard conectado al agente (pilot-dev / OpenCode) a través del gateway
-  FreeLLMAPI, con historial guardado localmente.
+- Panel de chat en el dashboard con historial guardado (hecho).
 - Botón de micrófono: voz a texto, respuesta en streaming y texto a voz, con interrupción (barge-in).
 - El chat puede pedir borradores, pero las acciones con efecto siguen pasando por la cola de aprobación,
   que se puede resolver desde el mismo chat con un botón explícito.

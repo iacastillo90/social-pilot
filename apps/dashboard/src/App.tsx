@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { CalendarDays, Inbox, Settings as SettingsIcon, UserRound } from "lucide-react";
+import { CalendarDays, Inbox, MessageCircle, Settings as SettingsIcon, UserRound } from "lucide-react";
 
 import { api, ApiError, getToken, setToken, type AppConfig } from "./api";
+import { ChatView } from "./Chat";
 import { HoyView } from "./Hoy";
 import { SettingsView } from "./Settings";
 import { BrandMark, useTheme, useToasts } from "./ui";
@@ -9,11 +10,12 @@ import { CalendarView } from "./views";
 import { ProfileView } from "./Profile";
 
 /*
- * Tres destinos, cada uno responde a una pregunta del cliente:
- * qué me toca hoy, qué se publicó, y cómo está configurado.
+ * Cada destino responde a una pregunta del cliente: qué me toca hoy, qué le
+ * pido al asistente, quién soy en la red, qué se publicó y cómo está configurado.
  */
 const NAV = [
   { id: "hoy", label: "Hoy", icon: Inbox },
+  { id: "asistente", label: "Asistente", icon: MessageCircle },
   { id: "perfil", label: "Perfil", icon: UserRound },
   { id: "calendario", label: "Calendario", icon: CalendarDays },
   { id: "ajustes", label: "Ajustes", icon: SettingsIcon },
@@ -165,6 +167,7 @@ export function App() {
 
         <main id="main" className={`view view-${view}`} key={view}>
           {view === "hoy" && <HoyView config={config} onChanged={refreshPending} toast={toast} />}
+          {view === "asistente" && <ChatView sub={sub} toast={toast} onChanged={refreshPending} />}
           {view === "perfil" && <ProfileView tab={sub} toast={toast} />}
           {view === "calendario" && <CalendarView config={config} toast={toast} />}
           {view === "ajustes" && <SettingsView tab={sub} toast={toast} onSaved={loadConfig} />}

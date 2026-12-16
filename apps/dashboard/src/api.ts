@@ -1,3 +1,5 @@
+import { readSseStream, type SseEvent } from "./sse";
+
 export type ActionStatus = "pending" | "approved" | "rejected" | "executing" | "executed" | "failed" | "expired";
 export type ActionType = "publish_post" | "message_reply" | "profile_update";
 
@@ -276,6 +278,16 @@ export const api = {
     blob: (id: string) => requestBlob(`/media/${id}`),
   },
 
+  /* ---------- Asistente ---------- */
+  chat: {
+    list: () =>
+      request<{ conversations: ConversationSummary[] }>("/conversations?channel=chat&limit=50").then((r) => r.conversations),
+    get: (id: string) => request<ConversationView>(`/conversations/${encodeURIComponent(id)}`),
+    remove: (id: string) => request<{ ok: boolean }>(`/conversations/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    tools: () => request<{ tools: AssistantTool[] }>("/assistant/tools").then((r) => r.tools),
+    send: streamChat,
+  },
+
   /* ---------- Profile ---------- */
   profile: {
     get: () => request<ProfileResponse>("/profile"),
@@ -417,4 +429,100 @@ export function setName(name: string): void {
   } catch {
     /* almacenamiento no disponible */
   }
+}
+
+/* ---------- Asistente (chat) ---------- */
+
+export type ChatToolView = {
+  id: string;
+  name: string;
+  status: "ok" | "error" | "confirmation" | "running";
+  /** Acción pendiente en la cola de aprobación que creó la herramienta. */
+  actionId?: string;
+};
+export type ChatMessageView = { role: "user" | "assistant"; content: string; tools?: ChatToolView[] };
+export type PendingConfirmation = { tool: string; args: Record<string, unknown>; requestedAt: string };
+
+export type ConversationSummary = {
+  id: string;
+  channel: "chat" | "voice";
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+};
+
+export type ConversationView = {
+  id: string;
+  channel: "chat" | "voice";
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: ChatMessageView[];
+  pendingConfirmation: PendingConfirmation | null;
+};
+
+export type AssistantTool = { name: string; description: string; decision: "allow" | "confirm" | "deny" };
+
+export type ChatRequest = { message?: string; conversationId?: string; confirmation?: "approve" | "reject" };
+
+export type ChatEvent =
+  | { type: "conversation"; id: string }
+  | { type: "text"; delta: string }
+  | { type: "tool_call"; id: string; tool: string; args: Record<string, unknown> }
+  | { type: "tool_result"; id: string; tool: string; result: string }
+  | { type: "tool_error"; id: string; tool: string; message: string }
+  | { type: "confirmation_required"; id: string; tool: string; args: Record<string, unknown> }
+  | { type: "confirmation_resolved"; tool: string; decision: "approve" | "reject" }
+  | { type: "done"; text: string; conversation: ConversationSummary }
+  | { type: "error"; message: string };
+
+const CHAT_EVENTS = new Set<ChatEvent["type"]>([
+  "conversation",
+  "text",
+  "tool_call",
+  "tool_result",
+  "tool_error",
+  "confirmation_required",
+  "confirmation_resolved",
+  "done",
+  "error",
+]);
+
+/** Convierte un evento SSE de /api/chat en un ChatEvent; descarta lo que no reconoce. */
+export function toChatEvent(event: SseEvent): ChatEvent | null {
+  if (!CHAT_EVENTS.has(event.event as ChatEvent["type"])) return null;
+  try {
+    const data = JSON.parse(event.data) as Record<string, unknown>;
+    return { ...data, type: event.event } as ChatEvent;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Manda un mensaje al asistente y entrega los eventos mientras llegan. Cancelar
+ * la señal corta el turno en el servidor (y no se guarda).
+ */
+async function streamChat(body: ChatRequest, onEvent: (event: ChatEvent) => void, signal?: AbortSignal): Promise<void> {
+  const headers = requestHeaders({ body: "{}" });
+  headers.Accept = "text/event-stream";
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let res: Response;
+  try {
+    res = await fetch("/api/chat", { method: "POST", headers, body: JSON.stringify(body), signal: signal ?? null });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new ApiError(0, humanError((e as Error).message));
+  }
+  if (!res.ok || !res.body) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new ApiError(res.status, humanError(data.error ?? `Error ${res.status}`, res.status));
+  }
+  await readSseStream(res.body, (raw) => {
+    const event = toChatEvent(raw);
+    if (event) onEvent(event);
+  });
 }

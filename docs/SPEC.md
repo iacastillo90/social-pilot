@@ -148,6 +148,26 @@ Publicación con imagen:
   las ejecuta y deja la acción pendiente en la conversación. Se ejecuta solo si el siguiente mensaje del
   usuario es un "sí" (lo decide el código, no el modelo) o un botón explícito, dentro de 5 minutos; cualquier
   otro mensaje la descarta. Las herramientas `deny` no se le muestran al modelo.
+- **Herramientas en proceso**: la API usa las mismas herramientas del servidor MCP sin red
+  (`createInProcessToolProvider`, cliente y servidor MCP unidos en memoria), con los mismos almacenes. Las
+  anotaciones MCP (`readOnlyHint`, `destructiveHint`) alimentan la política.
+
+#### Chat de texto (`packages/api/src/chat.ts`)
+
+| Ruta | Uso |
+|---|---|
+| `POST /api/chat` | `{ message, conversationId?, confirmation? }` (`message` hasta 8000 caracteres; `confirmation` es `approve` o `reject` para la acción que espera permiso). Responde `text/event-stream` |
+| `GET /api/conversations?channel=chat&limit=50` | Lista (más reciente primero) |
+| `GET /api/conversations/:id`, `DELETE /api/conversations/:id` | Historial para mostrar y borrado |
+| `GET /api/assistant/tools` | Herramientas con su decisión de la política |
+
+Eventos SSE de `POST /api/chat`, en orden: `conversation` (`{id}`, siempre primero), luego `text`
+(`{delta}`), `tool_call`, `tool_result`, `tool_error`, `confirmation_required`, `confirmation_resolved`, y al
+final `done` (`{text, conversation}`) o `error` (`{message}`). Hay un comentario de keep-alive cada 15
+segundos. Si el navegador corta la conexión, el turno se cancela y no se guarda. Sin LLM configurado la ruta
+responde 501. El historial (`GET /api/conversations/:id`) muestra solo mensajes del usuario y del asistente,
+con las herramientas usadas en cada respuesta (`status`: `ok`, `error`, `confirmation`, y `actionId` cuando
+creó una acción pendiente) y `pendingConfirmation`.
 
 Rutas del dashboard: `GET /api/persona`, `PUT /api/persona/sources`, `POST /api/persona/research`, `POST|DELETE /api/persona/findings[/:id]`, `DELETE /api/persona/cv`, `POST /api/persona/synthesize`, `POST|PUT|DELETE /api/persona/insights[/:id]`, `PUT /api/persona/plan`, `POST /api/persona/drafts` (`count` 1–5, `topic` opcional).
 
