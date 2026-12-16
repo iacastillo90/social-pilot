@@ -1,6 +1,15 @@
-import net from "node:net";
+import {
+  fetchPage,
+  publicFetch,
+  stripTags,
+  summarizeHtml,
+  WebError,
+  type Finding,
+  type FindingSource,
+  type PersonaSources,
+} from "@social-pilot/core";
 
-import type { Finding, FindingSource, PersonaSources } from "@social-pilot/core";
+export { assertPublicUrl, decodeEntities, summarizeHtml } from "@social-pilot/core";
 
 /**
  * Investigación de información pública y gratuita sobre la propia persona,
@@ -26,63 +35,11 @@ export type ResearchDeps = {
   wikipediaHost?: (lang: string) => string;
 };
 
-export class ResearchError extends Error {
+export class ResearchError extends WebError {
   constructor(message: string) {
     super(message);
     this.name = "ResearchError";
   }
-}
-
-const USER_AGENT = "social-pilot/0.1 (asistente personal; +https://github.com/iacastillo90/social-pilot)";
-const MAX_PAGE_BYTES = 1_500_000;
-const TIMEOUT_MS = 12_000;
-
-function isPrivateIp(ip: string): boolean {
-  if (net.isIPv4(ip)) {
-    const [a = 0, b = 0] = ip.split(".").map(Number);
-    return (
-      a === 10 ||
-      a === 127 ||
-      a === 0 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 100 && b >= 64 && b <= 127)
-    );
-  }
-  if (net.isIPv6(ip)) {
-    const lower = ip.toLowerCase();
-    return lower === "::1" || lower === "::" || lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80") || lower.startsWith("::ffff:");
-  }
-  return false;
-}
-
-/**
- * Acepta solo http(s) hacia hosts públicos: el backend corre en la red de la
- * persona y no debe servir para leer servicios internos.
- */
-export function assertPublicUrl(raw: string, allowPrivate = false): URL {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new ResearchError(`URL inválida: ${raw}`);
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") throw new ResearchError(`Solo se aceptan URLs http o https: ${raw}`);
-  if (url.username || url.password) throw new ResearchError("La URL no puede llevar usuario ni contraseña.");
-  if (allowPrivate) return url;
-  const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (
-    host === "localhost" ||
-    host.endsWith(".localhost") ||
-    host.endsWith(".local") ||
-    host.endsWith(".internal") ||
-    !host.includes(".") ||
-    isPrivateIp(host)
-  ) {
-    throw new ResearchError(`No se consultan direcciones locales o privadas: ${url.hostname}`);
-  }
-  return url;
 }
 
 async function fetchLimited(
@@ -91,46 +48,7 @@ async function fetchLimited(
   allowPrivate: boolean,
   accept: string,
 ): Promise<{ url: string; body: string; contentType: string }> {
-  let current = assertPublicUrl(raw, allowPrivate);
-  for (let hop = 0; hop < 4; hop++) {
-    let res: Response;
-    try {
-      res = await fetchImpl(current.toString(), {
-        headers: { "User-Agent": USER_AGENT, Accept: accept },
-        redirect: "manual",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-    } catch (error) {
-      throw new ResearchError(`No se pudo conectar: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get("location");
-      if (!location) throw new ResearchError(`Redirección sin destino (${res.status})`);
-      current = assertPublicUrl(new URL(location, current).toString(), allowPrivate);
-      continue;
-    }
-    if (!res.ok) throw new ResearchError(`Respondió ${res.status}`);
-    const reader = res.body?.getReader();
-    if (!reader) return { url: current.toString(), body: "", contentType: res.headers.get("content-type") ?? "" };
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > MAX_PAGE_BYTES) {
-        await reader.cancel();
-        break;
-      }
-      chunks.push(value);
-    }
-    return {
-      url: current.toString(),
-      body: Buffer.concat(chunks).toString("utf-8"),
-      contentType: res.headers.get("content-type") ?? "",
-    };
-  }
-  throw new ResearchError("Demasiadas redirecciones");
+  return fetchPage(raw, { fetchImpl, allowPrivate, accept });
 }
 
 async function fetchJson<T>(fetchImpl: typeof fetch, url: string, allowPrivate: boolean): Promise<T> {
@@ -140,49 +58,6 @@ async function fetchJson<T>(fetchImpl: typeof fetch, url: string, allowPrivate: 
   } catch {
     throw new ResearchError("La respuesta no es JSON");
   }
-}
-
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-
-export function decodeEntities(text: string): string {
-  return text.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code: string) => {
-    if (code.startsWith("#x") || code.startsWith("#X")) return String.fromCodePoint(parseInt(code.slice(2), 16) || 32);
-    if (code.startsWith("#")) return String.fromCodePoint(parseInt(code.slice(1), 10) || 32);
-    return ENTITIES[code.toLowerCase()] ?? match;
-  });
-}
-
-function stripTags(html: string): string {
-  return decodeEntities(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
-}
-
-function metaContent(html: string, key: string): string {
-  const re = new RegExp(`<meta[^>]+(?:name|property)=["']${key}["'][^>]*>`, "i");
-  const tag = re.exec(html)?.[0];
-  if (!tag) return "";
-  return decodeEntities(/content=["']([^"']*)["']/i.exec(tag)?.[1] ?? "").trim();
-}
-
-/** Título, descripción, encabezados y un extracto del texto visible de una página. */
-export function summarizeHtml(html: string): { title: string; text: string; feed: string | null } {
-  const title = stripTags(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "") || metaContent(html, "og:title");
-  const description = metaContent(html, "description") || metaContent(html, "og:description");
-  const body = html
-    .replace(/<(script|style|noscript|svg|nav|footer|header|form)[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<!--[\s\S]*?-->/g, " ");
-  const headings = [...body.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi)]
-    .map((m) => stripTags(m[1] ?? ""))
-    .filter((h) => h.length > 1 && h.length < 160)
-    .slice(0, 12);
-  const visible = stripTags(body).slice(0, 2_500);
-  const feedTag = /<link[^>]+type=["']application\/(?:rss|atom)\+xml["'][^>]*>/i.exec(html)?.[0];
-  const feed = feedTag ? (/href=["']([^"']+)["']/i.exec(feedTag)?.[1] ?? null) : null;
-  const parts = [
-    description ? `Descripción: ${description}` : "",
-    headings.length > 0 ? `Secciones: ${headings.join(" · ")}` : "",
-    visible ? `Texto: ${visible}` : "",
-  ].filter(Boolean);
-  return { title: title.slice(0, 300), text: parts.join("\n"), feed };
 }
 
 /** Títulos y fechas de las últimas entradas de un feed RSS o Atom. */
@@ -236,7 +111,8 @@ type DevtoArticle = {
 type WikiSummary = { title?: string; extract?: string; description?: string; content_urls?: { desktop?: { page?: string } } };
 
 export function createResearcher(deps: ResearchDeps = {}) {
-  const fetchImpl = deps.fetchFn ?? globalThis.fetch;
+  // Sin fetch inyectado se usa el que valida la IP al conectar (no solo el nombre).
+  const fetchImpl = deps.fetchFn ?? (deps.allowPrivateHosts ? globalThis.fetch : publicFetch);
   const now = deps.now ?? (() => new Date());
   const allowPrivate = deps.allowPrivateHosts ?? false;
   const githubApi = (deps.githubApi ?? "https://api.github.com").replace(/\/+$/, "");

@@ -67,11 +67,12 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 ## Reglas
 
 1. La aprobación es humana y real. Ninguna herramienta MCP recibe `confirm=true` ni equivalente. Los esquemas de entrada son estrictos.
-2. Toda herramienta con efecto crea una acción `pending` con hash SHA-256 (JSON canónico) y TTL. Solo un humano aprueba o rechaza, desde `scripts/approve.ts` o desde el dashboard web. Ninguna herramienta MCP aprueba.
+2. Toda herramienta con efecto hacia afuera (publicar, enviar) crea una acción `pending` con hash SHA-256 (JSON canónico) y TTL. Solo un humano aprueba o rechaza, desde `scripts/approve.ts` o desde el dashboard web. Ninguna herramienta MCP aprueba.
+   Las herramientas del organizador (tareas, notas, recordatorios, agenda, memoria) editan datos locales de la propia persona: no pasan por la cola, y las que borran llevan `destructiveHint` para que el asistente pida confirmación.
 3. `linkedin_execute_approved` solo ejecuta acciones `approved` y vigentes.
 4. No implementar la fase B (navegador/Playwright). El adapter queda desactivado y lanza error.
 5. No simular éxito. Sin OAuth, red o implementación, devolver error visible.
-6. No llamar a `linkedin.com` en tests ni en tareas de este repo. Usar `FakeAdapter`.
+6. No llamar a `linkedin.com` en tests ni en tareas de este repo. Usar `FakeAdapter`. Los tests de `web_search` y `web_read` usan fetch falso o un servidor local, nunca internet.
 7. No agregar secretos, tokens ni datos personales al repo ni a los logs.
 8. No usar `pkill`, `killall`, `fuser` ni kills por nombre. Solo PID o PGID verificado.
 9. No inventar límites, IDs, URNs ni resultados de API.

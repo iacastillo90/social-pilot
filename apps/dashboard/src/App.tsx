@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
-import { CalendarDays, Inbox, MessageCircle, Settings as SettingsIcon, UserRound } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CalendarDays, Inbox, ListChecks, MessageCircle, Settings as SettingsIcon, UserRound } from "lucide-react";
 
 import { api, ApiError, getToken, setToken, type AppConfig } from "./api";
 import { ChatView } from "./Chat";
+import { OrganizerView } from "./Organizer";
+import { freshNotifications } from "./organizer";
 import { HoyView } from "./Hoy";
 import { SettingsView } from "./Settings";
 import { BrandMark, useTheme, useToasts } from "./ui";
@@ -16,6 +18,7 @@ import { ProfileView } from "./Profile";
 const NAV = [
   { id: "hoy", label: "Hoy", icon: Inbox },
   { id: "asistente", label: "Asistente", icon: MessageCircle },
+  { id: "organizador", label: "Organizador", icon: ListChecks },
   { id: "perfil", label: "Perfil", icon: UserRound },
   { id: "calendario", label: "Calendario", icon: CalendarDays },
   { id: "ajustes", label: "Ajustes", icon: SettingsIcon },
@@ -124,6 +127,8 @@ export function App() {
     return () => window.clearInterval(t);
   }, [config, view, refreshPending]);
 
+  useReminderNotifications(Boolean(config), toast);
+
   if (authError) return <TokenGate onSaved={() => setAttempt((n) => n + 1)} />;
 
   const badge = (id: View) =>
@@ -168,6 +173,7 @@ export function App() {
         <main id="main" className={`view view-${view}`} key={view}>
           {view === "hoy" && <HoyView config={config} onChanged={refreshPending} toast={toast} />}
           {view === "asistente" && <ChatView sub={sub} toast={toast} onChanged={refreshPending} />}
+          {view === "organizador" && <OrganizerView tab={sub} toast={toast} />}
           {view === "perfil" && <ProfileView tab={sub} toast={toast} />}
           {view === "calendario" && <CalendarView config={config} toast={toast} />}
           {view === "ajustes" && <SettingsView tab={sub} toast={toast} onSaved={loadConfig} />}
@@ -187,4 +193,41 @@ export function App() {
       {toastView}
     </div>
   );
+}
+
+/**
+ * Recordatorios que vencieron: un aviso en pantalla con "Listo" para darlo por
+ * visto y, si la pestaña está en segundo plano y hay permiso, una notificación
+ * del navegador. Cada aviso se muestra una sola vez por pestaña.
+ */
+function useReminderNotifications(enabled: boolean, toast: ReturnType<typeof useToasts>["toast"]) {
+  const shown = useRef(new Set<string>());
+  useEffect(() => {
+    if (!enabled) return;
+    if (typeof Notification !== "undefined" && Notification.permission === "default") {
+      // Se pide una sola vez y solo tras un gesto de la persona (requisito de los navegadores).
+      const ask = () => void Notification.requestPermission().catch(() => undefined);
+      window.addEventListener("pointerdown", ask, { once: true });
+    }
+    const poll = () => {
+      api.notifications
+        .unseen()
+        .then((list) => {
+          for (const n of freshNotifications(list, shown.current)) {
+            shown.current.add(n.id);
+            toast(`Recordatorio: ${n.title}`, {
+              ms: 15000,
+              action: { label: "Listo", onClick: () => void api.notifications.seen(n.id).catch(() => undefined) },
+            });
+            if (document.hidden && typeof Notification !== "undefined" && Notification.permission === "granted") {
+              new Notification("Recordatorio", { body: n.title, tag: n.id });
+            }
+          }
+        })
+        .catch(() => undefined);
+    };
+    poll();
+    const t = window.setInterval(poll, 20000);
+    return () => window.clearInterval(t);
+  }, [enabled, toast]);
 }

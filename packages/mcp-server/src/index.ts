@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
 
 import {
   ActionService,
@@ -7,8 +8,12 @@ import {
   createAuditLog,
   createDraftLog,
   createPersonaStore,
+  createPlanner,
   createQuotaStore,
   personaBrief,
+  webSearchConfigFromEnv,
+  type Planner,
+  type WebSearchConfig,
   type ApprovalsStore,
   type AuditLog,
   type DraftLog,
@@ -17,7 +22,10 @@ import {
   type QuotaStore,
 } from "@social-pilot/core";
 
+import { ASSISTANT_TOOLS, type AssistantToolDeps, type AssistantToolName } from "./tools/assistant.js";
 import { TOOL_CONTRACTS } from "./tools/contracts.js";
+
+export { ASSISTANT_TOOLS, looksSecret, type AssistantToolName } from "./tools/assistant.js";
 
 export { TOOL_CONTRACTS, type ToolContractName } from "./tools/contracts.js";
 
@@ -35,6 +43,12 @@ export type ServerDependencies = {
   adapter?: Adapter | undefined;
   /** Arma el adapter en cada ejecución (credenciales guardadas desde el dashboard). */
   resolvePublisher?: (() => Promise<Adapter | undefined>) | undefined;
+  /** Tareas, notas, recordatorios, agenda y memoria. Por defecto, el del almacenamiento. */
+  planner?: Planner | undefined;
+  /** Buscador web; por defecto según WEB_SEARCH_URL o BRAVE_SEARCH_API_KEY. */
+  webSearch?: WebSearchConfig | undefined;
+  /** Solo tests: fetch de la búsqueda y la lectura web. */
+  webFetch?: typeof fetch | undefined;
 };
 
 type ToolResult = {
@@ -193,6 +207,28 @@ export function createMcpServer(deps?: ServerDependencies): Server {
           return await handlers[name](args ?? {});
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
+          return { content: [{ type: "text" as const, text: message }], isError: true };
+        }
+      },
+    );
+  }
+
+  const assistantDeps: AssistantToolDeps = {
+    planner: deps?.planner ?? createPlanner(),
+    webSearch: deps?.webSearch ?? webSearchConfigFromEnv(),
+    fetchImpl: deps?.webFetch,
+  };
+  for (const name of Object.keys(ASSISTANT_TOOLS) as AssistantToolName[]) {
+    const definition = ASSISTANT_TOOLS[name];
+    server.registerTool(
+      name,
+      { description: definition.description, inputSchema: definition.input, annotations: definition.annotations },
+      async (args: unknown) => {
+        try {
+          const output = await definition.run(assistantDeps, definition.input.parse(args ?? {}) as never);
+          return { content: [{ type: "text" as const, text: JSON.stringify(output) }], structuredContent: output };
+        } catch (error) {
+          const message = error instanceof z.ZodError ? `Datos inválidos: ${error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}` : error instanceof Error ? error.message : String(error);
           return { content: [{ type: "text" as const, text: message }], isError: true };
         }
       },

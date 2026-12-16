@@ -32,6 +32,15 @@ export function createToolPolicy(overrides: Readonly<Record<string, ToolDecision
   };
 }
 
+/** Aplica las decisiones de Ajustes sobre una política (lo que no se fijó sigue igual). */
+export function withOverrides(base: ToolPolicy, overrides: Readonly<Record<string, ToolDecision>>): ToolPolicy {
+  return {
+    decide(tool) {
+      return overrides[tool.name] ?? base.decide(tool);
+    },
+  };
+}
+
 const YES_WORDS = new Set(["si", "dale", "confirmo", "confirmado", "confirmar", "ok", "okey", "okay", "yes", "adelante", "hacelo", "claro", "listo", "perfecto"]);
 const NO_WORDS = new Set(["no", "cancela", "cancelalo", "cancelar", "cancelado", "deja", "dejalo", "nope", "mejor"]);
 const FILLER = new Set(["de", "una", "por", "favor", "porfa", "nomas", "si", "ya", "lo", "eso", "esta", "bien", "que"]);

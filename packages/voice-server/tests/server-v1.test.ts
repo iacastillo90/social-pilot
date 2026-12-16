@@ -258,4 +258,32 @@ describe("VoiceServer protocolo v1", () => {
     client.send({ type: "auth", token: "nope", deviceId: "x", protocol: 1 });
     expect(await client.next()).toMatchObject({ type: "auth_error" });
   });
+
+  it("announces a reminder on idle devices and lets the person cut it", async () => {
+    let speaking!: () => void;
+    const started = new Promise<void>((resolve) => (speaking = resolve));
+    await start({
+      speak: async (_text, _session, { signal, onChunk }) => {
+        onChunk({ pcm: Buffer.alloc(320), sampleRate: 22050 });
+        speaking();
+        await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+      },
+    });
+    expect(server.canAnnounce()).toBe(false);
+    const device = await v1();
+    expect(server.canAnnounce()).toBe(true);
+
+    const done = server.announce("n1", "Recordatorio: sacar la basura");
+    expect(await device.next()).toEqual({ type: "announce", id: "n1", text: "Recordatorio: sacar la basura" });
+    expect(await device.next()).toEqual({ type: "state", state: "speaking" });
+    await started;
+    expect(server.canAnnounce()).toBe(false);
+
+    device.send({ type: "cancel" });
+    expect(await done).toBe(1);
+    expect(types(await device.until("audio_stop"))).toEqual(["audio_start", "binary", "audio_stop"]);
+    expect(await device.next()).toEqual({ type: "state", state: "idle" });
+    expect(server.canAnnounce()).toBe(true);
+    device.close();
+  });
 });

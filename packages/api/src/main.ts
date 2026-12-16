@@ -8,6 +8,7 @@ import {
   createDraftLog,
   createPersonaStore,
   createProfileStore,
+  createPlanner,
   createQuotaStore,
   loadConfig,
 } from "@social-pilot/core";
@@ -39,6 +40,7 @@ const stores = {
 };
 
 const config = loadConfig();
+const planner = createPlanner({ storageDir: config.storageDir, timeZone: config.timezone });
 const server = createApiServer({
   ...stores,
   mediaStore,
@@ -50,6 +52,7 @@ const server = createApiServer({
   authToken,
   conversations: new ConversationRepository({ storageDir: config.storageDir }),
   timeZone: config.timezone,
+  planner,
   voiceSessions: createVoiceSessionIssuer(process.env, config.storageDir),
 });
 
@@ -81,6 +84,13 @@ const schedulerTimer = setInterval(() => {
       for (const f of r.failed) console.error(`[social-pilot api] scheduled post ${f.id} failed: ${f.error}`);
     })
     .catch((error: unknown) => console.error("[social-pilot api] scheduler error:", error));
+  // Recordatorios vencidos: dejan un aviso para el dashboard y la voz.
+  planner.reminders
+    .fireDue()
+    .then((fired) => {
+      if (fired.length) console.log(`[social-pilot api] fired ${fired.length} reminder(s)`);
+    })
+    .catch((error: unknown) => console.error("[social-pilot api] reminders error:", error));
 }, SCHEDULER_MS);
 schedulerTimer.unref();
 

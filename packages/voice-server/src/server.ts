@@ -567,7 +567,7 @@ export class VoiceServer {
     }
   }
 
-  /** Protocolo 0: la respuesta completa se sintetiza después de `response_text`. */
+  /** Sintetiza un texto entero (respuesta del protocolo 0 o un aviso). */
   private async streamSpeech(entry: SocketSession, text: string, signal: AbortSignal, onFirstAudio: () => void): Promise<void> {
     const { ws, session } = entry;
     const speak = this.config.speak;
@@ -638,6 +638,52 @@ export class VoiceServer {
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(message));
     }
+  }
+
+  /** Dispositivos (no el dashboard, que tiene sus propios avisos) que pueden decir algo ya. */
+  private idleDevices(): SocketSession[] {
+    return [...this.sessions.values()].filter(
+      (entry) =>
+        entry.session.authenticated &&
+        entry.session.client === 'device' &&
+        entry.session.protocol >= 1 &&
+        !entry.turn &&
+        !entry.utterance,
+    );
+  }
+
+  /** Hay al menos un dispositivo conectado y libre para decir un aviso. */
+  canAnnounce(): boolean {
+    return this.idleDevices().length > 0;
+  }
+
+  /**
+   * Dice un aviso (un recordatorio vencido) en los dispositivos libres. Si la
+   * persona habla encima, se corta como cualquier respuesta. Devuelve a cuántos
+   * dispositivos llegó.
+   */
+  async announce(id: string, text: string): Promise<number> {
+    const targets = this.idleDevices();
+    await Promise.all(
+      targets.map(async (entry) => {
+        const turn = new AbortController();
+        entry.turn = turn;
+        entry.turnSpoke = false;
+        entry.turnText = '';
+        this.send(entry.ws, { type: 'announce', id, text });
+        this.setState(entry, 'speaking');
+        try {
+          await this.streamSpeech(entry, text, turn.signal, () => undefined);
+        } finally {
+          if (entry.turn === turn) {
+            entry.turn = undefined;
+            entry.turnSpoke = false;
+            this.setState(entry, entry.vadMode ? 'listening' : 'idle');
+          }
+        }
+      }),
+    );
+    return targets.length;
   }
 
   broadcast(message: ServerMessage): void {

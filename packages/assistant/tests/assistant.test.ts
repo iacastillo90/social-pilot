@@ -12,6 +12,8 @@ import {
   createToolPolicy,
   type ToolProvider,
 } from "../src/index.js";
+import { createPlanner } from "@social-pilot/core";
+
 import { call, scriptedLlm } from "./helpers.js";
 
 describe("Assistant with persisted conversations", () => {
@@ -47,6 +49,22 @@ describe("Assistant with persisted conversations", () => {
     expect(second.conversation.messageCount).toBe(6);
     expect(await repository.list()).toHaveLength(1);
     expect(llm.requests[2]?.messages.map((m) => m.role)).toEqual(["system", "user", "assistant", "tool", "assistant", "user"]);
+  });
+
+  it("applies the Ajustes policy and the long-term memory on every turn", async () => {
+    const planner = createPlanner({ storageDir: dir, timeZone: "America/Santiago" });
+    await planner.memory.add("Se llama Ivan y prefiere respuestas cortas", "user");
+    await planner.toolDecisions.set({ list_pending: "deny", secret_tool: "allow" });
+
+    const llm = scriptedLlm([{ content: "Hola, Ivan." }]);
+    const assistant = new Assistant({ llm, tools, repository, planner, policy: createToolPolicy({ secret_tool: "deny" }) });
+    await assistant.respond({ channel: "chat", text: "hola" });
+
+    expect(llm.requests[0]?.tools?.map((t) => t.name)).toEqual(["secret_tool"]);
+    expect(llm.requests[0]?.messages[0]?.content).toContain("Se llama Ivan y prefiere respuestas cortas");
+
+    const described = await assistant.describeTools();
+    expect(described.find((t) => t.name === "secret_tool")).toMatchObject({ decision: "allow", defaultDecision: "deny" });
   });
 
   it("does not save a failed turn and refuses unknown ids unless asked to create them", async () => {

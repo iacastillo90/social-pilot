@@ -12,7 +12,7 @@
  */
 
 export const PROTOCOL_VERSION = 1;
-export const PROTOCOL_FEATURES = ['vad', 'stream_tts', 'confirm', 'metrics'] as const;
+export const PROTOCOL_FEATURES = ['vad', 'stream_tts', 'confirm', 'metrics', 'announce'] as const;
 
 export type SupportedLanguage = 'es-AR' | 'en-US';
 
@@ -71,6 +71,8 @@ export type ServerMessage =
   /** v1: dejar de reproducir ya (la persona interrumpió). */
   | { type: 'audio_stop' }
   | ({ type: 'metrics' } & TurnMetrics)
+  /** v1: aviso que el asistente dice por su cuenta (un recordatorio que venció); el audio sigue. */
+  | { type: 'announce'; id: string; text: string }
   | { type: 'pong' }
   | { type: 'error'; code: string; message: string };
 

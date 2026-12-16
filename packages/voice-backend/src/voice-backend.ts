@@ -7,7 +7,7 @@ import {
   type LlmClient,
   type TurnEvent,
 } from '@social-pilot/assistant';
-import { createCredentialsStore, loadConfig as loadCoreConfig, type CredentialsStore } from '@social-pilot/core';
+import { createCredentialsStore, createPlanner, loadConfig as loadCoreConfig, type CredentialsStore, type Planner } from '@social-pilot/core';
 
 import { loadVoiceConfig } from './config.js';
 import { WhisperCppSTT, createWhisperCppSTT } from './stt/whisper-cpp.js';
@@ -33,6 +33,8 @@ export type VoiceBackendDeps = {
   repository?: ConversationRepository;
   storageDir?: string;
   timeZone?: string;
+  /** Memoria y política de Ajustes; por defecto, las del almacén compartido. */
+  planner?: Planner;
 };
 
 /**
@@ -102,11 +104,14 @@ export class VoiceBackend {
 
     // El LLM se lee de Ajustes > Asistente en cada turno: misma fuente que el dashboard.
     const credentials = this.deps.credentials ?? createCredentialsStore();
+    const storageDir = this.deps.storageDir ?? core.storageDir;
+    const timeZone = this.deps.timeZone ?? core.timezone;
     this.assistant = new Assistant({
       llm: this.deps.llm ?? createLlmClient({ credentials }),
       tools: mcp,
-      repository: this.deps.repository ?? new ConversationRepository({ storageDir: this.deps.storageDir ?? core.storageDir }),
-      timeZone: this.deps.timeZone ?? core.timezone,
+      repository: this.deps.repository ?? new ConversationRepository({ storageDir }),
+      planner: this.deps.planner ?? createPlanner({ storageDir, timeZone }),
+      timeZone,
     });
 
     this.log('info', 'Voice Backend inicializado correctamente');
