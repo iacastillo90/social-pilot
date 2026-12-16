@@ -5,7 +5,7 @@ import { createVoiceServer, type VoiceServer } from "../src/server.js";
 const PORT = 18765;
 const URL = `ws://127.0.0.1:${PORT}`;
 
-type Msg = { type: string; [k: string]: unknown };
+type Msg = { type: string; data?: Buffer; [k: string]: unknown };
 
 /** Cliente de prueba con cola de mensajes para evitar condiciones de carrera. */
 class TestClient {
@@ -15,8 +15,10 @@ class TestClient {
 
   private constructor(ws: WebSocket) {
     this.ws = ws;
-    ws.on("message", (data) => {
-      const msg = JSON.parse(data.toString()) as Msg;
+    ws.on("message", (data, isBinary) => {
+      const msg = isBinary
+        ? ({ type: "binary", data: Buffer.from(data as Buffer) } satisfies Msg)
+        : (JSON.parse(data.toString()) as Msg);
       const waiter = this.waiting.shift();
       if (waiter) {
         clearTimeout(waiter.timer);
@@ -173,6 +175,81 @@ describe("VoiceServer (protocolo ESP32-S3)", () => {
     expect(server.connectionCount()).toBe(0);
     const client = await TestClient.connect();
     expect(server.connectionCount()).toBe(1);
+    client.close();
+  });
+
+  it("transmite audio sintetizado después de la respuesta", async () => {
+    const pcm = Buffer.from([7, 8, 9, 10]);
+    server = createVoiceServer({
+      port: PORT,
+      authToken: "secret",
+      processAudio: async () => "hola",
+      respond: async () => "respuesta",
+      speak: async (_text, _session, { onChunk }) => {
+        onChunk({ pcm, sampleRate: 22050 });
+      },
+    });
+    await server.start();
+
+    const client = await TestClient.connect();
+    client.send({ type: "auth", token: "secret", deviceId: "esp32-01" });
+    await client.next();
+
+    client.send({ type: "audio_start", sampleRate: 16000, format: "pcm16" });
+    client.sendBinary(Buffer.alloc(100, 1));
+    client.send({ type: "audio_end" });
+
+    expect((await client.next()).type).toBe("transcription");
+    expect((await client.next()).type).toBe("response_text");
+
+    const start = await client.next();
+    expect(start).toMatchObject({ type: "audio_start", sampleRate: 22050, format: "pcm16" });
+
+    const audio = await client.next();
+    expect(audio.type).toBe("binary");
+    expect(audio.data?.equals(pcm)).toBe(true);
+
+    expect((await client.next()).type).toBe("audio_end");
+    client.close();
+  });
+
+  it("cancela el audio en curso cuando llega un nuevo audio_start", async () => {
+    let observed: AbortSignal | undefined;
+    server = createVoiceServer({
+      port: PORT,
+      authToken: "secret",
+      processAudio: async () => "hola",
+      respond: async () => "respuesta",
+      speak: async (_text, _session, { signal, onChunk }) => {
+        observed = signal;
+        onChunk({ pcm: Buffer.from([1, 2]), sampleRate: 22050 });
+        await new Promise<void>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        });
+      },
+    });
+    await server.start();
+
+    const client = await TestClient.connect();
+    client.send({ type: "auth", token: "secret", deviceId: "esp32-01" });
+    await client.next();
+
+    client.send({ type: "audio_start", sampleRate: 16000, format: "pcm16" });
+    client.sendBinary(Buffer.alloc(100, 1));
+    client.send({ type: "audio_end" });
+
+    expect((await client.next()).type).toBe("transcription");
+    expect((await client.next()).type).toBe("response_text");
+    expect((await client.next()).type).toBe("audio_start");
+    expect((await client.next()).type).toBe("binary");
+
+    client.send({ type: "audio_start", sampleRate: 16000, format: "pcm16" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(observed?.aborted).toBe(true);
+
+    client.send({ type: "ping" });
+    expect((await client.next()).type).toBe("pong");
     client.close();
   });
 });

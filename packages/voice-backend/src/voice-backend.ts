@@ -6,10 +6,11 @@ import type {
   VoiceIntent,
   LLMMessage,
   STTResult,
+  TTSResult,
 } from './types.js';
 import { loadVoiceConfig, resolveVoiceLlmConfig } from './config.js';
 import { WhisperCppSTT, createWhisperCppSTT } from './stt/whisper-cpp.js';
-import { PiperTTS, createPiperTTS } from './tts/piper.js';
+import { PiperTTS, createPiperTTS, type PiperSpeakOptions } from './tts/piper.js';
 import { LLMService, createLLMService } from './llm/index.js';
 import { MCPClient, createMCPClient } from './mcp/client.js';
 
@@ -129,6 +130,15 @@ export class VoiceBackend {
     const response = await this.runConversation(userText);
     this.emit({ type: 'llm_response', response });
     return response;
+  }
+
+  /**
+   * Sintetiza el texto con Piper y transmite PCM 16-bit por `onChunk`.
+   * `signal` permite cortar la síntesis cuando el dispositivo vuelve a hablar.
+   */
+  async synthesize(text: string, options: PiperSpeakOptions = {}): Promise<TTSResult> {
+    if (!this.tts) throw new Error('El backend de voz no está inicializado.');
+    return this.tts.speak(text, options);
   }
 
   async stopListening(): Promise<void> {
@@ -253,53 +263,17 @@ export class VoiceBackend {
 
   private async speak(text: string): Promise<void> {
     if (!this.tts || !text.trim()) return;
-    
+
     this.emit({ type: 'tts_started' });
     this.log('debug', `TTS: "${text}"`);
-    
+
     try {
       const speakOptions = this.config.tts.rate !== undefined ? { rate: this.config.tts.rate } : {};
       const result = await this.tts.speak(text, speakOptions);
-      this.emit({ type: 'tts_finished', path: result.audioPath });
-      
-      // Play audio (would need platform-specific implementation)
-      await this.playAudio(result.audioPath);
+      this.emit({ type: 'tts_finished', bytes: result.bytes, sampleRate: result.sampleRate });
     } catch (error) {
       this.emit({ type: 'error', message: `TTS error: ${error instanceof Error ? error.message : String(error)}` });
     }
-  }
-
-  private async playAudio(audioPath: string): Promise<void> {
-    // Platform-specific audio playback
-    // Linux: aplay, paplay, or ffplay
-    // macOS: afplay
-    // Windows: powershell or custom
-    
-    const { spawn } = await import('child_process');
-    
-    return new Promise((resolve, reject) => {
-      const platform = process.platform;
-      let cmd: string;
-      let args: string[];
-      
-      if (platform === 'darwin') {
-        cmd = 'afplay';
-        args = [audioPath];
-      } else if (platform === 'win32') {
-        cmd = 'powershell';
-        args = ['-c', `(New-Object Media.SoundPlayer "${audioPath}").PlaySync()`];
-      } else {
-        cmd = 'aplay';
-        args = [audioPath];
-      }
-      
-      const proc = spawn(cmd, args);
-      proc.on('close', (code) => {
-        if (code === 0) resolve();
-        else reject(new Error(`Audio playback failed with code ${code}`));
-      });
-      proc.on('error', reject);
-    });
   }
 
   async shutdown(): Promise<void> {

@@ -62,14 +62,17 @@ docker compose --profile llm up -d freellmapi
 cp .env.freellmapi.example .env.freellmapi   # completá ENCRYPTION_KEY
 VOICE_AUTH_TOKEN=un-token-largo docker compose --profile voice up --build -d voice
 # endpoint: ws://localhost:8790 (el ESP32-S3 se autentica con ese token)
+
 # Opcional: guardar CVs y fotos en MinIO en vez del volumen (MINIO_ENDPOINT=minio en .env):
 docker compose --profile minio up --build -d
 ```
 
 El perfil `voice` levanta `mcp-http` y `freellmapi` junto con el servidor de voz. La imagen incluye
-`whisper.cpp` y el modelo `ggml-base`; el audio PCM del dispositivo se transcribe sin depender del
-micrófono del host. Si preferís otro proveedor de LLM, configuralo en **Ajustes > Asistente**: el
-servidor de voz lee la misma configuración cifrada.
+`whisper.cpp` y el modelo `ggml-base` para transcribir el PCM del dispositivo sin depender del
+micrófono del host, y `Piper` con la voz `es_AR-daniela-high` para devolver la respuesta como audio
+(`audio_start` → PCM 16-bit → `audio_end`). Si el dispositivo vuelve a hablar, el servidor corta la
+síntesis en curso (barge-in). Si preferís otro proveedor de LLM, configuralo en **Ajustes > Asistente**:
+el servidor de voz lee la misma configuración cifrada.
 
 Sin `LINKEDIN_ACCESS_TOKEN` todo funciona salvo publicar: el dashboard lo indica y la ejecución devuelve un
 error visible. El dashboard solo escucha en `127.0.0.1`; si lo expones en la red, define `DASHBOARD_TOKEN`.

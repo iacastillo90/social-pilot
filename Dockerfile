@@ -21,9 +21,11 @@ COPY apps apps
 COPY scripts scripts
 RUN pnpm build && pnpm --filter @social-pilot/dashboard build
 
-# whisper.cpp compilado con musl (misma base que el destino final) + modelo base.
-FROM node:24-alpine AS whisper
-RUN apk add --no-cache build-base cmake git curl
+# whisper.cpp compilado en glibc para el destino Debian de la voz + modelo base.
+FROM debian:bookworm-slim AS whisper
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential cmake git curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
 ARG WHISPER_CPP_REF=v1.9.6
 ARG WHISPER_MODEL=base
 RUN git clone --depth 1 --branch ${WHISPER_CPP_REF} https://github.com/ggml-org/whisper.cpp.git /opt/whisper.cpp
@@ -76,24 +78,43 @@ COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/apps/dashboard/dist /usr/share/nginx/html
 EXPOSE 80
 
-# Servidor WebSocket del asistente de voz (STT whisper.cpp + LLM/MCP).
-FROM node:24-alpine AS voice
+# Servidor WebSocket del asistente de voz (STT whisper.cpp + TTS Piper + LLM/MCP).
+# Base Debian porque el release oficial de Piper es glibc; whisper-cli se compila
+# en glibc para que corra en esta imagen.
+FROM node:24-bookworm-slim AS voice
 ARG WHISPER_MODEL=base
+ARG PIPER_VERSION=2023.11.14-2
+ARG PIPER_VOICE=es_AR-daniela-high
 ENV NODE_ENV=production \
     VOICE_PORT=8790 \
     VOICE_HOST=0.0.0.0 \
     WHISPER_CPP_BIN=/opt/whisper/whisper-cli \
     WHISPER_MODEL_PATH=/opt/whisper/models/ggml-${WHISPER_MODEL}.bin \
+    PIPER_BIN=/opt/piper/piper \
+    PIPER_MODELS_DIR=/opt/piper/models \
+    PIPER_VOICE=${PIPER_VOICE} \
+    LD_LIBRARY_PATH=/opt/piper \
     SOCIAL_PILOT_STORAGE_DIR=/data
 WORKDIR /app
-RUN apk add --no-cache libstdc++ libgomp
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl libgomp1 libstdc++6 \
+ && rm -rf /var/lib/apt/lists/*
+RUN mkdir -p /opt/piper/models \
+ && curl -fsSL -o /tmp/piper.tar.gz \
+      "https://github.com/rhasspy/piper/releases/download/${PIPER_VERSION}/piper_linux_x86_64.tar.gz" \
+ && tar -xzf /tmp/piper.tar.gz -C /opt \
+ && rm /tmp/piper.tar.gz \
+ && curl -fsSL -o "/opt/piper/models/${PIPER_VOICE}.onnx" \
+      "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_AR/daniela/high/${PIPER_VOICE}.onnx" \
+ && curl -fsSL -o "/opt/piper/models/${PIPER_VOICE}.onnx.json" \
+      "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_AR/daniela/high/${PIPER_VOICE}.onnx.json"
 COPY --from=prod-deps /app ./
 COPY --from=build /app/packages/core/dist packages/core/dist
 COPY --from=build /app/packages/voice-backend/dist packages/voice-backend/dist
 COPY --from=build /app/packages/voice-server/dist packages/voice-server/dist
 COPY --from=whisper /opt/whisper.cpp/build/bin/whisper-cli /opt/whisper/whisper-cli
 COPY --from=whisper /opt/models/ggml-${WHISPER_MODEL}.bin /opt/whisper/models/ggml-${WHISPER_MODEL}.bin
-RUN mkdir -p /data && chown -R node:node /data /opt/whisper
+RUN mkdir -p /data && chown -R node:node /data /opt/whisper /opt/piper
 USER node
 VOLUME ["/data"]
 EXPOSE 8790

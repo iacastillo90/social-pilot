@@ -23,6 +23,9 @@ async function main(): Promise<void> {
       return result.text;
     },
     respond: async (text) => backend.respond(text),
+    speak: async (text, _session, options) => {
+      await backend.synthesize(text, options);
+    },
   });
 
   await server.start();

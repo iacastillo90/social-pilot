@@ -186,6 +186,40 @@ services:
       - social-pilot-data:/data
     restart: unless-stopped
 
+  voice:
+    build:
+      context: .
+      target: voice
+    profiles: ["voice"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SOCIAL_PILOT_STORAGE_DIR: /data
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://freellmapi:3001/v1}
+      VOICE_PORT: 8790
+      VOICE_AUTH_TOKEN: ${VOICE_AUTH_TOKEN:-}
+      MCP_HTTP_URL: http://mcp-http:8788/mcp
+      WHISPER_CPP_BIN: /opt/whisper/whisper-cli
+      WHISPER_MODEL_PATH: /opt/whisper/models/ggml-base.bin
+      PIPER_BIN: /opt/piper/piper
+      PIPER_MODELS_DIR: /opt/piper/models
+      PIPER_VOICE: ${PIPER_VOICE:-es_AR-daniela-high}
+    ports:
+      - "127.0.0.1:${VOICE_HOST_PORT:-8790}:8790"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      mcp-http:
+        condition: service_started
+        required: false
+      freellmapi:
+        condition: service_started
+        required: false
+    volumes:
+      - social-pilot-data:/data
+    restart: unless-stopped
+
 volumes:
   social-pilot-data:
   social-pilot-minio:
