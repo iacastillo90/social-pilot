@@ -28,16 +28,16 @@ Objetivo: levantar todo con `docker compose up` y operar el flujo desde el naveg
 - Adapter oficial publicando en la Posts API versionada: `POST /rest/posts` con `Linkedin-Version`
   (`YYYYMM`, default `202611`, configurable con `LINKEDIN_API_VERSION`).
 
-## Fase 2: perfil a partir del CV e información pública (parcial)
+## Fase 2: perfil a partir del CV e información pública
 
 Implementado en el dashboard (Perfil: perfil formal, fuentes públicas, plan editorial, datos y materiales), en
 `packages/core/src/persona`, `packages/api/src/{research,llm,persona}.ts` y la herramienta MCP de solo lectura
 `linkedin_get_persona`. Detalle en `docs/SPEC.md` §3.1.
 
-Estado: **parcial** (ver `docs/TAREAS.md` → T9). Hecho: carga y extracción de CV,
-perfil por dato con fuente y fecha, sugerencias antes/después, materiales en MinIO o disco
-y publicación con una imagen. Pendiente: experiencia/temas/tono, investigación pública y
-plan editorial.
+Estado: **hecha** (ver `docs/TAREAS.md` → T9). Carga y extracción de CV, perfil por dato con fuente y
+fecha (con botón para borrar cada dato), sugerencias antes/después, materiales en MinIO o disco, perfil
+formal con experiencia, temas, intereses y tono, investigación pública con consentimiento y plan editorial
+que propone borradores a la cola de aprobación.
 
 Objetivo: que el asistente conozca a la persona y escriba con su voz.
 

@@ -178,6 +178,9 @@ corepack pnpm install
 
 # Verificación
 corepack pnpm verify
+
+# Prueba de punta a punta: API y MCP como procesos reales, sin credenciales ni redes
+corepack pnpm build && corepack pnpm e2e
 ```
 
 ## Uso básico

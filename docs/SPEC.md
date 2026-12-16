@@ -266,13 +266,13 @@ creó una acción pendiente) y `pendingConfirmation`.
 Rutas del dashboard: `GET /api/persona`, `PUT /api/persona/sources`, `POST /api/persona/research`, `POST|DELETE /api/persona/findings[/:id]`, `DELETE /api/persona/cv`, `POST /api/persona/synthesize`, `POST|PUT|DELETE /api/persona/insights[/:id]`, `PUT /api/persona/plan`, `POST /api/persona/drafts` (`count` 1–5, `topic` opcional).
 
 
-## 4. Visión y roadmap (NO INICIAR en esta etapa)
+## 4. Capas del asistente
 
-- Capa 1 (este repo, fase A): servidor MCP con API oficial solo para publicar; el resto son borradores que el humano aplica.
-- Capa 2 (futuro): backend de voz en el PC (STT tipo Whisper, LLM, TTS tipo Piper o Edge-TTS) que conversa con este MCP.
+- Capa 1 (hecha): servidor MCP y API con las APIs oficiales para publicar; lo que no se puede publicar por API son borradores que el humano aplica.
+- Capa 2 (hecha): backend de voz (`packages/voice-backend` y `packages/voice-server`: whisper.cpp, LLM con las herramientas MCP y Piper) en el perfil `voice` de Docker.
 - Capa 3 (hecha, falta probar en hardware): firmware propio en `firmware/esp32` (ESP-IDF 5.3 con ESP-SR) que habla el protocolo de voz v1; se descartaron xiaozhi-esp32 y ESPHome Voice porque usan protocolos propios. Botones Aprobar, Rechazar y Configurar.
 - T7 (hecha): aprobación por dispositivo, sobre el WebSocket de voz en lugar de un endpoint HTTP aparte (`decide_pending`). Token por dispositivo, aprueba un id pendiente y nunca crea ni modifica acciones; cada uso queda en auditoría.
-- T8 (hecha en parte): el dispositivo recibe las acciones pendientes y el estado (`pending`, `state`). Los cupos no se le mandan todavía.
+- T8 (hecha): el dispositivo recibe las acciones pendientes y el estado (`pending`, `state`). Los cupos no se le mandan porque el equipo no tiene pantalla todavía; se preguntan por voz y el asistente responde con `linkedin_get_quota_status`. Cuando llegue la pantalla se agregan al mensaje `state`.
 - Nota de producto: LinkedIn es para adultos (mínimo 16 años). Antes de vender a menores hay que revisar privacidad (micrófono siempre activo) y certificaciones.
 
 Las capas 2 y 3 y las tareas T7 y T8 ya viven en el repo; ver las secciones de voz más arriba y `firmware/esp32/README.md`.

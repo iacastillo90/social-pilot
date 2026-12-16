@@ -23,6 +23,7 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 
 - `corepack pnpm install`
 - `corepack pnpm verify`
+- `corepack pnpm build && corepack pnpm e2e` (API y MCP reales con almacenamiento temporal, sin credenciales)
 - `corepack pnpm run approve <list|show|approve|reject> [id]`
 - `docker compose up --build` (dashboard en http://localhost:8090)
 - `corepack pnpm run seed:demo` (datos de ejemplo, sin red)
