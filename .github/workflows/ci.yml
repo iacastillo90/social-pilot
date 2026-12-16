@@ -27,6 +27,32 @@ jobs:
       - run: corepack pnpm build
       - run: corepack pnpm --filter @social-pilot/dashboard build
 
+  firmware:
+    name: Firmware ESP32-S3
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pruebas de la lógica pura (en la PC)
+        run: make -C firmware/esp32/test/host
+      - uses: actions/cache@v4
+        with:
+          path: firmware/esp32/managed_components
+          key: idf-components-${{ hashFiles('firmware/esp32/main/idf_component.yml') }}
+      - name: Compilar con ESP-IDF 5.3
+        run: |
+          docker run --rm -v "$PWD/firmware/esp32:/project" -w /project espressif/idf:v5.3.2 \
+            bash -c 'idf.py set-target esp32s3 && idf.py build && idf.py size'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-esp32s3
+          path: |
+            firmware/esp32/build/social_pilot_voice.bin
+            firmware/esp32/build/bootloader/bootloader.bin
+            firmware/esp32/build/partition_table/partition-table.bin
+            firmware/esp32/build/srmodels/srmodels.bin
+            firmware/esp32/build/flash_args
+          if-no-files-found: warn
+
   docker:
     name: Compose e imágenes
     runs-on: ubuntu-latest

@@ -1,0 +1,54 @@
+menu "Social Pilot: hardware"
+
+    config SP_MIC_BCLK
+        int "INMP441 SCK (BCLK)"
+        default 4
+    config SP_MIC_WS
+        int "INMP441 WS (LRCL)"
+        default 5
+    config SP_MIC_DIN
+        int "INMP441 SD (datos)"
+        default 6
+    config SP_MIC_SHIFT
+        int "Ganancia del micrófono (bits a descartar de 32, menos = más fuerte)"
+        range 8 18
+        default 14
+
+    config SP_SPK_BCLK
+        int "MAX98357A BCLK"
+        default 15
+    config SP_SPK_WS
+        int "MAX98357A LRC"
+        default 16
+    config SP_SPK_DOUT
+        int "MAX98357A DIN"
+        default 7
+
+    config SP_LED_GPIO
+        int "Datos de los LEDs WS2812B"
+        default 48
+    config SP_LED_COUNT
+        int "Cantidad de LEDs (1 = el LED de la placa, 12 = un anillo)"
+        range 1 64
+        default 1
+    config SP_LED_BRIGHTNESS
+        int "Brillo máximo (0-255)"
+        range 8 255
+        default 60
+
+    config SP_BTN_APPROVE
+        int "Botón Aprobar / hablar"
+        default 1
+    config SP_BTN_REJECT
+        int "Botón Rechazar / cortar"
+        default 2
+    config SP_BTN_SETUP
+        int "Botón de configuración (BOOT)"
+        default 0
+
+    config SP_FOLLOWUP_MS
+        int "Tiempo para seguir hablando sin palabra de activación (ms)"
+        range 0 30000
+        default 8000
+
+endmenu

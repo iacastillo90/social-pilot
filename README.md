@@ -1,6 +1,6 @@
 # social-pilot
 
-**Estado**: Fases 1 y 2 del [roadmap](docs/ROADMAP.md) implementadas sobre LinkedIn: servidor MCP (stdio y HTTP), API HTTP, dashboard web y Docker, con cupos, auditoría, cola de aprobación humana y adapter oficial con OAuth 2.0. La voz corre en Docker (perfil `voice`: WebSocket para el ESP32-S3, whisper.cpp, LLM con herramientas MCP y Piper); el dashboard tiene el chat con el asistente (vista **Asistente**), por texto o con el micrófono.
+**Estado**: Fases 1 a 5 del [roadmap](docs/ROADMAP.md) implementadas. Publicación en LinkedIn con servidor MCP (stdio y HTTP), API HTTP, dashboard web y Docker, con cupos, auditoría, cola de aprobación humana y adapter oficial con OAuth 2.0. Asistente general (chat de texto y voz) con organizador de tareas, recordatorios, agenda, notas y memoria, y búsqueda web. La voz corre en Docker (perfil `voice`: WebSocket, whisper.cpp, LLM con herramientas MCP y Piper). El firmware del ESP32-S3 vive en [`firmware/esp32`](firmware/esp32/README.md): compila en CI y falta probarlo en el equipo.
 
 ## Qué es
 
@@ -27,11 +27,13 @@ packages/
 ├── voice-server/  # WebSocket de voz para el ESP32-S3 y el dashboard (protocolo v1, VAD, TTS por frase)
 apps/
 ├── dashboard/     # Dashboard web (React + Vite, diseño de mac-talento360-demo, tema claro/oscuro), servido por nginx en Docker
+firmware/
+├── esp32/         # Firmware del asistente físico (ESP-IDF 5.3, ESP-SR, protocolo de voz v1)
 archive/           # Código retirado del workspace activo (capa de voz del navegador)
 scripts/
 ├── approve.ts     # CLI de aprobación humana
 docs/
-├── ROADMAP.md     # Fases 1 a 5
+├── ROADMAP.md     # Fases 1 a 6
 ├── SPEC.md        # Especificación técnica
 └── TAREAS.md      # Backlog de la fase A
 ```

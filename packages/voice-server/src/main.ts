@@ -1,8 +1,20 @@
-import { createPlanner, loadConfig, verifyAccessTicket } from '@social-pilot/core';
+import {
+  ActionService,
+  createApprovalsStore,
+  createAuditLog,
+  createDeviceRegistry,
+  createPlanner,
+  createQuotaStore,
+  loadConfig,
+  verifyAccessTicket,
+} from '@social-pilot/core';
 import { VoiceBackend } from '@social-pilot/voice-backend';
 
+import { createDeviceApprovals } from './approvals.js';
 import { loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets, VOICE_TICKET_SUBJECT } from './runtime.js';
 import { createVoiceServer } from './server.js';
+
+const PENDING_POLL_MS = 10_000;
 
 async function main(): Promise<void> {
   const config = loadVoiceServerRuntimeConfig();
@@ -17,7 +29,23 @@ async function main(): Promise<void> {
   });
   await backend.initialize();
 
+  // Cada ESP32 puede tener su propio token (Ajustes > Dispositivos); el token compartido sigue sirviendo.
+  const devices = createDeviceRegistry();
+  // Un dispositivo registrado ve la cola de aprobación y aprueba con su botón (la
+  // persona lo aprieta después de oír qué es). Queda auditado con su nombre.
+  const approvalsStore = createApprovalsStore();
+  const approvals = createDeviceApprovals({
+    approvalsStore,
+    service: new ActionService({ approvalsStore, auditLog: createAuditLog(), quotaStore: createQuotaStore() }),
+    devices,
+  });
   const server = createVoiceServer({
+    approvals,
+    verifyDeviceToken: async (token, firmware) => {
+      const device = await devices.verify(token);
+      if (device) await devices.touch(device.id, firmware).catch(() => undefined);
+      return device;
+    },
     port: config.port,
     host: config.host,
     authToken: secrets.authToken,
@@ -64,6 +92,8 @@ async function main(): Promise<void> {
       .catch((error: unknown) => console.error('[voice-server] avisos:', error instanceof Error ? error.message : error));
   }, Math.max(1000, config.announceIntervalMs));
   announcer.unref();
+  const pendingWatcher = setInterval(() => void server.refreshPending(), PENDING_POLL_MS);
+  pendingWatcher.unref();
 
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
@@ -71,6 +101,7 @@ async function main(): Promise<void> {
     shuttingDown = true;
     console.log(`[voice-server] ${signal}: apagando...`);
     clearInterval(announcer);
+    clearInterval(pendingWatcher);
     try {
       await server.stop();
       await backend.shutdown();

@@ -6,7 +6,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { createApprovalsStore, createAuditLog, createDraftLog, createPlanner, FileQuotaStore, type Planner } from "@social-pilot/core";
+import { createApprovalsStore, createAuditLog, createDeviceRegistry, createDraftLog, createPlanner, FileQuotaStore, type Planner } from "@social-pilot/core";
 
 import { createApiServer } from "@social-pilot/api";
 
@@ -23,7 +23,7 @@ describe("planner routes", () => {
       auditLog: createAuditLog(dir),
       quotaStore: new FileQuotaStore(dir, { publish_post: 5, message_reply: 5, profile_update: 5 }, "America/Santiago"),
       draftLog: createDraftLog(dir),
-      ...(withPlanner ? { planner } : {}),
+      ...(withPlanner ? { planner, devices: createDeviceRegistry({ storageDir: dir }) } : {}),
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -109,8 +109,23 @@ describe("planner routes", () => {
     expect((await call("PUT", "/api/assistant/policy", { decisions: { web_search: "maybe" } })).status).toBe(400);
   });
 
+  it("registers voice devices and shows each token only once", async () => {
+    await start();
+    const created = await call("POST", "/api/devices", { name: "Living" });
+    expect(created.status).toBe(201);
+    expect(created.json.token).toMatch(/^spd_/);
+    const listed = await call("GET", "/api/devices");
+    expect(listed.json.devices).toHaveLength(1);
+    expect(JSON.stringify(listed.json)).not.toContain(created.json.token);
+    expect((await call("PATCH", `/api/devices/${created.json.device.id}`, { name: "Cocina" })).json.name).toBe("Cocina");
+    expect((await call("POST", "/api/devices", { name: "" })).status).toBe(400);
+    expect((await call("DELETE", `/api/devices/${created.json.device.id}`)).status).toBe(200);
+    expect((await call("DELETE", `/api/devices/${created.json.device.id}`)).status).toBe(404);
+  });
+
   it("answers 501 without a planner", async () => {
     await start(false);
     expect((await call("GET", "/api/planner/tasks")).status).toBe(501);
+    expect((await call("GET", "/api/devices")).status).toBe(501);
   });
 });

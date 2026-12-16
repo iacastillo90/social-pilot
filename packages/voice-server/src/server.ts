@@ -14,6 +14,7 @@ import {
 } from './protocol.js';
 import { SpeechQueue } from './speech.js';
 import { ChunkedTranscriber } from './transcriber.js';
+import type { DeviceApprovals } from './approvals.js';
 import { EnergyVad, type VadOptions } from './vad.js';
 
 /** Formatos de audio que el servidor sabe decodificar hoy. */
@@ -43,6 +44,11 @@ export interface VoiceServerConfig {
   host?: string;
   /** Token compartido que el dispositivo envía en el mensaje `auth`. Sin token, no se valida (solo desarrollo). */
   authToken?: string | undefined;
+  /**
+   * Token propio de un dispositivo registrado (Ajustes > Dispositivos). Devuelve
+   * su id, que pasa a ser el `deviceId` de la sesión (el que manda el equipo se ignora).
+   */
+  verifyDeviceToken?: (token: string, firmware: string | undefined) => Promise<{ id: string } | undefined>;
   /** Valida un pase de corta duración (el del dashboard); devuelve true si sirve. */
   verifyTicket?: (ticket: string) => boolean;
   /**
@@ -70,6 +76,11 @@ export interface VoiceServerConfig {
   speak?: (text: string, session: DeviceSession, options: SpeakOptions) => Promise<void>;
   /** Latencias de cada turno (para registrarlas). */
   onMetrics?: (metrics: TurnMetrics, session: DeviceSession) => void;
+  /**
+   * Cola de aprobación para los dispositivos con token propio: ven qué espera y
+   * lo aprueban o rechazan con el botón. Nunca crea ni cambia acciones.
+   */
+  approvals?: DeviceApprovals;
 }
 
 type Utterance = {
@@ -103,6 +114,14 @@ type SocketSession = {
    * hablando): se suma a la siguiente para no perderla.
    */
   carryText: string;
+  /** El token se está verificando (el registro de dispositivos es asíncrono). */
+  authenticating?: boolean;
+  /** Entró con el token propio de un dispositivo registrado (puede aprobar con el botón). */
+  registered?: boolean;
+  /** Lo último que se le avisó de la cola, para mandar solo cambios. */
+  pendingKey?: string;
+  /** Acciones que ya se le dijeron en voz alta. */
+  pendingSpoken?: Set<string>;
 };
 
 function now(): number {
@@ -204,7 +223,7 @@ export class VoiceServer {
 
     switch (msg.type) {
       case 'auth':
-        this.handleAuth(ws, entry, msg);
+        void this.handleAuth(ws, entry, msg);
         break;
       case 'wake_word_detected':
         if (!entry.session.authenticated) break;
@@ -235,6 +254,10 @@ export class VoiceServer {
         this.dropUtterance(entry);
         this.setState(entry, entry.vadMode ? 'listening' : 'idle');
         break;
+      case 'decide_pending':
+        if (!entry.session.authenticated) break;
+        void this.handleDecidePending(entry, msg);
+        break;
       case 'ping':
         this.send(ws, { type: 'pong' });
         break;
@@ -243,10 +266,22 @@ export class VoiceServer {
     }
   }
 
-  private handleAuth(ws: WebSocket, entry: SocketSession, msg: Extract<ClientMessage, { type: 'auth' }>): void {
+  private async handleAuth(ws: WebSocket, entry: SocketSession, msg: Extract<ClientMessage, { type: 'auth' }>): Promise<void> {
+    if (entry.session.authenticated || entry.authenticating) return;
+    entry.authenticating = true;
     const token = typeof msg.token === 'string' ? msg.token : undefined;
+    const firmware = typeof msg.firmware === 'string' ? msg.firmware : undefined;
     const dashboard = token !== undefined && this.config.verifyTicket?.(token) === true;
-    const device = !dashboard && (!this.config.authToken || safeTokenEqual(this.config.authToken, token));
+    let registered: { id: string } | undefined;
+    if (!dashboard && token !== undefined && this.config.verifyDeviceToken) {
+      registered = await this.config.verifyDeviceToken(token, firmware).catch((error: unknown) => {
+        console.error('[VoiceServer] registro de dispositivos:', error instanceof Error ? error.message : error);
+        return undefined;
+      });
+    }
+    entry.authenticating = false;
+    if (!this.sessions.has(ws)) return;
+    const device = !dashboard && (registered !== undefined || !this.config.authToken || safeTokenEqual(this.config.authToken, token));
 
     if (!dashboard && !device) {
       this.send(ws, { type: 'auth_error', reason: 'Token inválido' });
@@ -257,7 +292,7 @@ export class VoiceServer {
     const { session } = entry;
     session.authenticated = true;
     session.client = dashboard ? 'dashboard' : 'device';
-    session.deviceId = dashboard ? 'dashboard' : String(msg.deviceId ?? '').slice(0, 64);
+    session.deviceId = dashboard ? 'dashboard' : (registered?.id ?? String(msg.deviceId ?? '').slice(0, 64));
     session.protocol =
       typeof msg.protocol === 'number' && Number.isInteger(msg.protocol) && msg.protocol > 0
         ? Math.min(msg.protocol, PROTOCOL_VERSION)
@@ -275,6 +310,78 @@ export class VoiceServer {
         : { type: 'auth_ok', sessionId: session.id },
     );
     this.setState(entry, 'idle', true);
+    if (registered && session.protocol >= 1) {
+      entry.registered = true;
+      void this.refreshPending();
+    }
+  }
+
+  private async handleDecidePending(entry: SocketSession, msg: Extract<ClientMessage, { type: 'decide_pending' }>): Promise<void> {
+    const { ws } = entry;
+    if (!entry.registered || !this.config.approvals) {
+      this.send(ws, { type: 'error', code: 'NOT_ALLOWED', message: 'Solo un dispositivo con token propio puede aprobar' });
+      return;
+    }
+    const valid =
+      typeof msg.id === 'string' &&
+      msg.id.length > 0 &&
+      msg.id.length <= 100 &&
+      (msg.decision === 'approve' || msg.decision === 'reject') &&
+      typeof msg.payloadHash === 'string' &&
+      msg.payloadHash.length > 0 &&
+      msg.payloadHash.length <= 200;
+    if (!valid) {
+      this.send(ws, { type: 'error', code: 'INVALID_DECISION', message: 'decide_pending necesita id, decision y payloadHash' });
+      return;
+    }
+    try {
+      const status = await this.config.approvals.decide(msg.id, msg.decision, msg.payloadHash, entry.session.deviceId);
+      this.send(ws, { type: 'pending_result', id: msg.id, status });
+    } catch (error) {
+      this.send(ws, {
+        type: 'error',
+        code: 'PENDING_DECISION_FAILED',
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+    await this.refreshPending();
+  }
+
+  /**
+   * Avisa a los dispositivos registrados qué espera aprobación. La primera vez que
+   * ven una acción nueva y están libres, la dicen en voz alta para que la persona
+   * sepa qué aprueba antes de apretar el botón.
+   */
+  async refreshPending(): Promise<void> {
+    const approvals = this.config.approvals;
+    if (!approvals) return;
+    const targets = [...this.sessions.values()].filter((e) => e.registered && e.session.authenticated);
+    if (targets.length === 0) return;
+    let snapshot: Awaited<ReturnType<DeviceApprovals['next']>>;
+    try {
+      snapshot = await approvals.next();
+    } catch (error) {
+      console.error('[VoiceServer] cola de aprobación:', error instanceof Error ? error.message : error);
+      return;
+    }
+    const key = `${snapshot.count}:${snapshot.action?.id ?? ''}:${snapshot.action?.payloadHash ?? ''}`;
+    for (const entry of targets) {
+      if (!this.sessions.has(entry.ws)) continue;
+      if (entry.pendingKey !== key) {
+        entry.pendingKey = key;
+        this.send(entry.ws, { type: 'pending', count: snapshot.count, action: snapshot.action });
+      }
+      const action = snapshot.action;
+      entry.pendingSpoken ??= new Set();
+      if (!action || entry.pendingSpoken.has(action.id) || !this.isIdleDevice(entry)) continue;
+      entry.pendingSpoken.add(action.id);
+      const more = snapshot.count > 1 ? ` Hay ${snapshot.count} esperando.` : '';
+      void this.announceTo(
+        entry,
+        `pending:${action.id}`,
+        `Para aprobar, ${action.summary}.${more} Mantené apretado Aprobar para aprobarla o Rechazar para descartarla.`,
+      );
+    }
   }
 
   /** Nuevo audio: corta lo que esté pasando (barge-in) y valida el formato. */
@@ -640,16 +747,19 @@ export class VoiceServer {
     }
   }
 
+  private isIdleDevice(entry: SocketSession): boolean {
+    return (
+      entry.session.authenticated &&
+      entry.session.client === 'device' &&
+      entry.session.protocol >= 1 &&
+      !entry.turn &&
+      !entry.utterance
+    );
+  }
+
   /** Dispositivos (no el dashboard, que tiene sus propios avisos) que pueden decir algo ya. */
   private idleDevices(): SocketSession[] {
-    return [...this.sessions.values()].filter(
-      (entry) =>
-        entry.session.authenticated &&
-        entry.session.client === 'device' &&
-        entry.session.protocol >= 1 &&
-        !entry.turn &&
-        !entry.utterance,
-    );
+    return [...this.sessions.values()].filter((entry) => this.isIdleDevice(entry));
   }
 
   /** Hay al menos un dispositivo conectado y libre para decir un aviso. */
@@ -664,26 +774,26 @@ export class VoiceServer {
    */
   async announce(id: string, text: string): Promise<number> {
     const targets = this.idleDevices();
-    await Promise.all(
-      targets.map(async (entry) => {
-        const turn = new AbortController();
-        entry.turn = turn;
-        entry.turnSpoke = false;
-        entry.turnText = '';
-        this.send(entry.ws, { type: 'announce', id, text });
-        this.setState(entry, 'speaking');
-        try {
-          await this.streamSpeech(entry, text, turn.signal, () => undefined);
-        } finally {
-          if (entry.turn === turn) {
-            entry.turn = undefined;
-            entry.turnSpoke = false;
-            this.setState(entry, entry.vadMode ? 'listening' : 'idle');
-          }
-        }
-      }),
-    );
+    await Promise.all(targets.map((entry) => this.announceTo(entry, id, text)));
     return targets.length;
+  }
+
+  private async announceTo(entry: SocketSession, id: string, text: string): Promise<void> {
+    const turn = new AbortController();
+    entry.turn = turn;
+    entry.turnSpoke = false;
+    entry.turnText = '';
+    this.send(entry.ws, { type: 'announce', id, text });
+    this.setState(entry, 'speaking');
+    try {
+      await this.streamSpeech(entry, text, turn.signal, () => undefined);
+    } finally {
+      if (entry.turn === turn) {
+        entry.turn = undefined;
+        entry.turnSpoke = false;
+        this.setState(entry, entry.vadMode ? 'listening' : 'idle');
+      }
+    }
   }
 
   broadcast(message: ServerMessage): void {

@@ -88,9 +88,22 @@ Estado: **hecha**. El asistente deja de ser solo de redes: organiza el día de l
 
 ## Fase 5: asistente físico con ESP32-S3
 
-Estado: **no iniciado**; el firmware todavía no vive en el repo.
+Estado: **hecha en código, falta probarla en el equipo**. El firmware vive en `firmware/esp32`
+(ESP-IDF 5.3, se compila en CI) y su README lista lo que hay que verificar en el hardware.
 
-Objetivo: un dispositivo de escritorio que escucha, habla, ve y gesticula.
+Lo que quedó:
+
+- Firmware propio que habla el protocolo de voz v1 (se descartaron xiaozhi-esp32 y ESPHome Voice por usar
+  protocolos propios): INMP441 y MAX98357A por I2S, ESP-SR con cancelación de eco y palabra de
+  activación "Hi ESP" (no hay modelo en español), conversación con el micrófono abierto y detección de
+  frases en el servidor, interrupción mientras habla.
+- Audio PCM16 (16 kHz de subida, 22 050 Hz de bajada): en una red local alcanza y evita Opus en los dos lados.
+- Portal de configuración por Wi-Fi, OTA por https con vuelta atrás automática.
+- Token por dispositivo y registro en **Ajustes > Dispositivos**; aprobación de la cola con el botón
+  después de oír la acción (T7) y aviso de pendientes al equipo (T8), sobre el mismo WebSocket.
+- LEDs WS2812 y tres botones. **Pendiente:** la pantalla con la cara y la cámara.
+
+Objetivo original: un dispositivo de escritorio que escucha, habla, ve y gesticula.
 
 - ESP32-S3 (N16R8) con micrófono INMP441, amplificador MAX98357A y parlante, cámara (OV2640 u OV5640)
   y una pantalla para la cara. Para expresiones animadas conviene una TFT redonda (GC9A01, 240×240)

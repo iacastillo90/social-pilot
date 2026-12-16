@@ -152,7 +152,13 @@ Publicación con imagen:
 
 El cliente pide v1 con `protocol: 1` en `auth`; sin ese campo el servidor habla el protocolo 0 (el de los
 dispositivos ya instalados: `transcription`, `response_text` y luego el audio, sin estados). `auth_ok`
-responde con `protocol` y `features` (`vad`, `stream_tts`, `confirm`, `metrics`, `announce`).
+responde con `protocol` y `features` (`vad`, `stream_tts`, `confirm`, `metrics`, `announce`, `approvals`).
+
+Tokens: cada dispositivo registrado en **Ajustes > Dispositivos** tiene su propio token (`spd_…`, se muestra
+una vez; se guarda solo su SHA-256 en `<storageDir>/assistant/devices.json`, hasta 50 equipos). Con ese
+token, el `deviceId` de la sesión es el del registro (el que manda el equipo se ignora), se anota la
+última conexión y la versión de firmware, y borrar el dispositivo lo deja afuera. El token compartido
+(`VOICE_AUTH_TOKEN`) sigue funcionando, pero no puede aprobar acciones de la cola.
 
 | Cliente → servidor | Uso |
 |---|---|
@@ -162,6 +168,7 @@ responde con `protocol` y `features` (`vad`, `stream_tts`, `confirm`, `metrics`,
 | `audio_end`, `wake_word_detected`, `ping` | Igual que en v0 |
 | `confirm {decision: "approve" \| "reject"}` | Respuesta con botón a una acción que pide permiso |
 | `cancel` | Corta lo que el asistente esté pensando o diciendo |
+| `decide_pending {id, decision, payloadHash}` | Solo con token propio: aprueba o rechaza la acción de la cola que se le avisó con `pending`. El hash tiene que coincidir con lo que se le dijo |
 
 | Servidor → cliente | Uso |
 |---|---|
@@ -173,12 +180,20 @@ responde con `protocol` y `features` (`vad`, `stream_tts`, `confirm`, `metrics`,
 | `audio_start {sampleRate, format}`, binario, `audio_end` | Audio de la respuesta, frase por frase: empieza a sonar mientras el modelo sigue escribiendo |
 | `audio_stop` | Dejar de reproducir ya: la persona habló encima (barge-in) |
 | `metrics {sttMs, firstTextMs, firstAudioMs, totalMs, sttChunks}` | Latencias del turno, medidas desde el fin del habla; también van al log |
-| `announce {id, text}` | El asistente habla por su cuenta (un recordatorio que venció); sigue `state: speaking` y el audio. Solo a dispositivos libres; se corta con `cancel` o hablando encima |
+| `announce {id, text}` | El asistente habla por su cuenta (un recordatorio que venció, o qué espera aprobación); sigue `state: speaking` y el audio. Solo a dispositivos libres; se corta con `cancel` o hablando encima |
+| `pending {count, action: {id, type, summary, payloadHash} \| null}` | Solo con token propio: cuántas acciones esperan y la más vieja. Llega al entrar y cuando cambia (revisa cada 10 s); la primera vez que el equipo está libre, la dice en voz alta |
+| `pending_result {id, status}` | La decisión del botón quedó registrada (`approved` o `rejected`) |
 
 VAD del servidor (`vad.ts`): energía por tramos de 20 ms contra un piso de ruido adaptativo. Habla tras 60 ms
 de voz, pausa a los 350 ms de silencio (ahí se transcribe el trozo dicho, `VOICE_STT_CHUNK_MS`, 2000 por
 defecto, 0 lo apaga) y fin de frase a los 750 ms. Guarda 300 ms antes del inicio para no comerse la primera
 sílaba. Si la persona sigue hablando antes de que haya respuesta, lo nuevo se suma a lo anterior.
+
+Aprobación desde el dispositivo (T7 y T8, `approvals.ts`): el servidor de voz lee la cola y aprueba o
+rechaza con el mismo `ActionService` que el dashboard, con `by: "<nombre> (dispositivo)"` y el hash que
+se le dijo, así que queda en la auditoría y falla si la acción cambió o venció. Nunca crea ni modifica
+acciones, y aprobar no publica: la ejecución sigue en el dashboard o el scheduler. El firmware pide
+mantener apretado el botón, sin conversación abierta, después de oír la acción.
 
 Micrófono del dashboard: el navegador pide un pase con `POST /api/voice/session` (`{ticket, expiresAt,
 path}`; firma HMAC con el token de voz, válido 5 minutos, `ticket: null` si la voz corre con
@@ -220,6 +235,7 @@ voz. Nunca ve el token de los dispositivos.
 | `GET /api/conversations/:id`, `DELETE /api/conversations/:id` | Historial para mostrar y borrado |
 | `GET /api/assistant/tools` | Herramientas con su decisión efectiva (`decision`) y la recomendada (`defaultDecision`) |
 | `GET\|PUT /api/assistant/policy` | `{decisions: {herramienta: allow\|confirm\|deny}}`: lo que la persona cambió en Ajustes; se aplica en el turno siguiente (chat y voz) |
+| `GET\|POST /api/devices`, `PATCH\|DELETE /api/devices/:id` | Dispositivos de voz: listar (sin el hash del token), crear (`{name}`, devuelve `{device, token}` una sola vez), renombrar y borrar |
 
 #### Organizador (`packages/api/src/planner-routes.ts`)
 
@@ -249,12 +265,12 @@ Rutas del dashboard: `GET /api/persona`, `PUT /api/persona/sources`, `POST /api/
 
 - Capa 1 (este repo, fase A): servidor MCP con API oficial solo para publicar; el resto son borradores que el humano aplica.
 - Capa 2 (futuro): backend de voz en el PC (STT tipo Whisper, LLM, TTS tipo Piper o Edge-TTS) que conversa con este MCP.
-- Capa 3 (futuro): dispositivo ESP32-S3 N16R8, con base en xiaozhi-esp32 o ESPHome Voice, wake word local, botón MUTE físico y botón APROBAR.
-- T7 (futuro): canal de aprobación por dispositivo. Endpoint HTTP solo LAN, token por dispositivo, aprueba un id pendiente y nunca crea ni modifica acciones; cada uso queda en auditoría.
-- T8 (futuro): endpoint de eventos de solo lectura para el dispositivo: pendientes, cupos y estado.
+- Capa 3 (hecha, falta probar en hardware): firmware propio en `firmware/esp32` (ESP-IDF 5.3 con ESP-SR) que habla el protocolo de voz v1; se descartaron xiaozhi-esp32 y ESPHome Voice porque usan protocolos propios. Botones Aprobar, Rechazar y Configurar.
+- T7 (hecha): aprobación por dispositivo, sobre el WebSocket de voz en lugar de un endpoint HTTP aparte (`decide_pending`). Token por dispositivo, aprueba un id pendiente y nunca crea ni modifica acciones; cada uso queda en auditoría.
+- T8 (hecha en parte): el dispositivo recibe las acciones pendientes y el estado (`pending`, `state`). Los cupos no se le mandan todavía.
 - Nota de producto: LinkedIn es para adultos (mínimo 16 años). Antes de vender a menores hay que revisar privacidad (micrófono siempre activo) y certificaciones.
 
-Ninguna capa, tarea T7/T8 ni integración de voz se implementa en este esqueleto.
+Las capas 2 y 3 y las tareas T7 y T8 ya viven en el repo; ver las secciones de voz más arriba y `firmware/esp32/README.md`.
 
 ## 5. Roadmap de redes sociales (A2-A4) — NO INICIAR
 

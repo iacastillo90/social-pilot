@@ -467,3 +467,6 @@ a.insight-source:hover { color: var(--ink); border-color: var(--line-2) }
 .table.policy select { min-width: 12em }
 .policy-desc { display: block; margin-top: 2px; max-width: 46ch }
 .policy-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; flex-wrap: wrap }
+.device-token { display: grid; gap: 10px; border-color: var(--brand-line) }
+.device-token input { font-family: ui-monospace, monospace; font-size: var(--fs-sm) }
+.device-token ol { margin: 0; padding-left: 1.2em; display: grid; gap: 4px }
