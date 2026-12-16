@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, lint, tests y build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm verify
+      - run: corepack pnpm build
+      - run: corepack pnpm --filter @social-pilot/dashboard build
+
+  docker:
+    name: Compose e imágenes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar docker-compose.yml con todos los perfiles
+        run: docker compose --profile mcp --profile voice --profile llm --profile minio config --quiet
+      - uses: docker/setup-buildx-action@v3
+      - name: Construir backend
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: backend
+          push: false
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+      - name: Construir web
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: web
+          push: false
+          load: true
+          tags: social-pilot-web:ci
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+      - name: Probar nginx (sirve el dashboard y corta Host ajenos)
+        run: |
+          docker run -d --name web-ci -p 127.0.0.1:8099:80 social-pilot-web:ci
+          for i in $(seq 1 20); do curl -fsS -o /dev/null http://localhost:8099/ && break; sleep 1; done
+          curl -fsS http://localhost:8099/ | grep -q '<div id="root">'
+          if curl -sS -o /dev/null -H 'Host: attacker.example' http://127.0.0.1:8099/; then
+            echo "nginx respondió a un Host ajeno" >&2; exit 1
+          fi
+          docker rm -f web-ci
+      - name: Construir voice
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: voice
+          push: false
+          cache-from: type=gha,scope=voice
+          cache-to: type=gha,mode=max,scope=voice

@@ -1,6 +1,6 @@
 # social-pilot
 
-**Estado**: Fases 1 y 2 del [roadmap](docs/ROADMAP.md) implementadas sobre LinkedIn: servidor MCP (stdio y HTTP), API HTTP, dashboard web y Docker, con cupos, auditoría, cola de aprobación humana y adapter oficial con OAuth 2.0. La Fase 3 (voz) tiene código en `packages/voice-backend` y `packages/voice-server`, pero todavía no está integrada al dashboard ni a Docker.
+**Estado**: Fases 1 y 2 del [roadmap](docs/ROADMAP.md) implementadas sobre LinkedIn: servidor MCP (stdio y HTTP), API HTTP, dashboard web y Docker, con cupos, auditoría, cola de aprobación humana y adapter oficial con OAuth 2.0. La voz corre en Docker (perfil `voice`: WebSocket para el ESP32-S3, whisper.cpp, LLM con herramientas MCP y Piper); el chat de texto y el micrófono del dashboard están en curso (ver el roadmap).
 
 ## Qué es
 
@@ -38,9 +38,10 @@ docs/
 ## Inicio rápido con Docker
 
 ```bash
-cp .env.example .env        # opcional: token de LinkedIn, cupos, zona horaria, DASHBOARD_TOKEN
+cp .env.example .env        # opcional: token de LinkedIn, cupos, zona horaria
 docker compose up --build   # backend + dashboard
-# abrir http://localhost:8090
+# abrir http://localhost:8090 y pegar el token del dashboard, que se genera en el primer arranque:
+docker compose exec backend cat /data/dashboard.token
 
 # Datos de ejemplo para ver el dashboard con contenido (no llama a LinkedIn):
 docker compose exec backend node packages/api/dist/seed-demo.js
@@ -60,8 +61,8 @@ docker compose --profile llm up -d freellmapi
 
 # Asistente de voz (WebSocket + whisper.cpp + LLM/MCP):
 cp .env.freellmapi.example .env.freellmapi   # completá ENCRYPTION_KEY
-VOICE_AUTH_TOKEN=un-token-largo docker compose --profile voice up --build -d voice
-# endpoint: ws://localhost:8790 (el ESP32-S3 se autentica con ese token)
+docker compose --profile voice up --build -d voice
+# endpoint: ws://localhost:8790; token del dispositivo: docker compose exec voice cat /data/voice.token
 
 # Opcional: guardar CVs y fotos en MinIO en vez del volumen (MINIO_ENDPOINT=minio en .env):
 docker compose --profile minio up --build -d
@@ -75,7 +76,24 @@ síntesis en curso (barge-in). Si preferís otro proveedor de LLM, configuralo e
 el servidor de voz lee la misma configuración cifrada.
 
 Sin `LINKEDIN_ACCESS_TOKEN` todo funciona salvo publicar: el dashboard lo indica y la ejecución devuelve un
-error visible. El dashboard solo escucha en `127.0.0.1`; si lo expones en la red, define `DASHBOARD_TOKEN`.
+error visible.
+
+### Acceso y tokens
+
+Todo lo que escucha en un puerto exige token por defecto. Si no definís el token por entorno, el servicio
+genera uno al primer arranque y lo guarda en el volumen de datos (`/data`, permisos 600):
+
+| Servicio | Variable | Archivo generado | Para desactivar (solo desarrollo) |
+| --- | --- | --- | --- |
+| API y dashboard | `DASHBOARD_TOKEN` | `dashboard.token` | `DASHBOARD_AUTH=off` |
+| MCP por HTTP (`:8788/mcp`) | `MCP_HTTP_TOKEN` | `mcp-http.token` | `MCP_HTTP_AUTH=off` |
+| WebSocket de voz (`:8790`) | `VOICE_AUTH_TOKEN` | `voice.token` | `VOICE_AUTH=off` |
+
+Con `NODE_ENV=production` no se puede desactivar ninguno. Además, el MCP por HTTP rechaza un `Host` o un
+`Origin` que no estén permitidos (`MCP_HTTP_ALLOWED_HOSTS`, `MCP_HTTP_ALLOWED_ORIGINS`), el WebSocket de voz
+rechaza navegadores de un `Origin` no listado en `VOICE_ALLOWED_ORIGINS`, nginx solo responde a los nombres de
+`DASHBOARD_HOSTNAMES` y las subidas multipart exigen la cabecera `X-Social-Pilot-Client`. Los tokens se
+comparan en tiempo constante y nunca se escriben en los logs.
 
 Para conectar un cliente MCP (por ejemplo OpenCode) al contenedor:
 
@@ -182,7 +200,8 @@ corepack pnpm run approve reject <actionId>
 
 ## Seguridad
 
-- **Sin secretos en el repositorio**: tokens se cargan desde variables de entorno.
+- **Sin secretos en el repositorio**: tokens se cargan desde variables de entorno o se generan en el volumen de datos.
+- **Autenticación por defecto**: API, MCP por HTTP y WebSocket de voz exigen token (ver *Acceso y tokens*).
 - **Sin simulación de éxito**: errores explícitos cuando faltan permisos, OAuth o implementación.
 - **Sin automatización por navegador**: los adapters de navegador están desactivados por los Términos de Servicio.
 - **Aprobación explícita**: ningún parámetro `confirm` o equivalente.

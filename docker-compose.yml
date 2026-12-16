@@ -12,8 +12,15 @@
 #
 # Asistente de voz (WebSocket + whisper.cpp + LLM/MCP):
 #   cp .env.freellmapi.example .env.freellmapi   # completá ENCRYPTION_KEY
-#   VOICE_AUTH_TOKEN=... docker compose --profile voice up --build voice
+#   docker compose --profile voice up --build voice
 #   endpoint: ws://localhost:${VOICE_HOST_PORT:-8790}
+#
+# Tokens: si no los definís en .env (DASHBOARD_TOKEN, MCP_HTTP_TOKEN,
+# VOICE_AUTH_TOKEN), cada servicio genera el suyo al primer arranque en el
+# volumen de datos. Para leerlos:
+#   docker compose exec backend cat /data/dashboard.token
+#   docker compose --profile mcp exec mcp-http cat /data/mcp-http.token
+#   docker compose --profile voice exec voice cat /data/voice.token
 #
 # Archivos (CVs, fotos): por defecto se guardan en el volumen social-pilot-data.
 # Para usar MinIO (S3 compatible), define MINIO_ENDPOINT=minio en .env y levanta:
@@ -99,6 +106,9 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    environment:
+      # Si entrás por otra IP o nombre (p. ej. desde la LAN), agregalo acá.
+      DASHBOARD_HOSTNAMES: ${DASHBOARD_HOSTNAMES:-localhost 127.0.0.1}
     ports:
       - "127.0.0.1:${DASHBOARD_PORT:-8090}:80"
     restart: unless-stopped
@@ -148,42 +158,11 @@ services:
     volumes:
       - social-pilot-data:/data
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8788/mcp').then(() => process.exit(0)).catch(() => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8788/healthz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 15s
       timeout: 3s
       start_period: 5s
       retries: 3
-    restart: unless-stopped
-
-  voice:
-    build:
-      context: .
-      target: voice
-    profiles: ["voice"]
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      SOCIAL_PILOT_STORAGE_DIR: /data
-      LLM_BASE_URL: ${LLM_BASE_URL:-http://freellmapi:3001/v1}
-      VOICE_PORT: 8790
-      VOICE_AUTH_TOKEN: ${VOICE_AUTH_TOKEN:-}
-      MCP_HTTP_URL: http://mcp-http:8788/mcp
-      WHISPER_CPP_BIN: /opt/whisper/whisper-cli
-      WHISPER_MODEL_PATH: /opt/whisper/models/ggml-base.bin
-    ports:
-      - "127.0.0.1:${VOICE_HOST_PORT:-8790}:8790"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    depends_on:
-      mcp-http:
-        condition: service_started
-        required: false
-      freellmapi:
-        condition: service_started
-        required: false
-    volumes:
-      - social-pilot-data:/data
     restart: unless-stopped
 
   voice:
@@ -210,9 +189,9 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
+      # La voz lista las herramientas al arrancar: espera a que el MCP responda.
       mcp-http:
-        condition: service_started
-        required: false
+        condition: service_healthy
       freellmapi:
         condition: service_started
         required: false

@@ -1,19 +1,34 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import type { RawData } from 'ws';
-import type { IncomingMessage } from 'http';
+import { isOriginAllowed, safeTokenEqual } from '@social-pilot/core';
 import type { ClientMessage, DeviceSession, ServerMessage } from './protocol.js';
+
+/** Formatos de audio que el servidor sabe decodificar hoy. */
+const SUPPORTED_FORMATS = ['pcm16'] as const;
+const MIN_SAMPLE_RATE = 8000;
+const MAX_SAMPLE_RATE = 48000;
+
+/** Opciones de un turno: `signal` se aborta si el dispositivo vuelve a hablar o se desconecta. */
+export type TurnOptions = { signal: AbortSignal };
 
 export interface VoiceServerConfig {
   port: number;
   host?: string;
-  /** Token compartido que el dispositivo envía en el mensaje `auth`. */
-  authToken?: string;
+  /** Token compartido que el dispositivo envía en el mensaje `auth`. Sin token, no se valida (solo desarrollo). */
+  authToken?: string | undefined;
+  /**
+   * Orígenes de navegador aceptados. El ESP32 no manda Origin y siempre entra;
+   * una página web siempre lo manda, así que con la lista vacía ninguna entra.
+   */
+  allowedOrigins?: readonly string[];
   /** Máximo de bytes acumulados por sesión (default 10 MB ≈ 5 min de PCM16 16 kHz). */
   maxAudioBytes?: number;
-  /** Callback opcional para procesar el audio transcribido (inyección para tests). */
-  processAudio?: (audio: Buffer, session: DeviceSession) => Promise<string>;
-  /** Callback opcional para la respuesta final en texto (inyección para tests). */
-  respond?: (text: string, session: DeviceSession) => Promise<string>;
+  /** Transcribe el audio del turno. */
+  processAudio?: (audio: Buffer, session: DeviceSession, options: TurnOptions) => Promise<string>;
+  /** Respuesta final en texto (LLM + herramientas); debe respetar `signal`. */
+  respond?: (text: string, session: DeviceSession, options: TurnOptions) => Promise<string>;
+  /** Se llama al cerrar la conexión, para liberar el estado de la sesión (p. ej. su historial). */
+  onSessionEnd?: (session: DeviceSession) => void;
   /** Sintetiza la respuesta y transmite PCM 16-bit; `signal` cancela por barge-in. */
   speak?: (
     text: string,
@@ -28,10 +43,9 @@ export interface VoiceServerConfig {
 type SocketSession = {
   ws: WebSocket;
   session: DeviceSession;
-  /** Cambia con cada `audio_start`; los turnos viejos se descartan. */
-  turnId: number;
   audioBytes: number;
-  speech?: AbortController | undefined;
+  /** Cancela el turno en curso: STT, LLM, herramientas y síntesis. */
+  turn?: AbortController | undefined;
 };
 
 export class VoiceServer {
@@ -44,13 +58,16 @@ export class VoiceServer {
   }
 
   async start(): Promise<void> {
+    const allowedOrigins = this.config.allowedOrigins ?? [];
     this.wss = new WebSocketServer({
       port: this.config.port,
       host: this.config.host ?? '0.0.0.0',
+      // Una página web ajena no puede abrir el socket: el navegador siempre manda Origin.
+      verifyClient: (info: { origin?: string }) => isOriginAllowed(info.origin || undefined, allowedOrigins),
     });
 
-    this.wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
-      this.handleConnection(ws, req);
+    this.wss.on('connection', (ws: WebSocket) => {
+      this.handleConnection(ws);
     });
 
     this.wss.on('error', (err: Error) => {
@@ -64,7 +81,7 @@ export class VoiceServer {
     });
   }
 
-  private handleConnection(ws: WebSocket, _req: IncomingMessage): void {
+  private handleConnection(ws: WebSocket): void {
     const session: DeviceSession = {
       id: crypto.randomUUID(),
       deviceId: '',
@@ -75,7 +92,7 @@ export class VoiceServer {
       connectedAt: new Date().toISOString(),
     };
 
-    this.sessions.set(ws, { ws, session, turnId: 0, audioBytes: 0 });
+    this.sessions.set(ws, { ws, session, audioBytes: 0 });
 
     ws.on('message', (data: RawData, isBinary: boolean) => {
       try {
@@ -90,7 +107,7 @@ export class VoiceServer {
     });
 
     ws.on('close', () => {
-      this.sessions.delete(ws);
+      this.endSession(ws);
     });
 
     ws.on('error', (err: Error) => {
@@ -120,13 +137,7 @@ export class VoiceServer {
         break;
       case 'audio_start':
         if (!entry.session.authenticated) break;
-        entry.turnId += 1;
-        entry.speech?.abort();
-        entry.speech = undefined;
-        entry.audioBytes = 0;
-        entry.session.audioBuffer = [];
-        entry.session.audioFormat = msg.format;
-        entry.session.sampleRate = msg.sampleRate;
+        this.handleAudioStart(ws, entry, msg);
         break;
       case 'audio_end':
         if (!entry.session.authenticated) break;
@@ -144,7 +155,7 @@ export class VoiceServer {
     const entry = this.sessions.get(ws);
     if (!entry) return;
 
-    if (this.config.authToken && token !== this.config.authToken) {
+    if (this.config.authToken && !safeTokenEqual(this.config.authToken, typeof token === 'string' ? token : undefined)) {
       this.send(ws, { type: 'auth_error', reason: 'Token inválido' });
       ws.close(4001, 'auth_failed');
       return;
@@ -155,9 +166,60 @@ export class VoiceServer {
     this.send(ws, { type: 'auth_ok', sessionId: entry.session.id });
   }
 
+  /** Nuevo turno: corta el anterior (barge-in) y valida el formato antes de aceptar audio. */
+  private handleAudioStart(
+    ws: WebSocket,
+    entry: SocketSession,
+    msg: Extract<ClientMessage, { type: 'audio_start' }>,
+  ): void {
+    this.cancelTurn(entry);
+    entry.audioBytes = 0;
+    entry.session.audioBuffer = [];
+    entry.session.audioFormat = null;
+
+    if (!(SUPPORTED_FORMATS as readonly string[]).includes(msg.format)) {
+      this.send(ws, {
+        type: 'error',
+        code: 'UNSUPPORTED_FORMAT',
+        message: `Formato de audio no soportado: ${String(msg.format)}. Usá ${SUPPORTED_FORMATS.join(', ')}.`,
+      });
+      return;
+    }
+    const rate = msg.sampleRate;
+    if (!Number.isInteger(rate) || rate < MIN_SAMPLE_RATE || rate > MAX_SAMPLE_RATE) {
+      this.send(ws, {
+        type: 'error',
+        code: 'INVALID_SAMPLE_RATE',
+        message: `sampleRate debe ser un entero entre ${MIN_SAMPLE_RATE} y ${MAX_SAMPLE_RATE}.`,
+      });
+      return;
+    }
+
+    entry.session.audioFormat = msg.format;
+    entry.session.sampleRate = rate;
+  }
+
+  private cancelTurn(entry: SocketSession): void {
+    entry.turn?.abort();
+    entry.turn = undefined;
+  }
+
+  private endSession(ws: WebSocket): void {
+    const entry = this.sessions.get(ws);
+    if (!entry) return;
+    this.cancelTurn(entry);
+    this.sessions.delete(ws);
+    try {
+      this.config.onSessionEnd?.(entry.session);
+    } catch (error) {
+      console.error('[VoiceServer] onSessionEnd error:', error instanceof Error ? error.message : error);
+    }
+  }
+
   private handleBinaryAudio(ws: WebSocket, chunk: Buffer): void {
     const entry = this.sessions.get(ws);
-    if (!entry || !entry.session.authenticated) return;
+    // Sin un audio_start válido no se acepta audio.
+    if (!entry || !entry.session.authenticated || entry.session.audioFormat === null) return;
 
     const max = this.config.maxAudioBytes ?? 10 * 1024 * 1024;
     entry.audioBytes += chunk.length;
@@ -172,7 +234,6 @@ export class VoiceServer {
 
   private async handleAudioEnd(ws: WebSocket, entry: SocketSession): Promise<void> {
     const { session } = entry;
-    const turnId = entry.turnId;
     const audio = Buffer.concat(session.audioBuffer);
     session.audioBuffer = [];
 
@@ -181,67 +242,63 @@ export class VoiceServer {
       return;
     }
 
+    // Un turno por vez: todo lo que sigue se cancela con esta señal.
+    this.cancelTurn(entry);
+    const turn = new AbortController();
+    entry.turn = turn;
+    const { signal } = turn;
+    const options: TurnOptions = { signal };
+
     try {
       const text = this.config.processAudio
-        ? await this.config.processAudio(audio, session)
+        ? await this.config.processAudio(audio, session, options)
         : `Transcripción simulada (${audio.length} bytes, ${session.audioFormat ?? 'pcm16'} @ ${session.sampleRate}Hz)`;
-
-      if (entry.turnId !== turnId) return;
+      if (signal.aborted) return;
       this.send(ws, { type: 'transcription', text, confidence: 0.9 });
 
       const response = this.config.respond
-        ? await this.respond(text, session)
+        ? await this.config.respond(text, session, options)
         : `Procesé tu mensaje: "${text}"`;
-
-      if (entry.turnId !== turnId) return;
+      if (signal.aborted) return;
       this.send(ws, { type: 'response_text', text: response });
 
-      if (!this.config.speak) return;
-
-      const controller = new AbortController();
-      entry.speech = controller;
-      let audioStarted = false;
-
-      const onChunk = ({ pcm, sampleRate }: { pcm: Buffer; sampleRate: number }): void => {
-        if (entry.turnId !== turnId || controller.signal.aborted) return;
-        if (!audioStarted) {
-          this.send(ws, { type: 'audio_start', sampleRate, format: 'pcm16' });
-          audioStarted = true;
-        }
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(pcm);
-        }
-      };
-
-      try {
-        await this.config.speak(response, session, { signal: controller.signal, onChunk });
-      } catch (error) {
-        if (!controller.signal.aborted && entry.turnId === turnId) {
-          this.send(ws, {
-            type: 'error',
-            code: 'TTS_ERROR',
-            message: error instanceof Error ? error.message : String(error),
-          });
-        }
-      } finally {
-        if (entry.speech === controller) entry.speech = undefined;
-        if (audioStarted && !controller.signal.aborted && entry.turnId === turnId) {
-          this.send(ws, { type: 'audio_end' });
-        }
-      }
+      if (this.config.speak) await this.streamSpeech(ws, response, session, signal);
     } catch (error) {
-      if (entry.turnId !== turnId) return;
+      if (signal.aborted) return;
       this.send(ws, {
         type: 'error',
         code: 'PROCESSING_ERROR',
         message: error instanceof Error ? error.message : String(error),
       });
+    } finally {
+      if (entry.turn === turn) entry.turn = undefined;
     }
   }
 
-  private async respond(text: string, session: DeviceSession): Promise<string> {
-    if (this.config.respond) return this.config.respond(text, session);
-    return `Procesé tu mensaje: "${text}"`;
+  /** Transmite la síntesis como `audio_start` → binario → `audio_end`, salvo que el turno se cancele. */
+  private async streamSpeech(ws: WebSocket, text: string, session: DeviceSession, signal: AbortSignal): Promise<void> {
+    const speak = this.config.speak;
+    if (!speak) return;
+    let audioStarted = false;
+
+    const onChunk = ({ pcm, sampleRate }: { pcm: Buffer; sampleRate: number }): void => {
+      if (signal.aborted) return;
+      if (!audioStarted) {
+        this.send(ws, { type: 'audio_start', sampleRate, format: 'pcm16' });
+        audioStarted = true;
+      }
+      if (ws.readyState === WebSocket.OPEN) ws.send(pcm);
+    };
+
+    try {
+      await speak(text, session, { signal, onChunk });
+    } catch (error) {
+      if (!signal.aborted) {
+        this.send(ws, { type: 'error', code: 'TTS_ERROR', message: error instanceof Error ? error.message : String(error) });
+      }
+    } finally {
+      if (audioStarted && !signal.aborted) this.send(ws, { type: 'audio_end' });
+    }
   }
 
   private send(ws: WebSocket, message: ServerMessage): void {
@@ -266,11 +323,10 @@ export class VoiceServer {
 
   async stop(): Promise<void> {
     if (!this.wss) return;
-    for (const [ws, entry] of this.sessions) {
-      entry.speech?.abort();
+    for (const ws of [...this.sessions.keys()]) {
+      this.endSession(ws);
       ws.close(1001, 'server_shutdown');
     }
-    this.sessions.clear();
 
     await new Promise<void>((resolve) => {
       this.wss?.close(() => resolve());

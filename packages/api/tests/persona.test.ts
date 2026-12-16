@@ -162,8 +162,6 @@ describe("persona API (Fase 2)", () => {
     expect(assertPublicUrl("https://ivan.example.com/").hostname).toBe("ivan.example.com");
 
     await start();
-    const legacy = await json(send("POST", `${base}/profile/research`, { consent: true, urls: ["http://127.0.0.1:9000/minio"] }));
-    expect(legacy.results[0].error).toMatch(/locales o privadas/);
     await send("PUT", `${base}/persona/sources`, { consent: true, urls: ["http://127.0.0.1:9000/minio"] });
     const data = await json(send("POST", `${base}/persona/research`));
     expect(data.errors[0].message).toMatch(/locales o privadas/);

@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 
@@ -14,7 +15,8 @@ import {
   loadConfig,
 } from "@social-pilot/core";
 
-import { startMcpHttpServer, type RunningMcpHttpServer } from "../src/http.js";
+import { resolveMcpHttpAuth } from "../src/http-auth.js";
+import { startMcpHttpServer, type RunningMcpHttpServer, type StartMcpHttpServerOptions } from "../src/http.js";
 import { TOOL_CONTRACTS } from "../src/index.js";
 
 describe("MCP HTTP server", () => {
@@ -33,6 +35,19 @@ describe("MCP HTTP server", () => {
     client = undefined;
     running = undefined;
   });
+
+  async function serve(options: Partial<StartMcpHttpServerOptions> = {}): Promise<RunningMcpHttpServer> {
+    running = await startMcpHttpServer(
+      {
+        approvalsStore: createApprovalsStore(tempDir),
+        auditLog: createAuditLog(tempDir),
+        quotaStore: new FileQuotaStore(tempDir, loadConfig().quota, "America/Santiago"),
+        draftLog: createDraftLog(tempDir),
+      },
+      { port: 0, host: "127.0.0.1", ...options },
+    );
+    return running;
+  }
 
   async function connect(): Promise<{ client: Client; running: RunningMcpHttpServer }> {
     running = await startMcpHttpServer(
@@ -101,5 +116,78 @@ describe("MCP HTTP server", () => {
     expect(response.status).toBe(405);
     expect(response.headers.get("allow")).toBe("POST");
     await response.body?.cancel();
+  });
+
+  describe("access control", () => {
+    const INIT = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "t", version: "0" } },
+    };
+
+    /** POST crudo con cabeceras arbitrarias (fetch no deja cambiar Host). */
+    function post(port: number, headers: Record<string, string>): Promise<number> {
+      return new Promise((resolve, reject) => {
+        const req = http.request(
+          {
+            host: "127.0.0.1",
+            port,
+            path: "/mcp",
+            method: "POST",
+            headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
+          },
+          (res) => {
+            res.resume();
+            resolve(res.statusCode ?? 0);
+          },
+        );
+        req.on("error", reject);
+        req.end(JSON.stringify(INIT));
+      });
+    }
+
+    it("requires the bearer token and accepts the right one", async () => {
+      const server = await serve({ authToken: "mcp-secret-0123456789" });
+
+      expect(await post(server.port, {})).toBe(401);
+      expect(await post(server.port, { authorization: "Bearer wrong" })).toBe(401);
+      expect(await post(server.port, { authorization: "Bearer mcp-secret-0123456789" })).toBe(200);
+
+      const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${server.port}/mcp`), {
+        requestInit: { headers: { Authorization: "Bearer mcp-secret-0123456789" } },
+      });
+      client = new Client({ name: "mcp-http-auth-client", version: "0.0.0" });
+      await client.connect(transport);
+      expect((await client.listTools()).tools.length).toBeGreaterThan(0);
+    });
+
+    it("rejects a foreign Host header (DNS rebinding) and foreign browser origins", async () => {
+      const server = await serve({ allowedHosts: ["127.0.0.1"], allowedOrigins: ["http://localhost:8090"] });
+
+      expect(await post(server.port, { host: "attacker.example" })).toBe(403);
+      expect(await post(server.port, { origin: "https://evil.example" })).toBe(403);
+      expect(await post(server.port, { origin: "http://localhost:8090" })).toBe(200);
+      expect(await post(server.port, {})).toBe(200);
+    });
+
+    it("answers the health check without a token", async () => {
+      const server = await serve({ authToken: "mcp-secret-0123456789" });
+
+      const response = await fetch(`http://127.0.0.1:${server.port}/healthz`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ok: true });
+    });
+
+    it("generates a shared token file when MCP_HTTP_TOKEN is missing", async () => {
+      const first = await resolveMcpHttpAuth({}, tempDir);
+      const second = await resolveMcpHttpAuth({}, tempDir);
+
+      expect(first.token).toBeTruthy();
+      expect(second.token).toBe(first.token);
+      expect(first.description).not.toContain(first.token!);
+      expect((await resolveMcpHttpAuth({ MCP_HTTP_AUTH: "off" }, tempDir)).token).toBeUndefined();
+      await expect(resolveMcpHttpAuth({ MCP_HTTP_AUTH: "off", NODE_ENV: "production" }, tempDir)).rejects.toThrow();
+    });
   });
 });

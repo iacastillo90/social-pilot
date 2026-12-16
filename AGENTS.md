@@ -1,4 +1,4 @@
-# AGENTS.md — linkedin-assistant
+# AGENTS.md — social-pilot
 
 ## Contexto
 

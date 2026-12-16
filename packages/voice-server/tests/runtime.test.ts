@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 
-import { loadVoiceServerRuntimeConfig } from "../src/runtime.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets } from "../src/runtime.js";
 
 describe("loadVoiceServerRuntimeConfig", () => {
   it("uses safe defaults for local development", () => {
@@ -8,6 +12,7 @@ describe("loadVoiceServerRuntimeConfig", () => {
       port: 8790,
       host: "0.0.0.0",
       mcpHttpUrl: "http://127.0.0.1:8788/mcp",
+      allowedOrigins: [],
     });
   });
 
@@ -16,24 +21,61 @@ describe("loadVoiceServerRuntimeConfig", () => {
       loadVoiceServerRuntimeConfig({
         VOICE_PORT: "9000",
         VOICE_HOST: "127.0.0.1",
-        VOICE_AUTH_TOKEN: "secret",
         MCP_HTTP_URL: "http://mcp-http:8788/mcp",
-        NODE_ENV: "production",
+        VOICE_ALLOWED_ORIGINS: "http://localhost:8090, https://panel.example.com",
       }),
     ).toEqual({
       port: 9000,
       host: "127.0.0.1",
-      authToken: "secret",
       mcpHttpUrl: "http://mcp-http:8788/mcp",
+      allowedOrigins: ["http://localhost:8090", "https://panel.example.com"],
     });
-  });
-
-  it("requires the device token in production", () => {
-    expect(() => loadVoiceServerRuntimeConfig({ NODE_ENV: "production" })).toThrow(/VOICE_AUTH_TOKEN/);
   });
 
   it("rejects invalid ports", () => {
     expect(() => loadVoiceServerRuntimeConfig({ VOICE_PORT: "0" })).toThrow(/VOICE_PORT/);
     expect(() => loadVoiceServerRuntimeConfig({ VOICE_PORT: "abc" })).toThrow(/VOICE_PORT/);
+  });
+});
+
+describe("resolveVoiceServerSecrets", () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), "voice-secrets-"));
+  });
+
+  afterEach(async () => {
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it("generates the device token and shares the MCP token file with mcp-http", async () => {
+    const secrets = await resolveVoiceServerSecrets({ NODE_ENV: "production" }, dir);
+
+    expect(secrets.authToken).toBeTruthy();
+    expect(secrets.mcpAuthToken).toBeTruthy();
+    expect((await fs.readFile(path.join(dir, "voice.token"), "utf-8")).trim()).toBe(secrets.authToken);
+    expect((await fs.readFile(path.join(dir, "mcp-http.token"), "utf-8")).trim()).toBe(secrets.mcpAuthToken);
+    expect(secrets.description).not.toContain(secrets.authToken!);
+  });
+
+  it("prefers environment tokens", async () => {
+    const secrets = await resolveVoiceServerSecrets(
+      { VOICE_AUTH_TOKEN: "device-token-0123456789", MCP_HTTP_TOKEN: "mcp-token-0123456789" },
+      dir,
+    );
+    expect(secrets.authToken).toBe("device-token-0123456789");
+    expect(secrets.mcpAuthToken).toBe("mcp-token-0123456789");
+    await expect(fs.readdir(dir)).resolves.toEqual([]);
+  });
+
+  it("only turns auth off explicitly and never in production", async () => {
+    const dev = await resolveVoiceServerSecrets({ VOICE_AUTH: "off", MCP_HTTP_AUTH: "off" }, dir);
+    expect(dev.authToken).toBeUndefined();
+    expect(dev.mcpAuthToken).toBeUndefined();
+
+    await expect(resolveVoiceServerSecrets({ VOICE_AUTH: "off", NODE_ENV: "production" }, dir)).rejects.toThrow(
+      /VOICE_AUTH=off/,
+    );
   });
 });

@@ -1,15 +1,18 @@
+import { loadConfig } from '@social-pilot/core';
 import { VoiceBackend } from '@social-pilot/voice-backend';
 
-import { loadVoiceServerRuntimeConfig } from './runtime.js';
+import { loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets } from './runtime.js';
 import { createVoiceServer } from './server.js';
 
 async function main(): Promise<void> {
   const config = loadVoiceServerRuntimeConfig();
+  const secrets = await resolveVoiceServerSecrets(process.env, loadConfig().storageDir);
 
   const backend = new VoiceBackend({
     mcp: {
       transport: 'http',
       httpUrl: config.mcpHttpUrl,
+      ...(secrets.mcpAuthToken ? { authToken: secrets.mcpAuthToken } : {}),
     },
   });
   await backend.initialize();
@@ -17,19 +20,22 @@ async function main(): Promise<void> {
   const server = createVoiceServer({
     port: config.port,
     host: config.host,
-    ...(config.authToken ? { authToken: config.authToken } : {}),
+    authToken: secrets.authToken,
+    allowedOrigins: config.allowedOrigins,
     processAudio: async (audio, session) => {
       const result = await backend.transcribeAudio(audio, session.sampleRate);
       return result.text;
     },
-    respond: async (text) => backend.respond(text),
+    // Una conversación por conexión: dos dispositivos nunca comparten historial.
+    respond: async (text, session, { signal }) => backend.respond(text, { conversationId: session.id, signal }),
     speak: async (text, _session, options) => {
       await backend.synthesize(text, options);
     },
+    onSessionEnd: (session) => backend.endConversation(session.id),
   });
 
   await server.start();
-  console.log(`[voice-server] WebSocket escuchando en ws://${config.host}:${config.port}`);
+  console.log(`[voice-server] WebSocket escuchando en ws://${config.host}:${config.port} (${secrets.description})`);
 
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {

@@ -48,8 +48,9 @@ describe("MCPClient HTTP transport", () => {
     }
   });
 
-  it("initializes over SSE and calls a tool", async () => {
+  it("initializes over SSE and calls a tool, sending the bearer token on every request", async () => {
     const seen: string[] = [];
+    const auth = new Set<string | undefined>();
 
     server = createServer((req, res) => {
       let raw = "";
@@ -59,6 +60,7 @@ describe("MCPClient HTTP transport", () => {
       req.on("end", () => {
         const message = JSON.parse(raw) as RpcRequest;
         seen.push(message.method);
+        auth.add(req.headers.authorization);
 
         if (message.method === "notifications/initialized") {
           res.writeHead(202).end();
@@ -104,7 +106,7 @@ describe("MCPClient HTTP transport", () => {
     const { port } = server.address() as AddressInfo;
 
     client = createMCPClient({
-      config: { transport: "http", httpUrl: `http://127.0.0.1:${port}/mcp` },
+      config: { transport: "http", httpUrl: `http://127.0.0.1:${port}/mcp`, authToken: "mcp-token" },
       onError: (error) => {
         throw error;
       },
@@ -115,5 +117,10 @@ describe("MCPClient HTTP transport", () => {
     expect(seen).toEqual(["initialize", "notifications/initialized", "tools/list"]);
     expect(client.getTools().map((tool) => tool.name)).toEqual(["list_pending"]);
     await expect(client.callTool("list_pending", {})).resolves.toBe("2 pendientes");
+    expect([...auth]).toEqual(["Bearer mcp-token"]);
+
+    const cancelled = new AbortController();
+    cancelled.abort();
+    await expect(client.callTool("list_pending", {}, { signal: cancelled.signal })).rejects.toThrow();
   });
 });
