@@ -24,7 +24,8 @@
 #   docker compose --profile voice exec voice cat /data/voice.token
 #
 # Archivos (CVs, fotos): por defecto se guardan en el volumen social-pilot-data.
-# Para usar MinIO (S3 compatible), define MINIO_ENDPOINT=minio en .env y levanta:
+# Para usar MinIO (S3 compatible), define MINIO_ENDPOINT=minio y MINIO_ROOT_PASSWORD
+# (openssl rand -hex 24) en .env y levanta:
 #   docker compose --profile minio up --build -d
 # MinIO ya no publica imágenes en Docker Hub; se usa quay.io/minio/minio.
 
@@ -38,7 +39,7 @@ services:
         required: false
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-socialpilot}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-socialpilot-dev}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-}
     volumes:
       - social-pilot-minio:/data
     ports:
@@ -47,7 +48,8 @@ services:
     restart: unless-stopped
 
   freellmapi:
-    image: ghcr.io/tashfeenahmed/freellmapi:latest
+    # Versión fija (tag y digest): se actualiza a mano, revisando sus cambios.
+    image: ghcr.io/tashfeenahmed/freellmapi:v0.16.75@sha256:49839d113a61fa987d7d7cf8a85a9baaacb23d0405fbe600183c8a33c1cb7158
     profiles: ["llm", "voice"]
     env_file:
       - path: .env.freellmapi
@@ -84,7 +86,7 @@ services:
       MINIO_PORT: 9000
       MINIO_USE_SSL: "false"
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-socialpilot}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-socialpilot-dev}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-}
       MINIO_BUCKET: ${MINIO_BUCKET:-social-pilot}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${DASHBOARD_PORT:-8090}}
     extra_hosts:
@@ -150,7 +152,7 @@ services:
       MINIO_PORT: 9000
       MINIO_USE_SSL: "false"
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-socialpilot}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-socialpilot-dev}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-}
       MINIO_BUCKET: ${MINIO_BUCKET:-social-pilot}
       MCP_HTTP_HOST: 0.0.0.0
       MCP_HTTP_PORT: 8788
@@ -188,7 +190,9 @@ services:
       PIPER_MODELS_DIR: /opt/piper/models
       PIPER_VOICE: ${PIPER_VOICE:-es_AR-daniela-high}
     ports:
-      - "127.0.0.1:${VOICE_HOST_PORT:-8790}:8790"
+      # Por defecto solo esta máquina. Para que el ESP32 entre por la red local:
+      # VOICE_BIND=0.0.0.0 (mejor aún: wss:// por el proxy con TLS, ver docs/DEPLOY.md).
+      - "${VOICE_BIND:-127.0.0.1}:${VOICE_HOST_PORT:-8790}:8790"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:

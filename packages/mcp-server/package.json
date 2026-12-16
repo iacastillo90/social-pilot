@@ -22,7 +22,7 @@
     "@modelcontextprotocol/sdk": "^1.0.0",
     "@social-pilot/adapters": "workspace:*",
     "@social-pilot/core": "workspace:*",
-    "zod": "^3.24.0"
+    "zod": "^4.6.7"
   },
   "bin": {
     "social-pilot-mcp": "./dist/main.js"

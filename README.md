@@ -108,6 +108,8 @@ Para conectar un cliente MCP (por ejemplo OpenCode) al contenedor:
 
 O por HTTP (Streamable HTTP, stateless), apuntando el cliente a `http://localhost:8788/mcp`.
 
+**Producción** (servidor propio con dominio, HTTPS, el ESP32 por `wss://` y respaldos): ver [docs/DEPLOY.md](docs/DEPLOY.md).
+
 ## Credenciales desde el dashboard
 
 En **Ajustes** puedes cargar:

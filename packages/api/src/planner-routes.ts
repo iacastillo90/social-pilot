@@ -58,7 +58,7 @@ const schemas = {
   },
 };
 
-const policySchema = z.object({ decisions: z.record(z.enum(TOOL_DECISIONS)) }).strict();
+const policySchema = z.object({ decisions: z.record(z.string(), z.enum(TOOL_DECISIONS)) }).strict();
 
 export async function plannerRoute(
   planner: Planner,

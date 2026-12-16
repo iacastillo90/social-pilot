@@ -491,7 +491,9 @@ function DevicesTab({ toast }: { toast: (t: string) => void }) {
   const [created, setCreated] = useState<{ device: VoiceDevice; token: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const server = `ws://${window.location.hostname}:8790`;
+  // Detrás del proxy con TLS el equipo entra por la misma URL del panel; en la red local, al puerto de voz.
+  const server =
+    window.location.protocol === "https:" ? `wss://${window.location.host}/voice` : `ws://${window.location.hostname}:8790`;
 
   useEffect(() => {
     setError(null);

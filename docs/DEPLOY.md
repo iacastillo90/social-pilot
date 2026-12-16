@@ -1,0 +1,131 @@
+# Despliegue en producción
+
+Guía para dejar social-pilot en un servidor propio, con dominio y HTTPS, para una persona.
+Todos los contenedores publican sus puertos solo en `127.0.0.1`: lo único que se abre a Internet
+es el proxy con TLS de esta guía.
+
+```
+Internet ──443──> Caddy (TLS, en el servidor) ──> 127.0.0.1:8090 nginx (web)
+                                                       ├── /api   -> backend:8787
+                                                       └── /voice -> voice:8790 (wss del ESP32 y del panel)
+```
+
+## 1. Requisitos
+
+- Un servidor con Docker y Docker Compose, y un dominio que apunte a su IP (por ejemplo `pilot.tudominio.com`).
+- Puertos 80 y 443 abiertos para el proxy. Nada más.
+
+## 2. Variables de entorno
+
+```bash
+cp .env.example .env
+```
+
+Completá en `.env` antes del primer arranque:
+
+| Variable | Valor | Por qué |
+|---|---|---|
+| `PUBLIC_URL` | `https://pilot.tudominio.com` | Redirect de OAuth de LinkedIn y enlaces firmados de imágenes para Instagram (exige https). |
+| `DASHBOARD_HOSTNAMES` | `pilot.tudominio.com` | nginx corta cualquier otro `Host` (protección contra DNS rebinding). |
+| `DASHBOARD_TOKEN` | `openssl rand -hex 32` | Token del panel. Si lo dejás vacío se genera en el volumen. |
+| `SOCIAL_PILOT_SECRET_KEY` | `openssl rand -hex 32` | Cifra las credenciales de las redes. Definida, el volumen robado no alcanza para leerlas. **Ponela antes de cargar credenciales**: si la cambiás después, hay que cargarlas de nuevo. Guardala fuera del servidor. |
+| `MCP_HTTP_TOKEN`, `VOICE_AUTH_TOKEN` | `openssl rand -hex 32` | Si usás los perfiles `mcp` o `voice`. |
+| `VOICE_ALLOWED_ORIGINS` | `https://pilot.tudominio.com` | Orígenes de navegador que pueden abrir la voz. |
+| `MINIO_ROOT_PASSWORD` | `openssl rand -hex 24` | Solo si usás MinIO. No tiene valor por defecto. |
+| `TELEGRAM_*` | ver `.env.example` | Opcional: aprobaciones por Telegram, solo usuarios y chats permitidos. |
+
+`.env.freellmapi`: copiá `.env.freellmapi.example` y completá `ENCRYPTION_KEY` si usás el perfil `llm` o
+`voice`. La imagen de FreeLLMAPI está fijada por versión y digest en `docker-compose.yml`; para
+actualizarla, revisá sus cambios y cambiá las dos cosas a la vez. Si preferís un proveedor pago
+compatible con OpenAI, apuntá `LLM_BASE_URL` a él y no levantes ese contenedor.
+
+## 3. HTTPS con Caddy
+
+Caddy pide y renueva el certificado solo. En el servidor (fuera de Docker o en su propio contenedor con
+`network_mode: host`), `/etc/caddy/Caddyfile`:
+
+```
+pilot.tudominio.com {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	reverse_proxy 127.0.0.1:8090
+}
+```
+
+Caddy pasa el WebSocket de `/voice` sin configuración extra. El panel ya manda su propia CSP,
+`X-Frame-Options`, `Referrer-Policy` y `Permissions-Policy` desde nginx.
+
+Levantá el proyecto:
+
+```bash
+docker compose up --build -d                                   # panel y API
+docker compose --profile voice up --build -d                   # voz, MCP por HTTP y LLM (opcional)
+```
+
+## 4. El ESP32 en producción
+
+En **Ajustes > Dispositivos**, agregá el equipo y copiá el token. En el portal del equipo, el servidor es
+`wss://pilot.tudominio.com/voice`: va cifrado por el mismo proxy y no hace falta abrir el puerto 8790.
+
+Solo para pruebas en la red local sin dominio: `VOICE_BIND=0.0.0.0` en `.env` publica el puerto de voz
+en la LAN y el equipo usa `ws://IP-DEL-SERVIDOR:8790`. Ahí el token viaja sin cifrar; no lo uses
+en una red que no controles.
+
+## 5. Respaldos
+
+Todo el estado vive en el volumen `social-pilot-data` (cola, auditoría, cupos, perfil, conversaciones,
+organizador, credenciales cifradas, tokens y medios en disco). Las escrituras son atómicas, así que una
+copia en caliente es consistente archivo por archivo; para una copia exacta de todo, pará el backend unos
+segundos.
+
+```bash
+# Copia diaria (por ejemplo con cron a las 03:00)
+docker compose stop backend mcp-http voice
+docker run --rm -v social-pilot_social-pilot-data:/data:ro -v "$PWD/backups":/backup alpine \
+  tar czf "/backup/social-pilot-$(date +%F).tgz" -C /data .
+docker compose start backend mcp-http voice
+```
+
+- Sacá la copia del servidor (otro disco, S3, etc.) y guardá unas cuantas fechas.
+- Si no definiste `SOCIAL_PILOT_SECRET_KEY`, la clave de las credenciales (`secret.key`) va dentro de la copia:
+  protegé la copia como una contraseña.
+- Con MinIO, respaldá también el volumen `social-pilot_social-pilot-minio`.
+- Probá restaurar al menos una vez:
+
+```bash
+docker compose down
+docker run --rm -v social-pilot_social-pilot-data:/data -v "$PWD/backups":/backup alpine \
+  sh -c 'rm -rf /data/* && tar xzf /backup/social-pilot-AAAA-MM-DD.tgz -C /data'
+docker compose up -d
+```
+
+El nombre del volumen lleva delante el nombre del proyecto de Compose (`docker volume ls` lo muestra).
+
+## 6. Actualizar
+
+```bash
+git pull
+docker compose build && docker compose up -d
+```
+
+Antes de actualizar, hacé una copia (sección 5). `docker compose logs -f backend` muestra los errores;
+todos los servicios se reinician solos (`restart: unless-stopped`) y el backend tiene chequeo de salud.
+
+## 7. Antes de abrirlo a uso real
+
+- [ ] HTTPS funcionando y `PUBLIC_URL` en https.
+- [ ] `SOCIAL_PILOT_SECRET_KEY` definida y guardada fuera del servidor.
+- [ ] Copia de respaldo hecha y restaurada una vez.
+- [ ] Cada red probada con una cuenta real: borrador, aprobación y publicación (LinkedIn, Facebook,
+      Instagram, TikTok en `SELF_ONLY`, WhatsApp dentro de la ventana de 24 h).
+- [ ] Telegram probado con el usuario y el chat permitidos.
+- [ ] ESP32-S3 conectado por `wss://` y probado: "Hi ESP", conversación y botón Aprobar.
+
+## 8. Riesgos conocidos
+
+- El cliente de MinIO (`minio@8.0.7`, la última versión) trae dependencias con avisos moderados y uno
+  alto de denegación de servicio (`stream-json`, `decode-uri-component`). Solo procesan respuestas de tu
+  propio servidor MinIO, que no está expuesto, así que el riesgo es bajo; el almacenamiento por defecto
+  (disco) no los usa. Se revisa cuando MinIO publique una versión nueva.
+- El token del panel se guarda en el navegador. La CSP impide cargar código ajeno, pero no uses el panel
+  en un equipo compartido.
