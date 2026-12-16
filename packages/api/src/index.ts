@@ -52,6 +52,8 @@ import {
   type QuotaStore,
   type AuditLog,
   type Planner,
+  type DeviceRegistry,
+  DeviceInputError,
 } from "@social-pilot/core";
 
 import { plannerRoute } from "./planner-routes.js";
@@ -94,6 +96,8 @@ export type ApiDependencies = {
    * Sin esto, las rutas /api/planner, /api/notifications y /api/assistant/policy responden 501.
    */
   planner?: Planner | undefined;
+  /** Dispositivos de voz con token propio. Sin esto, /api/devices responde 501. */
+  devices?: DeviceRegistry | undefined;
   /** Emite pases para el WebSocket de voz. Sin esto, POST /api/voice/session responde 501. */
   voiceSessions?: VoiceSessionIssuer | undefined;
 };
@@ -204,6 +208,7 @@ const generateDraftsSchema = z
   .strict();
 
 const statusSchema = z.enum(PENDING_ACTION_STATUSES).optional();
+const deviceNameSchema = z.object({ name: z.string().trim().min(1).max(80) }).strict();
 const draftKindSchema = z.enum(["message_reply", "profile_update"]).optional();
 
 async function readJson(req: http.IncomingMessage): Promise<unknown> {
@@ -805,6 +810,30 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       }
     }
 
+    if (parts[1] === "devices" && parts.length <= 3) {
+      if (!deps.devices) throw new HttpError(501, "El registro de dispositivos no está configurado en esta API.");
+      const id = parts[2];
+      if (method === "GET" && !id) {
+        send(res, 200, { devices: await deps.devices.list() });
+        return;
+      }
+      if (method === "POST" && !id) {
+        const body = deviceNameSchema.parse(await readJson(req));
+        send(res, 201, await deps.devices.create(body.name));
+        return;
+      }
+      if (method === "PATCH" && id) {
+        const body = deviceNameSchema.parse(await readJson(req));
+        send(res, 200, await deps.devices.rename(id, body.name));
+        return;
+      }
+      if (method === "DELETE" && id) {
+        await deps.devices.remove(id);
+        send(res, 200, { ok: true });
+        return;
+      }
+    }
+
     if (method === "GET" && url.pathname === "/api/assistant/tools") {
       send(res, 200, { tools: await requireChat().assistant.describeTools() });
       return;
@@ -896,7 +925,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
         send(res, error.status, { error: error.message });
       } else if (error instanceof LlmError || error instanceof PersonaError) {
         send(res, error.status, { error: error.message });
-      } else if (error instanceof ResearchError || error instanceof WebError || error instanceof PlannerInputError) {
+      } else if (error instanceof ResearchError || error instanceof WebError || error instanceof PlannerInputError || error instanceof DeviceInputError) {
         send(res, 400, { error: error.message });
       } else if (error instanceof PersonaNotFoundError || error instanceof ConversationNotFoundError || error instanceof PlannerNotFoundError) {
         send(res, 404, { error: error.message });

@@ -8,6 +8,7 @@ import {
   createDraftLog,
   createPersonaStore,
   createProfileStore,
+  createDeviceRegistry,
   createPlanner,
   createQuotaStore,
   loadConfig,
@@ -53,6 +54,7 @@ const server = createApiServer({
   conversations: new ConversationRepository({ storageDir: config.storageDir }),
   timeZone: config.timezone,
   planner,
+  devices: createDeviceRegistry({ storageDir: config.storageDir }),
   voiceSessions: createVoiceSessionIssuer(process.env, config.storageDir),
 });
 

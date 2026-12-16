@@ -12,7 +12,7 @@
  */
 
 export const PROTOCOL_VERSION = 1;
-export const PROTOCOL_FEATURES = ['vad', 'stream_tts', 'confirm', 'metrics', 'announce'] as const;
+export const PROTOCOL_FEATURES = ['vad', 'stream_tts', 'confirm', 'metrics', 'announce', 'approvals'] as const;
 
 export type SupportedLanguage = 'es-AR' | 'en-US';
 
@@ -42,6 +42,8 @@ export type ClientMessage =
   | { type: 'confirm'; decision: 'approve' | 'reject' }
   /** v1: corta lo que el asistente esté haciendo o diciendo. */
   | { type: 'cancel' }
+  /** v1, solo dispositivos con token propio: aprueba o rechaza la acción de la cola que se le avisó. */
+  | { type: 'decide_pending'; id: string; decision: 'approve' | 'reject'; payloadHash: string }
   | { type: 'ping' };
 
 /** Métricas de latencia de un turno, en milisegundos desde que la persona dejó de hablar. */
@@ -73,6 +75,16 @@ export type ServerMessage =
   | ({ type: 'metrics' } & TurnMetrics)
   /** v1: aviso que el asistente dice por su cuenta (un recordatorio que venció); el audio sigue. */
   | { type: 'announce'; id: string; text: string }
+  /**
+   * v1, solo dispositivos con token propio: acciones de la cola que esperan a un
+   * humano y la más vieja (la que el botón aprueba). Se manda al entrar y cuando cambia.
+   */
+  | {
+      type: 'pending';
+      count: number;
+      action: { id: string; type: string; summary: string; payloadHash: string } | null;
+    }
+  | { type: 'pending_result'; id: string; status: 'approved' | 'rejected' }
   | { type: 'pong' }
   | { type: 'error'; code: string; message: string };
 

@@ -6,6 +6,7 @@ export * from "./credentials/index.js";
 export * from "./drafts/index.js";
 export * from "./errors.js";
 export * from "./persona/index.js";
+export * from "./devices/index.js";
 export * from "./planner/index.js";
 export * from "./profile/index.js";
 export * from "./quota/index.js";

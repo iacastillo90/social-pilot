@@ -23,6 +23,63 @@ describe("VoiceServer (protocolo ESP32-S3)", () => {
     client.close();
   });
 
+  it("acepta el token propio de un dispositivo registrado y usa su id", async () => {
+    const verifyDeviceToken = vi.fn(async (token: string) => (token === "spd_living" ? { id: "dev_living" } : undefined));
+    server = createVoiceServer({ port: PORT, authToken: "secret", verifyDeviceToken });
+    await server.start();
+
+    const client = await TestClient.connect();
+    client.send({ type: "auth", token: "spd_living", deviceId: "otro-id", firmware: "1.2.0" });
+    expect((await client.next()).type).toBe("auth_ok");
+    expect(verifyDeviceToken).toHaveBeenCalledWith("spd_living", "1.2.0");
+    const [ws] = [...(server as unknown as { sessions: Map<unknown, unknown> }).sessions.keys()];
+    expect(server.getSession(ws as never)?.deviceId).toBe("dev_living");
+    client.close();
+
+    const revoked = await TestClient.connect();
+    revoked.send({ type: "auth", token: "spd_revocado", deviceId: "x" });
+    expect((await revoked.next()).type).toBe("auth_error");
+    revoked.close();
+  });
+
+  it("un dispositivo registrado ve la cola y aprueba con el botón; el token compartido no", async () => {
+    const action = { id: "act_1", type: "publish_post", summary: "una publicación: Hola", payloadHash: "h1" };
+    let pending = true;
+    const approvals = {
+      next: vi.fn(async () => (pending ? { count: 1, action } : { count: 0, action: null })),
+      decide: vi.fn(async () => {
+        pending = false;
+        return "approved" as const;
+      }),
+    };
+    const verifyDeviceToken = vi.fn(async (token: string) => (token === "spd_living" ? { id: "dev_living" } : undefined));
+    server = createVoiceServer({ port: PORT, authToken: "secret", verifyDeviceToken, approvals });
+    await server.start();
+
+    const device = await TestClient.connect();
+    device.send({ type: "auth", token: "spd_living", deviceId: "x", protocol: 1 });
+    const first = await device.until("pending");
+    expect(first.at(-1)).toMatchObject({ type: "pending", count: 1, action });
+    // La primera vez que la ve libre, la dice en voz alta antes de que se apriete el botón.
+    const spoken = await device.until("announce");
+    expect(String(spoken.at(-1)?.text)).toContain("Hola");
+
+    device.send({ type: "decide_pending", id: "act_1", decision: "approve", payloadHash: "h1" });
+    const result = await device.until("pending_result");
+    expect(result.at(-1)).toMatchObject({ id: "act_1", status: "approved" });
+    expect(approvals.decide).toHaveBeenCalledWith("act_1", "approve", "h1", "dev_living");
+    expect((await device.until("pending")).at(-1)).toMatchObject({ count: 0, action: null });
+    device.close();
+
+    const shared = await TestClient.connect();
+    shared.send({ type: "auth", token: "secret", deviceId: "esp32", protocol: 1 });
+    await shared.until("auth_ok");
+    shared.send({ type: "decide_pending", id: "act_1", decision: "approve", payloadHash: "h1" });
+    expect((await shared.until("error")).at(-1)).toMatchObject({ code: "NOT_ALLOWED" });
+    expect(approvals.decide).toHaveBeenCalledTimes(1);
+    shared.close();
+  });
+
   it("rechaza token inválido con auth_error", async () => {
     server = createVoiceServer({ port: PORT, authToken: "secret" });
     await server.start();

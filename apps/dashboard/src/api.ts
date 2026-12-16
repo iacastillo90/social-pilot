@@ -308,6 +308,13 @@ export const api = {
     unseen: () => request<{ notifications: PlannerNotification[] }>("/notifications?unseen=1").then((r) => r.notifications),
     seen: (id?: string) => request<{ updated: number }>("/notifications/seen", { method: "POST", body: JSON.stringify(id ? { id } : {}) }),
   },
+  devices: {
+    list: () => request<{ devices: VoiceDevice[] }>("/devices").then((r) => r.devices),
+    create: (name: string) => request<{ device: VoiceDevice; token: string }>("/devices", { method: "POST", body: JSON.stringify({ name }) }),
+    rename: (id: string, name: string) =>
+      request<VoiceDevice>(`/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+    remove: (id: string) => request<{ ok: boolean }>(`/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  },
   policy: {
     get: () => request<{ decisions: Record<string, ToolDecision> }>("/assistant/policy").then((r) => r.decisions),
     set: (decisions: Record<string, ToolDecision>) =>
@@ -538,6 +545,8 @@ export type PlannerItems = {
   memory: PlannerMemory;
 };
 export type PlannerKind = keyof PlannerItems;
+
+export type VoiceDevice = { id: string; name: string; tokenHint: string; createdAt: string; lastSeenAt?: string; firmware?: string };
 
 export type ChatRequest = { message?: string; conversationId?: string; confirmation?: "approve" | "reject" };
 

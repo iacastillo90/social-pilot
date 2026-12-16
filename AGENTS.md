@@ -26,6 +26,7 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 - `corepack pnpm run approve <list|show|approve|reject> [id]`
 - `docker compose up --build` (dashboard en http://localhost:8090)
 - `corepack pnpm run seed:demo` (datos de ejemplo, sin red)
+- `make -C firmware/esp32/test/host` (lógica pura del firmware en la PC); el firmware completo se compila con ESP-IDF 5.3 (`idf.py build` en `firmware/esp32`, también en CI)
 
 ## Variables de entorno (LinkedIn OAuth 2.0)
 
@@ -45,7 +46,7 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 
 ## Variables de entorno (asistente de voz / perfil `voice`)
 
-- `VOICE_AUTH_TOKEN` — token compartido que el ESP32-S3 envía en `auth` (obligatorio en producción).
+- `VOICE_AUTH_TOKEN` — token compartido que el ESP32-S3 envía en `auth` (obligatorio en producción). Cada equipo puede tener además su token propio (Ajustes > Dispositivos); solo con ese token un dispositivo aprueba acciones de la cola con el botón.
 - `VOICE_HOST_PORT` — puerto local del WebSocket (default `8790`; el contenedor escucha en `8790`).
 - `MCP_HTTP_URL` — MCP HTTP que consume la voz (en compose: `http://mcp-http:8788/mcp`).
 - `WHISPER_CPP_BIN` / `WHISPER_MODEL_PATH` — binario y modelo `ggml` de whisper.cpp (la imagen ya los incluye).
@@ -67,7 +68,7 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 ## Reglas
 
 1. La aprobación es humana y real. Ninguna herramienta MCP recibe `confirm=true` ni equivalente. Los esquemas de entrada son estrictos.
-2. Toda herramienta con efecto hacia afuera (publicar, enviar) crea una acción `pending` con hash SHA-256 (JSON canónico) y TTL. Solo un humano aprueba o rechaza, desde `scripts/approve.ts` o desde el dashboard web. Ninguna herramienta MCP aprueba.
+2. Toda herramienta con efecto hacia afuera (publicar, enviar) crea una acción `pending` con hash SHA-256 (JSON canónico) y TTL. Solo un humano aprueba o rechaza, desde `scripts/approve.ts`, desde el dashboard web o manteniendo apretado el botón de un dispositivo de voz registrado después de oír la acción (`decide_pending`, con el hash que se le dijo). Ninguna herramienta MCP ni el LLM aprueban: `decide_pending` solo sale de un botón físico.
    Las herramientas del organizador (tareas, notas, recordatorios, agenda, memoria) editan datos locales de la propia persona: no pasan por la cola, y las que borran llevan `destructiveHint` para que el asistente pida confirmación.
 3. `linkedin_execute_approved` solo ejecuta acciones `approved` y vigentes.
 4. No implementar la fase B (navegador/Playwright). El adapter queda desactivado y lanza error.
