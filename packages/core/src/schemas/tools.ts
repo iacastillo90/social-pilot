@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { ACTION_TYPES, PENDING_ACTION_STATUSES, QUOTA_ACTIONS } from "../types.js";
+import { ACTION_TYPES, PENDING_ACTION_STATUSES, POST_NETWORKS, QUOTA_ACTIONS } from "../types.js";
 
 const actionIdSchema = z.string().min(1);
 const visibilitySchema = z.enum(["PUBLIC", "CONNECTIONS"]);
@@ -29,6 +29,44 @@ export const linkedinDraftPostInputSchema = z
 export const linkedinDraftPostOutputSchema = z
   .object({
     actionId: actionIdSchema,
+    preview: z.string(),
+    payloadHash: z.string(),
+    expiresAt: z.string(),
+    status: z.literal("pending"),
+  })
+  .strict();
+
+const mediaIdSchema = z.string().min(1).max(200);
+
+/**
+ * Publicación para cualquier red. Las reglas propias de cada una (largo del
+ * texto, imagen obligatoria en Instagram, video obligatorio en TikTok) las
+ * aplica el servicio, para que valgan igual desde el MCP, la API y la voz.
+ */
+export const socialDraftPostInputSchema = z
+  .object({
+    network: z.enum(POST_NETWORKS),
+    text: z.string().min(1).max(5000),
+    visibility: visibilitySchema.default("PUBLIC"),
+    imageMediaId: mediaIdSchema.optional(),
+    videoMediaId: mediaIdSchema.optional(),
+  })
+  .strict();
+
+export const socialDraftPostOutputSchema = linkedinDraftPostOutputSchema.extend({ network: z.enum(POST_NETWORKS) });
+
+/** Mensaje de WhatsApp a un número en formato internacional; espera aprobación humana. */
+export const whatsappDraftMessageInputSchema = z
+  .object({
+    to: z.string().min(8).max(20),
+    text: z.string().min(1).max(4096),
+  })
+  .strict();
+
+export const whatsappDraftMessageOutputSchema = z
+  .object({
+    actionId: actionIdSchema,
+    to: z.string(),
     preview: z.string(),
     payloadHash: z.string(),
     expiresAt: z.string(),
@@ -85,6 +123,7 @@ export const linkedinListPendingActionsOutputSchema = z
         .object({
           actionId: actionIdSchema,
           type: z.enum(ACTION_TYPES),
+          network: z.string(),
           status: pendingStatusSchema,
           createdAt: z.string(),
           expiresAt: z.string(),
@@ -115,6 +154,8 @@ export const TOOL_NAMES = [
   "linkedin_draft_profile_update",
   "linkedin_list_pending_actions",
   "linkedin_execute_approved",
+  "social_draft_post",
+  "whatsapp_draft_message",
 ] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];

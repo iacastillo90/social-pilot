@@ -1,18 +1,27 @@
 import { readSseStream, type SseEvent } from "./sse";
 
 export type ActionStatus = "pending" | "approved" | "rejected" | "executing" | "executed" | "failed" | "expired";
-export type ActionType = "publish_post" | "message_reply" | "profile_update";
+export type ActionType = "publish_post" | "send_message" | "message_reply" | "profile_update";
+export type SocialNetwork = "linkedin" | "facebook" | "instagram" | "tiktok" | "whatsapp";
 
 export type PostPayload = {
   text: string;
   visibility: "PUBLIC" | "CONNECTIONS";
   /** Id del `post_image` a publicar. `null` quita la imagen al editar. */
   imageMediaId?: string | null;
+  /** Red de destino; sin ella es LinkedIn. */
+  network?: Exclude<SocialNetwork, "whatsapp">;
+  /** Id del `post_video` (TikTok). */
+  videoMediaId?: string;
+  /** Número de destino de un mensaje de WhatsApp. */
+  to?: string;
 };
 
 export type Action = {
   id: string;
   type: ActionType;
+  /** Red de destino (la API la deduce del payload). */
+  network?: SocialNetwork;
   payload: PostPayload;
   payloadHash: string;
   status: ActionStatus;
@@ -27,7 +36,7 @@ export type Action = {
   editedBy?: string;
   scheduledFor?: string;
   executedAt?: string;
-  result?: { postUrn?: string } | null;
+  result?: { postUrn?: string; externalId?: string; url?: string } | null;
   error?: string;
 };
 
@@ -44,9 +53,9 @@ export type AuditEvent = {
 export type Quota = {
   date: string;
   timezone: string;
-  limits: Record<ActionType, number>;
-  used: Record<ActionType, number>;
-  remaining: Record<ActionType, number>;
+  limits: Record<string, number>;
+  used: Record<string, number>;
+  remaining: Record<string, number>;
 };
 
 export type Draft =
@@ -81,11 +90,13 @@ export type AppConfig = {
   assistantConfigured?: boolean;
   authRequired: boolean;
   mediaMode?: string;
+  /** Redes además de LinkedIn con credenciales para publicar. */
+  networks?: Partial<Record<Exclude<SocialNetwork, "linkedin">, boolean>>;
 };
 
 /* ---------- Media & Profile types ---------- */
 
-export type MediaKind = "cv" | "profile_photo" | "post_image";
+export type MediaKind = "cv" | "profile_photo" | "post_image" | "post_video";
 
 export type MediaAsset = {
   id: string;
@@ -247,6 +258,8 @@ export const api = {
       body: JSON.stringify({ payloadHash: a.payloadHash, ...payload, ...(reviewer ? { reviewer } : {}) }),
     }),
   createPost: (payload: PostPayload) => request<Action>("/posts", { method: "POST", body: JSON.stringify(payload) }),
+  createMessage: (to: string, text: string) =>
+    request<Action>("/messages", { method: "POST", body: JSON.stringify({ to, text }) }),
   approve: (a: Action, reviewer?: string, scheduledFor?: string) =>
     request<Action>(`/actions/${a.id}/approve`, {
       method: "POST",

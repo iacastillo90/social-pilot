@@ -12,6 +12,10 @@ describe("aprobación desde el dispositivo", () => {
   it("resume la acción para decirla en voz alta", () => {
     expect(describePending({ type: "publish_post", payload: { text: "  Lanzamos   hoy " } })).toBe("una publicación: Lanzamos hoy");
     expect(describePending({ type: "profile_update", payload: { network: "LinkedIn" } })).toBe("un cambio de perfil en LinkedIn");
+    expect(describePending({ type: "publish_post", payload: { text: "Hola", network: "tiktok" } })).toBe("una publicación en TikTok: Hola");
+    expect(describePending({ type: "send_message", payload: { text: "Llego tarde", network: "whatsapp", to: "56912345678" } })).toBe(
+      "un mensaje de WhatsApp: Llego tarde",
+    );
     const long = describePending({ type: "publish_post", payload: { text: "a".repeat(400) } });
     expect(long.length).toBeLessThan(300);
     expect(long.endsWith("…")).toBe(true);

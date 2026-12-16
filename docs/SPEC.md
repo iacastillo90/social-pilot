@@ -1,6 +1,6 @@
 # social-pilot — SPEC
 
-Estado: fase A completa; Fase 2 parcial (materiales, perfil y publicación con imagen ya implementados; ver `docs/ROADMAP.md`).
+Estado: fase A completa; fases 1 a 6 del roadmap hechas en código (ver `docs/ROADMAP.md`). Además de LinkedIn, la cola publica en Facebook, Instagram y TikTok y envía mensajes de WhatsApp, siempre con aprobación humana (sección 5).
 
 ## Estado de Tareas (Fase A)
 
@@ -34,7 +34,7 @@ Referencias: [Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/co
 1. La aprobación es humana y real, no un parámetro. Ninguna herramienta MCP recibe `confirm=true` ni equivalente.
 2. Toda herramienta que produce un efecto crea una acción pendiente con: `id`, `type`, `payload`, hash SHA-256 del payload, `expiresAt`, `status: "pending"`.
 3. Solo un humano aprueba. Las vías son la CLI `scripts/approve.ts` y el dashboard web (`packages/api` + `apps/dashboard`), que envía el hash que el humano vio; si no coincide, la decisión se rechaza. El servidor MCP no puede aprobar ni rechazar. Desde el dashboard el humano también puede editar el texto de una acción pendiente (`PUT /api/actions/:id`, con el hash que vio): el hash se recalcula, la acción sigue `pending` y hay que aprobarla con el hash nuevo. El MCP no puede editar. Al aprobar, el humano puede fijar `scheduledFor` (hasta 30 días): la acción queda `approved` y la API la ejecuta a esa hora con el mismo hash; el vencimiento se extiende hasta una hora después de esa hora. `unschedule` quita la hora: la acción sigue aprobada y vuelve a Hoy para publicarla a mano. El MCP no puede programar.
-4. `linkedin_execute_approved` solo ejecuta acciones con estado `approved`, dentro del TTL y cuyo payload sigue coincidiendo con el hash aprobado. La acción pasa a `executing` (bloqueo persistente entre procesos), se consume el cupo, se llama a LinkedIn y solo con respuesta exitosa queda `executed` con el URN real. Si LinkedIn falla, queda `failed`, se devuelve el cupo y se audita el error.
+4. `linkedin_execute_approved` solo ejecuta acciones con estado `approved`, dentro del TTL y cuyo payload sigue coincidiendo con el hash aprobado. La acción pasa a `executing` (bloqueo persistente entre procesos), se consume el cupo de su red, se llama a la API oficial de esa red y solo con respuesta exitosa queda `executed` con el id real (URN en LinkedIn). Si la red falla, queda `failed`, se devuelve el cupo y se audita el error.
 5. Nunca simular éxito. Si falta OAuth, red, permiso o implementación, se devuelve un error visible; no se inventan URNs, IDs ni resultados.
 6. Cupos configurables por acción, con zona horaria explícita y corte antes de consumir. `draft_post` comprueba el cupo sin consumirlo; la ejecución lo consume. Los borradores de mensajes y perfil consumen su cupo al generarse.
 7. Auditoría append-only de cada transición: pendiente, aprobada, rechazada, ejecutada, bloqueada por cupo, expirada o error.
@@ -53,10 +53,12 @@ El servidor MCP se expone por stdio (`dist/main.js`) y por Streamable HTTP en mo
 | `linkedin_get_quota_status` | `{}` | fecha, zona, límites, usados, restantes | Ninguno; solo lectura |
 | `linkedin_get_persona` | `{}` | `brief` (texto), `insights` (tipo, texto, fuentes), `plan` editorial | Ninguno; solo lectura del perfil formal |
 | `linkedin_draft_post` | `text` (1–3000), `visibility` (`PUBLIC` o `CONNECTIONS`) | `actionId`, `preview`, `payloadHash`, `expiresAt`, `status: "pending"` | Crea acción pendiente |
+| `social_draft_post` | `network` (`linkedin`, `facebook`, `instagram`, `tiktok`), `text` (1–5000, el servicio aplica el largo de cada red), `visibility` (default `PUBLIC`), `imageMediaId`, `videoMediaId` | lo mismo más `network` | Crea acción pendiente; Instagram exige imagen y TikTok video |
+| `whatsapp_draft_message` | `to` (número internacional), `text` (1–4096) | `actionId`, `to` normalizado, `preview`, `payloadHash`, `expiresAt`, `status: "pending"` | Crea acción pendiente de tipo `send_message` |
 | `linkedin_draft_message_reply` | `threadId`, `message`, `tone` opcional | `draft`, aviso de aplicación manual | Ninguno; devuelve texto |
 | `linkedin_draft_profile_update` | `section`, `proposedText`, `rationale` opcional | `draft`, aviso de aplicación manual | Ninguno; devuelve texto |
-| `linkedin_list_pending_actions` | `status` opcional | lista de acciones con id, tipo, estado y fechas | Ninguno; solo lectura |
-| `linkedin_execute_approved` | `actionId` | `actionId`, `status: "executed"`, resultado | Publica solo si la acción está `approved` |
+| `linkedin_list_pending_actions` | `status` opcional | lista de acciones con id, tipo, red, estado y fechas | Ninguno; solo lectura |
+| `linkedin_execute_approved` | `actionId` | `actionId`, `status: "executed"`, resultado | Publica o envía, en su red, solo si la acción está `approved`. Fuera de la API (stdio o HTTP) no hay almacén de medios: lo que lleva imagen o video falla con un error visible y se ejecuta desde el dashboard |
 
 Herramientas generales (`packages/mcp-server/src/tools/assistant.ts`, sobre `packages/core/src/planner` y
 `packages/core/src/web`). Editan datos locales de la propia persona en `<storageDir>/assistant/`, así que no
@@ -91,7 +93,9 @@ Todas las rutas exigen `Authorization: Bearer <token>` (salvo `/api/health`). El
 | Método y ruta | Efecto |
 | --- | --- |
 | `GET /api/config`, `GET /api/overview`, `GET /api/quota`, `GET /api/audit` | Lectura |
-| `GET /api/actions`, `POST /api/posts`, `PUT /api/actions/:id` | Cola de publicación |
+| `GET /api/actions` (`?status=`, `?network=`), `POST /api/posts`, `PUT /api/actions/:id` | Cola de publicación; `POST /api/posts` acepta `network`, `imageMediaId` y `videoMediaId` |
+| `POST /api/messages` (`to`, `text`) | Mensaje de WhatsApp pendiente |
+| `GET /api/public-media/:id?exp=&sig=` | Imagen para Instagram, sin token: enlace HMAC-SHA256 de 1 h, solo `post_image` |
 | `POST /api/actions/:id/{approve,reject,execute,unschedule}` | Decisiones humanas |
 | `GET /api/drafts`, `POST /api/drafts/:id/{done,undone}` | Borradores de mensaje y perfil |
 | `POST /api/media` (multipart `kind` + `file`), `GET /api/media`, `GET|DELETE /api/media/:id` | Materiales |
@@ -100,8 +104,9 @@ Todas las rutas exigen `Authorization: Bearer <token>` (salvo `/api/health`). El
 
 Materiales (`packages/api/src/media.ts`):
 
-- `kind`: `cv`, `profile_photo`, `post_image`. Límite 20 MB y SHA-256 calculado al guardar.
-- Validación por MIME declarado *y* magic bytes (PDF, DOCX/ZIP, JPEG, PNG, WEBP, texto).
+- `kind`: `cv`, `profile_photo`, `post_image`, `post_video`. Límite 20 MB (64 MB para `post_video`, el
+  tope de TikTok para subir en un bloque) y SHA-256 calculado al guardar.
+- Validación por MIME declarado *y* magic bytes (PDF, DOCX/ZIP, JPEG, PNG, WEBP, MP4/MOV, WebM, texto).
 - `post_image` acepta solo JPEG o PNG porque la Images API de LinkedIn no publica webp.
 - Almacenamiento: disco local (`<storageDir>/media` + `media.json`) por defecto; MinIO si se
   define `MINIO_ENDPOINT` (bucket `MINIO_BUCKET`, default `social-pilot`, creado al primer uso).
@@ -272,47 +277,36 @@ Rutas del dashboard: `GET /api/persona`, `PUT /api/persona/sources`, `POST /api/
 
 Las capas 2 y 3 y las tareas T7 y T8 ya viven en el repo; ver las secciones de voz más arriba y `firmware/esp32/README.md`.
 
-## 5. Roadmap de redes sociales (A2-A4) — NO INICIAR
+## 5. Otras redes (Fase 6)
 
-### A2 — Meta (Instagram y Facebook)
+Todas siguen el mismo contrato que LinkedIn: borrador → acción `pending` con hash → aprobación humana →
+ejecución con cupo y auditoría. Solo APIs oficiales. Las credenciales se guardan cifradas desde
+**Ajustes > Conexiones** o se leen del entorno (`.env.example`); sin ellas la red queda "sin conectar" y lo
+aprobado espera.
 
-- **Alcance**: adaptador que publica mediante la API oficial de Instagram/Facebook.
-- **Requisitos**:
-  - Cuenta profesional de Instagram (con Instagram Login, sin requerir página de Facebook).
-  - Límite de 50 publicaciones cada 24 horas por cuenta.
-  - Hosting temporal de medios con link firmado de corta duración (definir dónde quedará; no abrir puertos de LAN).
-- **Adapter**: `packages/adapters/meta/` con métodos `publishPost`, `getImageUploadUrl`.
-- **Tareas**:
-  - T7.1: crear esquema de publicación para Instagram.
-  - T7.2: generar URLs de subida de imágenes.
-  - T7.3: implementar cupo de 50 posts/24h.
-  - T7.4: manejar errores de API (suspensión, límite, permisos).
-
-### A3 — TikTok
-
-- **Alcance**: adaptador de publicación vía API oficial de TikTok.
-- **Restricciones**:
-  - Mientras la app no pase la auditoría de TikTok, el adaptador funciona en modo `SELF_ONLY` (acceso personal únicamente).
-  - Contenido rechazado por la política de TikTok queda registrado en auditoría.
-- **Adapter**: `packages/adapters/tiktok/`.
-- **Tareas**:
-  - T7.5: obtener credenciales de desarrollador.
-  - T7.6: implementar subida de video y texto.
-  - T7.7: cupo de publicaciones (límite oficial de API).
-  - T7.8: documentar limitación SELF_ONLY como comportamiento esperado.
-
-### A4 — WhatsApp (opcional)
-
-- **Alcance**: adaptador para publicar mensajes o archivos vía WhatsApp Cloud API.
-- **Costos**:
-  - WhatsApp cobra por cada mensaje entregado (tarifa por mensaje).
-  - Estimar costos mensuales antes de implementar: `cost_estimate = mensajes_por_dia * tarifa_por_mensaje * 30`.
-- **Restricciones legales**:
-  - Prohibido usar librerías no oficiales (whatsapp-web.js, Baileys, etc.) por los Términos de WhatsApp.
-  - El adaptador SOLO usa la Cloud API oficial de Meta.
-- **Adapter**: `packages/adapters/whatsapp/`.
-- **Tareas**:
-  - T7.9: calcular costo estimado.
-  - T7.10: implementar envío de mensaje y archivo.
-  - T7.11: cupo opcional para no gastar más de lo esperado.
-  - T7.12: agregar advertencia de costos en documentación.
+- **Payload**: las publicaciones guardan `network` (salvo LinkedIn, para que sus hashes no cambien) y
+  `videoMediaId` si hay video. Los mensajes son acciones `send_message` con `{ network: "whatsapp", to, text }`
+  y el número normalizado a 8–15 dígitos.
+- **Reglas** (`packages/core/src/service`): texto hasta 3000 (LinkedIn), 5000 (Facebook) o 2200 (Instagram
+  y TikTok); Instagram exige imagen; TikTok exige video y no lleva imagen; las demás no llevan video. Un error
+  de regla es `PostRuleError` (400 en la API).
+- **Cupos**: `publish_post` (LinkedIn), `facebook_post`, `instagram_post`, `tiktok_post` y
+  `whatsapp_message`, configurables con `SOCIAL_PILOT_QUOTA_*`. El borrador comprueba el cupo y la
+  ejecución lo consume; si la red falla, se devuelve.
+- **Publicadores** (`packages/adapters/src/networks`):
+  - Facebook: Graph API v21.0, `/{page-id}/feed` o `/{page-id}/photos` con los bytes de la imagen.
+  - Instagram: contenedor con `image_url` (enlace firmado de la API, requiere `PUBLIC_URL` https), espera a
+    `FINISHED` y `media_publish`. Meta limita a 50 publicaciones por día por cuenta.
+  - TikTok: Direct Post (`/v2/post/publish/video/init/` y subida en un bloque de hasta 64 MB). Renueva el
+    token con el refresh token ante un 401 y guarda el nuevo. Mientras TikTok no audite la app solo puede
+    publicar privado: `TIKTOK_PRIVACY=SELF_ONLY`.
+  - WhatsApp: Cloud API `/{phone-number-id}/messages`, tipo `text`. Fuera de la ventana de 24 h desde el
+    último mensaje de la persona, WhatsApp exige plantillas aprobadas y cobra por conversación. Evolution API
+    (`packages/adapters/src/evolution`) usa el protocolo de WhatsApp Web, va contra sus términos y queda
+    **experimental**: no está conectada a la cola.
+- **Telegram** (`packages/api/src/telegram.ts`): no publica. Con `TELEGRAM_BOT_TOKEN`,
+  `TELEGRAM_ALLOWED_CHAT_IDS` y `TELEGRAM_ALLOWED_USER_IDS` (las dos listas son obligatorias) el bot avisa
+  cada acción pendiente en texto plano con botones Aprobar y Rechazar. Una pulsación cuenta solo si viene de
+  un usuario permitido en un chat permitido y si el prefijo del hash del botón coincide con la acción actual;
+  entonces decide con el hash completo y queda auditada como "<nombre> (Telegram)". Los avisos se cierran
+  cuando la acción se decide en cualquier canal. Estado en `<storageDir>/telegram-state.json`.

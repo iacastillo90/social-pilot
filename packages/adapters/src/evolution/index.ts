@@ -1,4 +1,5 @@
 /**
+ * @experimental No está conectado a la cola. Usa la Cloud API oficial (networks/whatsapp.ts).
  * ADVERTENCIA: Este adapter usa Evolution API (Baileys),
  * NO es la Cloud API oficial de WhatsApp/Meta.
  * Ver types.ts para detalles legales.

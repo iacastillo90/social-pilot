@@ -2,7 +2,7 @@ import type { ApprovalsStore, DecisionOptions, EditOptions, PendingAction } from
 import type { AuditLog, AuditOutcome } from "../audit/index.js";
 import type { DraftLog, MessageReplyDraft, ProfileUpdateDraft } from "../drafts/index.js";
 import type { QuotaStore } from "../quota/index.js";
-import type { ActionType } from "../types.js";
+import { networkOf, postQuotaFor, type PostNetwork, type QuotaAction, type SocialNetwork } from "../types.js";
 
 export type PostVisibility = "PUBLIC" | "CONNECTIONS";
 
@@ -11,16 +11,66 @@ export type PostVisibility = "PUBLIC" | "CONNECTIONS";
  * (`post_image`). Es opaco para el core: la capa que ejecuta lo resuelve a bytes.
  * `null` al editar quita la imagen de la publicación.
  */
-export type PostPayload = { text: string; visibility: PostVisibility; imageMediaId?: string | null };
+export type PostPayload = {
+  text: string;
+  visibility: PostVisibility;
+  imageMediaId?: string | null;
+  /** Red donde se publica; sin red es LinkedIn (así quedan las publicaciones viejas). */
+  network?: PostNetwork | undefined;
+  /** Video subido al almacenamiento (`post_video`): obligatorio en TikTok. */
+  videoMediaId?: string | null;
+};
 
-function storedPostPayload(payload: PostPayload): { text: string; visibility: PostVisibility; imageMediaId?: string } {
+/** Mensaje saliente por WhatsApp a un número (formato internacional, solo dígitos). */
+export type MessagePayload = { network: "whatsapp"; to: string; text: string };
+
+export class PostRuleError extends Error {
+  override name = "PostRuleError";
+}
+
+/** Largo máximo del texto en cada red. */
+export const POST_TEXT_LIMITS: Record<PostNetwork, number> = {
+  linkedin: 3000,
+  facebook: 5000,
+  instagram: 2200,
+  tiktok: 2200,
+};
+
+function clean(id: string | null | undefined): string | undefined {
+  return typeof id === "string" && id.trim() !== "" ? id.trim() : undefined;
+}
+
+/** Publicación tal como queda guardada en la cola (sin `network` para LinkedIn). */
+export type StoredPostPayload = { text: string; visibility: PostVisibility; imageMediaId?: string; network?: PostNetwork; videoMediaId?: string };
+
+/**
+ * Forma guardada (y hasheada) de una publicación. LinkedIn no guarda `network`
+ * para que el hash de las acciones anteriores no cambie.
+ */
+function storedPostPayload(payload: PostPayload): StoredPostPayload {
+  const network = payload.network ?? "linkedin";
+  const imageMediaId = clean(payload.imageMediaId);
+  const videoMediaId = clean(payload.videoMediaId);
+  const limit = POST_TEXT_LIMITS[network];
+  if (payload.text.length > limit) throw new PostRuleError(`El texto para ${network} admite hasta ${limit} caracteres`);
+  if (network === "instagram" && !imageMediaId) throw new PostRuleError("Instagram necesita una imagen");
+  if (network === "tiktok" && !videoMediaId) throw new PostRuleError("TikTok necesita un video");
+  if (network === "tiktok" && imageMediaId) throw new PostRuleError("TikTok publica video, no imágenes");
+  if (network !== "tiktok" && videoMediaId) throw new PostRuleError(`${network} no publica video desde Social Pilot`);
   return {
     text: payload.text,
     visibility: payload.visibility,
-    ...(typeof payload.imageMediaId === "string" && payload.imageMediaId.trim() !== ""
-      ? { imageMediaId: payload.imageMediaId.trim() }
-      : {}),
+    ...(imageMediaId ? { imageMediaId } : {}),
+    ...(network !== "linkedin" ? { network } : {}),
+    ...(videoMediaId ? { videoMediaId } : {}),
   };
+}
+
+/** Número de WhatsApp en formato internacional sin "+" ni espacios (8 a 15 dígitos). */
+export function normalizePhone(raw: string): string {
+  const digits = raw.replace(/[\s()+-]/g, "");
+  if (!/^\d{8,15}$/.test(digits)) throw new PostRuleError("El número tiene que ir en formato internacional, por ejemplo 56912345678");
+  return digits;
 }
 
 /** Imagen lista para publicar: bytes y MIME ya resueltos por la capa de medios. */
@@ -29,6 +79,14 @@ export type PostImage = { bytes: Uint8Array; contentType: string; altText?: stri
 /** Lo único que el servicio necesita de un adapter: publicar por la API oficial. */
 export interface PostPublisher {
   publishPost(input: PostPayload & { image?: PostImage }): Promise<{ postUrn: string }>;
+}
+
+/**
+ * Publicador de otra red (Facebook, Instagram, TikTok, WhatsApp). Recibe el
+ * payload tal como quedó aprobado; quien lo arma resuelve los medios.
+ */
+export interface NetworkPublisher {
+  publish(payload: StoredPostPayload | MessagePayload): Promise<{ externalId: string; url?: string }>;
 }
 
 export type ActionServiceDeps = {
@@ -42,6 +100,8 @@ export type ActionServiceDeps = {
    * credenciales guardadas desde el dashboard sin reiniciar el proceso.
    */
   resolvePublisher?: (() => Promise<PostPublisher | undefined>) | undefined;
+  /** Publicadores de las demás redes; undefined si la red no está conectada. */
+  resolveNetworkPublisher?: ((network: Exclude<SocialNetwork, "linkedin">) => Promise<NetworkPublisher | undefined>) | undefined;
 };
 
 export class QuotaExceededError extends Error {
@@ -82,19 +142,32 @@ export class ActionService {
   }
 
   async draftPost(payload: PostPayload): Promise<PendingAction> {
-    if (!(await this.deps.quotaStore.check("publish_post"))) {
-      await this.audit({ id: "-", type: "publish_post" }, "blocked_quota", "draft_post blocked: daily quota reached");
-      throw new QuotaExceededError("publish_post");
+    const stored = storedPostPayload(payload);
+    const quota = postQuotaFor(payload.network ?? "linkedin");
+    if (!(await this.deps.quotaStore.check(quota))) {
+      await this.audit({ id: "-", type: "publish_post" }, "blocked_quota", `draft_post blocked: daily quota reached (${quota})`);
+      throw new QuotaExceededError(quota);
     }
-    const action = await this.deps.approvalsStore.create({
-      type: "publish_post",
-      payload: storedPostPayload(payload),
-    });
+    const action = await this.deps.approvalsStore.create({ type: "publish_post", payload: stored });
     await this.audit(action, "pending");
     return action;
   }
 
-  private async consumeDraftQuota(type: Exclude<ActionType, "publish_post">): Promise<void> {
+  /** Mensaje de WhatsApp que espera aprobación; el cupo se consume al enviarlo. */
+  async draftMessage(input: { to: string; text: string }): Promise<PendingAction> {
+    const text = input.text.trim();
+    if (!text || text.length > 4096) throw new PostRuleError("El mensaje tiene que tener entre 1 y 4096 caracteres");
+    const payload: MessagePayload = { network: "whatsapp", to: normalizePhone(input.to), text };
+    if (!(await this.deps.quotaStore.check("whatsapp_message"))) {
+      await this.audit({ id: "-", type: "send_message" }, "blocked_quota", "draft_message blocked: daily quota reached");
+      throw new QuotaExceededError("whatsapp_message");
+    }
+    const action = await this.deps.approvalsStore.create({ type: "send_message", payload });
+    await this.audit(action, "pending");
+    return action;
+  }
+
+  private async consumeDraftQuota(type: "message_reply" | "profile_update"): Promise<void> {
     try {
       await this.deps.quotaStore.consume(type);
     } catch {
@@ -184,7 +257,14 @@ export class ActionService {
     if (existing && existing.type !== "publish_post") {
       throw new Error(`Cannot edit action of type "${existing.type}": only publish_post can be edited`);
     }
-    const action = await this.deps.approvalsStore.edit(id, storedPostPayload(payload), options);
+    // La red y el video no se cambian al editar: se corrige el texto o la imagen.
+    const current = (existing?.payload ?? {}) as Partial<StoredPostPayload>;
+    const merged: PostPayload = {
+      ...payload,
+      ...(current.network ? { network: current.network } : {}),
+      ...(current.videoMediaId ? { videoMediaId: current.videoMediaId } : {}),
+    };
+    const action = await this.deps.approvalsStore.edit(id, storedPostPayload(merged), options);
     await this.audit(action, "edited", `User ${options.by} edit`, options.by);
     return action;
   }
@@ -199,8 +279,11 @@ export class ActionService {
       (a) => a.scheduledFor && new Date(a.scheduledFor).getTime() <= now.getTime() && new Date(a.expiresAt) > now,
     );
     const result = { executed: [] as string[], failed: [] as { id: string; error: string }[] };
-    if (due.length === 0 || !(await this.getPublisher())) return result;
+    const connected = new Map<SocialNetwork, boolean>();
     for (const action of due) {
+      const network = networkOf(action);
+      if (!connected.has(network)) connected.set(network, Boolean(await this.publisherFor(network).catch(() => undefined)));
+      if (!connected.get(network)) continue; // sin la red conectada queda aprobada, a la espera
       try {
         await this.execute(action.id, "programada");
         result.executed.push(action.id);
@@ -211,10 +294,16 @@ export class ActionService {
     return result;
   }
 
+  private async publisherFor(network: SocialNetwork): Promise<PostPublisher | NetworkPublisher | undefined> {
+    if (network === "linkedin") return this.getPublisher();
+    return this.deps.resolveNetworkPublisher?.(network);
+  }
+
   /**
    * Ejecuta una acción aprobada. Orden: reservar (verifica estado, TTL y hash) →
-   * consumir cupo → llamar a LinkedIn → marcar executed y auditar. Si LinkedIn
-   * falla, la acción queda "failed", se devuelve el cupo y se audita el error.
+   * consumir el cupo de su red → llamar a la API oficial → marcar executed y
+   * auditar. Si la red falla, la acción queda "failed", se devuelve el cupo y se
+   * audita el error.
    */
   async execute(id: string, source: string): Promise<PendingAction> {
     const existing = await this.deps.approvalsStore.get(id);
@@ -224,40 +313,48 @@ export class ActionService {
     if (existing.status === "pending") {
       throw new Error(`Cannot execute action: action is in "pending" status. A human must approve it first.`);
     }
-    if (existing.type !== "publish_post") {
-      throw new Error(`Cannot execute action of type "${existing.type}": only publish_post is supported by the official API`);
+    if (existing.type !== "publish_post" && existing.type !== "send_message") {
+      throw new Error(`Cannot execute action of type "${existing.type}": it is a draft the human applies manually`);
     }
-    const publisher = await this.getPublisher();
+    const network = networkOf(existing);
+    const publisher = await this.publisherFor(network);
     if (!publisher) {
       throw new Error(
-        "No adapter configured for execution. Connect LinkedIn in the dashboard settings or set LINKEDIN_ACCESS_TOKEN.",
+        network === "linkedin"
+          ? "No adapter configured for execution. Connect LinkedIn in the dashboard settings or set LINKEDIN_ACCESS_TOKEN."
+          : `No adapter configured for ${network}. Add its credentials in the dashboard settings.`,
       );
     }
+    const quota: QuotaAction = existing.type === "send_message" ? "whatsapp_message" : postQuotaFor(network as PostNetwork);
 
     const action = await this.deps.approvalsStore.claimForExecution(id);
     await this.audit(action, "executing", `Execution started via ${source}`);
 
     try {
-      await this.deps.quotaStore.consume("publish_post");
+      await this.deps.quotaStore.consume(quota);
     } catch {
       await this.deps.approvalsStore.failExecution(id, "Daily quota reached");
-      await this.audit(action, "blocked_quota", "execute blocked: daily quota reached");
-      throw new QuotaExceededError("publish_post");
+      await this.audit(action, "blocked_quota", `execute blocked: daily quota reached (${quota})`);
+      throw new QuotaExceededError(quota);
     }
 
-    let result: { postUrn: string };
+    let result: { postUrn: string } | { externalId: string; url?: string };
     try {
-      result = await publisher.publishPost(action.payload as PostPayload);
+      result =
+        "publishPost" in publisher
+          ? await publisher.publishPost(action.payload as PostPayload)
+          : await publisher.publish(action.payload as StoredPostPayload | MessagePayload);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      await this.deps.quotaStore.release("publish_post");
+      await this.deps.quotaStore.release(quota);
       await this.deps.approvalsStore.failExecution(id, message);
       await this.audit(action, "error", message);
       throw error;
     }
 
     const executed = await this.deps.approvalsStore.completeExecution(id, result);
-    await this.audit(executed, "executed", `Published ${result.postUrn} via ${source}`);
+    const ref = "postUrn" in result ? result.postUrn : `${network}:${result.externalId}`;
+    await this.audit(executed, "executed", `Published ${ref} via ${source}`);
     return executed;
   }
 }

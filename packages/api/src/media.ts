@@ -7,7 +7,7 @@ import { Client } from "minio";
 
 import { loadConfig, readJsonFile, withFileLock, writeJsonFile } from "@social-pilot/core";
 
-export const MEDIA_KINDS = ["cv", "profile_photo", "post_image"] as const;
+export const MEDIA_KINDS = ["cv", "profile_photo", "post_image", "post_video"] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 
 export type MediaBackend = "file" | "minio";
@@ -52,6 +52,14 @@ export class MediaError extends Error {
 /** 20 MB: suficiente para un CV con imágenes o una foto de perfil sin exponer al servidor. */
 export const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
 
+/** 64 MB: el tope de TikTok para subir un video en un solo bloque. */
+export const MAX_VIDEO_BYTES = 64 * 1024 * 1024;
+
+/** Tamaño máximo de un archivo según su tipo. */
+export function maxBytesFor(kind: MediaKind): number {
+  return kind === "post_video" ? MAX_VIDEO_BYTES : MAX_MEDIA_BYTES;
+}
+
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 const ALLOWED_TYPES: Record<MediaKind, readonly string[]> = {
@@ -59,11 +67,13 @@ const ALLOWED_TYPES: Record<MediaKind, readonly string[]> = {
   profile_photo: ["image/jpeg", "image/png", "image/webp"],
   // La Images API de LinkedIn publica JPEG o PNG; no acepta webp.
   post_image: ["image/jpeg", "image/png"],
+  // TikTok acepta MP4, MOV y WebM.
+  post_video: ["video/mp4", "video/quicktime", "video/webm"],
 };
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-type BinaryKind = "pdf" | "jpeg" | "png" | "webp" | "zip" | "unknown";
+type BinaryKind = "pdf" | "jpeg" | "png" | "webp" | "zip" | "isobmff" | "webm" | "unknown";
 
 function detectBinary(body: Buffer): BinaryKind {
   if (body.length >= 4 && body.subarray(0, 4).toString("latin1") === "%PDF") return "pdf";
@@ -77,6 +87,9 @@ function detectBinary(body: Buffer): BinaryKind {
     return "webp";
   }
   if (body.length >= 4 && body[0] === 0x50 && body[1] === 0x4b && body[2] === 0x03 && body[3] === 0x04) return "zip";
+  // MP4 y MOV comparten el contenedor ISO-BMFF: la caja "ftyp" va en el byte 4.
+  if (body.length >= 12 && body.subarray(4, 8).toString("latin1") === "ftyp") return "isobmff";
+  if (body.length >= 4 && body[0] === 0x1a && body[1] === 0x45 && body[2] === 0xdf && body[3] === 0xa3) return "webm";
   return "unknown";
 }
 
@@ -111,8 +124,9 @@ function assertMedia(input: NewMedia): { asset: MediaAsset; body: Buffer } {
   if (input.body.length === 0) {
     throw new MediaError(400, "The file is empty");
   }
-  if (input.body.length > MAX_MEDIA_BYTES) {
-    throw new MediaError(413, `The file exceeds ${Math.round(MAX_MEDIA_BYTES / 1024 / 1024)} MB`);
+  const maxBytes = maxBytesFor(input.kind);
+  if (input.body.length > maxBytes) {
+    throw new MediaError(413, `The file exceeds ${Math.round(maxBytes / 1024 / 1024)} MB`);
   }
 
   const detected = detectBinary(input.body);
@@ -125,6 +139,12 @@ function assertMedia(input: NewMedia): { asset: MediaAsset; body: Buffer } {
   if (contentType.startsWith("image/")) {
     const expected: Partial<Record<string, BinaryKind>> = { "image/jpeg": "jpeg", "image/png": "png", "image/webp": "webp" };
     if (detected !== expected[contentType]) {
+      throw new MediaError(400, `The file does not look like ${contentType}`);
+    }
+  }
+  if (contentType.startsWith("video/")) {
+    const expected = contentType === "video/webm" ? "webm" : "isobmff";
+    if (detected !== expected) {
       throw new MediaError(400, `The file does not look like ${contentType}`);
     }
   }
@@ -353,7 +373,7 @@ class MinioMediaStore implements MediaStore {
     await this.ensureBucket();
     try {
       const stream = await this.client.getObject(this.bucket, id);
-      return { asset, body: await streamToBuffer(stream, MAX_MEDIA_BYTES) };
+      return { asset, body: await streamToBuffer(stream, maxBytesFor(asset.kind)) };
     } catch (error) {
       if (error instanceof MediaError) throw error;
       throw new MediaError(502, "Could not read the file from MinIO.", error);

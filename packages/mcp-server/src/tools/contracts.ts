@@ -13,6 +13,10 @@ import {
   linkedinGetQuotaStatusOutputSchema,
   linkedinListPendingActionsInputSchema,
   linkedinListPendingActionsOutputSchema,
+  socialDraftPostInputSchema,
+  socialDraftPostOutputSchema,
+  whatsappDraftMessageInputSchema,
+  whatsappDraftMessageOutputSchema,
 } from "@social-pilot/core";
 
 export const TOOL_CONTRACTS = {
@@ -27,6 +31,14 @@ export const TOOL_CONTRACTS = {
   linkedin_draft_post: {
     input: linkedinDraftPostInputSchema,
     output: linkedinDraftPostOutputSchema,
+  },
+  social_draft_post: {
+    input: socialDraftPostInputSchema,
+    output: socialDraftPostOutputSchema,
+  },
+  whatsapp_draft_message: {
+    input: whatsappDraftMessageInputSchema,
+    output: whatsappDraftMessageOutputSchema,
   },
   linkedin_draft_message_reply: {
     input: linkedinDraftMessageReplyInputSchema,

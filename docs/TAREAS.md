@@ -165,36 +165,40 @@ No conectar estas redes a la cola todavía: el foco actual es integrar la capa d
 - Capa 2: backend de voz con STT tipo Whisper, LLM y TTS tipo Piper/Edge-TTS, conectado a MCP.
 - Capa 3: dispositivo ESP32-S3 N16R8 con wake word local y botón APROBAR.
 
-### A2 — Meta (Instagram y Facebook) — adapter implementado, cola pendiente
+### A2 — Meta (Instagram y Facebook) — hecho en código, probado con APIs simuladas
 
-Adapter en `packages/adapters/src/meta` con tests unitarios (Graph API). Falta conectar la cola, el cupo y el
-campo `network`; la versión de Graph API debe ser configurable.
+Publicadores en `packages/adapters/src/networks` (`facebook.ts`, `instagram.ts`) conectados a la cola, la
+aprobación humana y los cupos por red (`facebook_post`, `instagram_post`).
 
-- T7.1: crear esquema de publicación para Instagram.
-- T7.2: generar URLs de subida de imágenes.
-- T7.3: implementar cupo de 50 posts/24h.
-- T7.4: manejar errores de API (suspensión, límite, permisos).
-- Requisitos: cuenta profesional de Instagram; hosting temporal de medios con link firmado corto.
+- T7.1: ✓ reglas por red (Instagram exige imagen; límites de texto por red).
+- T7.2: ✓ enlace firmado corto (`/api/public-media/:id`, HMAC, 1 hora) para que Instagram descargue la imagen; necesita `PUBLIC_URL` https.
+- T7.3: ✓ cupo diario configurable por red (`SOCIAL_PILOT_QUOTA_*`).
+- T7.4: ✓ errores de la API visibles en la acción fallida, sin filtrar el token; el cupo se libera.
+- Pendiente fuera del código: cuenta profesional de Instagram, app de Meta y prueba con cuentas reales.
 
-### A3 — TikTok — adapter implementado, cola pendiente
+### A3 — TikTok — hecho en código, probado con APIs simuladas
 
-Adapter en `packages/adapters/src/tiktok` con tests unitarios (Content Posting API, `SELF_ONLY`). Falta
-conectar la cola y el cupo.
+Publicador en `packages/adapters/src/networks/tiktok.ts` (Content Posting API, `SELF_ONLY`), con renovación
+del token al recibir 401.
 
-- T7.5: obtener credenciales de desarrollador.
-- T7.6: implementar subida de video y texto.
-- T7.7: cupo de publicaciones (límite oficial de API).
-- T7.8: documentar limitación SELF_ONLY como comportamiento esperado.
-- Nota: modo SELF_ONLY mientras no pase la auditoría.
+- T7.5: pendiente fuera del código: credenciales de desarrollador.
+- T7.6: ✓ subida de video (mp4, mov, webm hasta 64 MB) y texto.
+- T7.7: ✓ cupo `tiktok_post`.
+- T7.8: ✓ SELF_ONLY documentado como comportamiento esperado hasta pasar la auditoría.
 
-### A4 — WhatsApp (opcional) — adapter experimental, cola pendiente
+### A4 — WhatsApp — Cloud API oficial hecha en código, probada con APIs simuladas
 
-Adapter Evolution API (Baileys, no oficial) en `packages/adapters/src/evolution`, apagado por defecto y sin
-integrar a la cola. La Cloud API oficial también está implementada. Falta decidir el modo de uso y conectarlo
-a la aprobación y a los cupos.
+Envío por la Cloud API oficial en `packages/adapters/src/networks/whatsapp.ts`, con borrador, aprobación
+humana y cupo `whatsapp_message`. El adaptador Evolution (`packages/adapters/src/evolution`) queda como
+experimental y no está conectado.
 
-- T7.9: calcular costo estimado por mensaje entregado.
-- T7.10: implementar envío de mensaje y archivo.
-- T7.11: cupo opcional para no gastar más de lo esperado.
-- T7.12: agregar advertencia de costos en documentación.
+- T7.9: pendiente fuera del código: costo por conversación según la tarifa de Meta del país.
+- T7.10: ✓ envío de mensaje de texto (ventana de 24 h; fuera de ella Meta exige plantillas).
+- T7.11: ✓ cupo diario configurable.
+- T7.12: ✓ advertencia de costos y ventana de 24 h en la documentación.
 - Límite legal: SOLO Cloud API oficial de Meta; prohibido uso de whatsapp-web.js, Baileys, etc.
+
+### A5 — Aprobaciones por Telegram — hecho en código, probado con API simulada
+
+`packages/api/src/telegram.ts` avisa de cada acción pendiente y permite aprobar o rechazar con botones, solo
+desde los usuarios y chats permitidos, comprobando el hash y que no haya vencido.

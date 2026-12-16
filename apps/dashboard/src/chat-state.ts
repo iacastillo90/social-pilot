@@ -116,10 +116,12 @@ const TOOL_LABELS: Record<string, string> = {
   linkedin_get_quota_status: "Revisé los cupos del día",
   linkedin_get_persona: "Leí tu perfil",
   linkedin_draft_post: "Preparé un borrador de publicación",
+  social_draft_post: "Preparé un borrador de publicación",
+  whatsapp_draft_message: "Preparé un mensaje de WhatsApp",
   linkedin_draft_message_reply: "Preparé una respuesta",
   linkedin_draft_profile_update: "Preparé un cambio de perfil",
   linkedin_list_pending_actions: "Revisé lo pendiente",
-  linkedin_execute_approved: "Publicar en LinkedIn",
+  linkedin_execute_approved: "Ejecutar una acción aprobada",
 };
 
 export function toolLabel(name: string): string {

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { CalendarClock, Check, CircleCheck, Circle, Copy, ExternalLink, PenLine, Send, X } from "lucide-react";
 
-import { api, getName, type Action, type AppConfig, type Draft, type MediaAsset, type PostPayload } from "./api";
+import { api, getName, type Action, type AppConfig, type Draft, type MediaAsset, type PostPayload, type SocialNetwork } from "./api";
+import { NETWORK_LABEL, POST_NETWORKS, TEXT_LIMIT, mediaHint, networkOf, networkReady, type PostNetwork } from "./networks";
 import {
   Empty,
   ErrorNote,
@@ -77,6 +78,9 @@ function PostPreview({ action, name, editing, onSave, onCancel }: {
     }
   }, [editing, action.payload.text, action.payload.visibility, action.payload.imageMediaId]);
 
+  const network = networkOf(action);
+  const isMessage = action.type === "send_message";
+  const limit = TEXT_LIMIT[network];
   const long = action.payload.text.length > PREVIEW_CHARS;
   const shown = open || !long ? action.payload.text : `${action.payload.text.slice(0, PREVIEW_CHARS).trimEnd()}…`;
   const changed =
@@ -101,8 +105,15 @@ function PostPreview({ action, name, editing, onSave, onCancel }: {
         <span>
           <b>{name || "Tú"}</b>
           <small>
-            {action.payload.visibility === "PUBLIC" ? "Visible para todos" : "Solo tus contactos"}
+            {isMessage
+              ? `Para +${action.payload.to ?? ""}`
+              : network === "linkedin"
+                ? action.payload.visibility === "PUBLIC"
+                  ? "Visible para todos"
+                  : "Solo tus contactos"
+                : NETWORK_LABEL[network]}
             {action.payload.imageMediaId ? " · con imagen" : ""}
+            {action.payload.videoMediaId ? " · con video" : ""}
             {action.editedAt ? " · editada por ti" : ""}
           </small>
         </span>
@@ -114,26 +125,28 @@ function PostPreview({ action, name, editing, onSave, onCancel }: {
             id={`edit-${action.id}`}
             ref={area}
             value={text}
-            maxLength={3000}
+            maxLength={limit}
             rows={Math.min(14, Math.max(5, Math.ceil(text.length / 70)))}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Escape") onCancel();
             }}
           />
-          {imageMediaId && (
+          {imageMediaId && network !== "instagram" && (
             <div className="draft-row">
               <Pill tone="mute">Con imagen</Pill>
               <button type="button" className="link" onClick={() => setImageMediaId(null)}>Quitar imagen</button>
             </div>
           )}
           <div className="draft-row">
-            <select value={visibility} onChange={(e) => setVisibility(e.target.value as PostPayload["visibility"])} aria-label="Quién la ve">
-              <option value="PUBLIC">Visible para todos</option>
-              <option value="CONNECTIONS">Solo tus contactos</option>
-            </select>
+            {network === "linkedin" && (
+              <select value={visibility} onChange={(e) => setVisibility(e.target.value as PostPayload["visibility"])} aria-label="Quién la ve">
+                <option value="PUBLIC">Visible para todos</option>
+                <option value="CONNECTIONS">Solo tus contactos</option>
+              </select>
+            )}
             <small className={`muted num ${text.length > PREVIEW_CHARS ? "" : "ok-hint"}`}>
-              {text.length} / 3000{text.length > PREVIEW_CHARS ? " · se verá cortado con “ver más”" : ""}
+              {text.length} / {limit}{text.length > PREVIEW_CHARS ? " · se verá cortado con “ver más”" : ""}
             </small>
             <span className="grow" />
             <button type="button" className="btn ghost" onClick={onCancel}>Cancelar</button>
@@ -194,7 +207,10 @@ function PostItem({ action, config, name, first, onDecide, onEdited, toast }: {
   const [editing, setEditing] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [scheduling, setScheduling] = useState(false);
-  const publishing = Boolean(config?.publishingEnabled);
+  const network = networkOf(action);
+  const label = NETWORK_LABEL[network];
+  const isMessage = action.type === "send_message";
+  const publishing = networkReady(config, network);
   const pending = action.status === "pending";
 
   useEffect(() => {
@@ -204,7 +220,7 @@ function PostItem({ action, config, name, first, onDecide, onEdited, toast }: {
       if (e.metaKey || e.ctrlKey || e.altKey || t.closest("input, textarea, select, [contenteditable=true]")) return;
       const k = e.key.toLowerCase();
       if (pending && k === "a") onDecide("approve");
-      if (pending && k === "e") {
+      if (pending && !isMessage && k === "e") {
         e.preventDefault();
         setEditing(true);
       }
@@ -212,12 +228,15 @@ function PostItem({ action, config, name, first, onDecide, onEdited, toast }: {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [first, editing, pending, onDecide]);
+  }, [first, editing, pending, isMessage, onDecide]);
 
   return (
-    <article className={`inbox-card s-${action.status}`} aria-label="Publicación para LinkedIn">
+    <article className={`inbox-card s-${action.status}`} aria-label={`${isMessage ? "Mensaje de" : "Publicación para"} ${label}`}>
       <header className="ic-h">
-        <Pill tone={pending ? "person" : "info"}>{pending ? "Publicación para revisar" : "Aprobada, falta publicar"}</Pill>
+        <Pill tone={pending ? "person" : "info"}>
+          {pending ? (isMessage ? "Mensaje para revisar" : "Publicación para revisar") : isMessage ? "Aprobado, falta enviar" : "Aprobada, falta publicar"}
+        </Pill>
+        <Pill tone="mute">{label}</Pill>
         {isExpiringSoon(action.expiresAt) ? (
           <Pill tone="warn">{timeLeft(action.expiresAt)}</Pill>
         ) : (
@@ -250,15 +269,18 @@ function PostItem({ action, config, name, first, onDecide, onEdited, toast }: {
               <button className="btn ghost danger" onClick={() => setRejecting(true)}>
                 <X size={15} /> Rechazar
               </button>
-              <button className="btn ghost" onClick={() => setEditing(true)}>
-                <PenLine size={15} /> Editar
-              </button>
+              {!isMessage && (
+                <button className="btn ghost" onClick={() => setEditing(true)}>
+                  <PenLine size={15} /> Editar
+                </button>
+              )}
               <span className="grow" />
               <button className="btn ghost" onClick={() => setScheduling(true)}>
                 <CalendarClock size={15} /> Programar
               </button>
               <button className="btn primary" onClick={() => onDecide(publishing ? "publish" : "approve")}>
-                {publishing ? <Send size={15} /> : <Check size={15} />} {publishing ? "Aprobar y publicar" : "Aprobar"}
+                {publishing ? <Send size={15} /> : <Check size={15} />}{" "}
+                {publishing ? (isMessage ? "Aprobar y enviar" : "Aprobar y publicar") : "Aprobar"}
               </button>
             </>
           )}
@@ -279,12 +301,12 @@ function PostItem({ action, config, name, first, onDecide, onEdited, toast }: {
               <>
                 <span className="grow" />
                 <button className="btn primary" onClick={() => onDecide("publish")}>
-                  <Send size={15} /> Publicar ahora
+                  <Send size={15} /> {isMessage ? "Enviar ahora" : "Publicar ahora"}
                 </button>
               </>
             ) : (
               <small className="muted">
-                Se podrá publicar cuando conectes LinkedIn en <a className="link" href="#/ajustes/conexiones">Ajustes</a>.
+                Se podrá {isMessage ? "enviar" : "publicar"} cuando conectes {label} en <a className="link" href="#/ajustes/conexiones">Ajustes</a>.
               </small>
             ))}
         </footer>
@@ -376,11 +398,17 @@ function ProfileItem({ draft, onDone, toast }: { draft: Extract<Draft, { kind: "
 
 /* ================= nuevo borrador ================= */
 
-function NewDraft({ onCreated, onClose, toast }: { onCreated: () => void; onClose: () => void; toast: ToastFn }) {
+type DraftTarget = PostNetwork | "whatsapp";
+
+function NewDraft({ config, onCreated, onClose, toast }: { config: AppConfig | null; onCreated: () => void; onClose: () => void; toast: ToastFn }) {
+  const [target, setTarget] = useState<DraftTarget>("linkedin");
   const [text, setText] = useState("");
+  const [to, setTo] = useState("");
   const [visibility, setVisibility] = useState<"PUBLIC" | "CONNECTIONS">("PUBLIC");
   const [imageMediaId, setImageMediaId] = useState<string | null>(null);
+  const [videoMediaId, setVideoMediaId] = useState<string | null>(null);
   const [images, setImages] = useState<MediaAsset[]>([]);
+  const [videos, setVideos] = useState<MediaAsset[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -389,18 +417,37 @@ function NewDraft({ onCreated, onClose, toast }: { onCreated: () => void; onClos
       .list("post_image")
       .then((r) => setImages(r.assets))
       .catch(() => setImages([]));
+    api.media
+      .list("post_video")
+      .then((r) => setVideos(r.assets))
+      .catch(() => setVideos([]));
   }, []);
+
+  const limit = TEXT_LIMIT[target];
+  const isMessage = target === "whatsapp";
+  const hint = isMessage ? undefined : mediaHint(target);
+  const missingMedia = (target === "instagram" && !imageMediaId) || (target === "tiktok" && !videoMediaId);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError("");
     try {
-      await api.createPost({ text: text.trim(), visibility, ...(imageMediaId ? { imageMediaId } : {}) });
+      if (isMessage) {
+        await api.createMessage(to.trim(), text.trim());
+      } else {
+        await api.createPost({
+          text: text.trim(),
+          visibility,
+          ...(target !== "linkedin" ? { network: target } : {}),
+          ...(target !== "tiktok" && imageMediaId ? { imageMediaId } : {}),
+          ...(target === "tiktok" && videoMediaId ? { videoMediaId } : {}),
+        });
+      }
       setText("");
       onCreated();
       onClose();
-      toast("Publicación agregada a tu bandeja");
+      toast(isMessage ? "Mensaje agregado a tu bandeja" : "Publicación agregada a tu bandeja");
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -410,43 +457,87 @@ function NewDraft({ onCreated, onClose, toast }: { onCreated: () => void; onClos
 
   return (
     <form className="panel draft-form" onSubmit={submit}>
-      <label htmlFor="draft-text">
-        <b>Escribe una publicación</b>
-      </label>
+      <div className="draft-row">
+        <label htmlFor="draft-text">
+          <b>{isMessage ? "Escribe un mensaje" : "Escribe una publicación"}</b>
+        </label>
+        <span className="grow" />
+        <label className="sr" htmlFor="draft-network">Red</label>
+        <select id="draft-network" value={target} onChange={(e) => setTarget(e.target.value as DraftTarget)}>
+          {[...POST_NETWORKS, "whatsapp" as const].map((n) => (
+            <option key={n} value={n}>
+              {NETWORK_LABEL[n]}
+              {networkReady(config, n) ? "" : " (sin conectar)"}
+            </option>
+          ))}
+        </select>
+      </div>
+      {isMessage && (
+        <>
+          <label className="sr" htmlFor="draft-to">Número de WhatsApp</label>
+          <input
+            id="draft-to"
+            inputMode="tel"
+            value={to}
+            placeholder="Número con código de país, por ejemplo +56 9 1234 5678"
+            onChange={(e) => setTo(e.target.value)}
+            required
+          />
+        </>
+      )}
       <textarea
         id="draft-text"
         value={text}
-        maxLength={3000}
+        maxLength={limit}
         rows={5}
-        placeholder="¿Qué quieres contar hoy?"
+        placeholder={isMessage ? "¿Qué quieres decir?" : "¿Qué quieres contar hoy?"}
         onChange={(e) => setText(e.target.value)}
         autoFocus
         required
       />
       <div className="draft-row">
-        <select value={visibility} onChange={(e) => setVisibility(e.target.value as "PUBLIC" | "CONNECTIONS")} aria-label="Quién la ve">
-          <option value="PUBLIC">Visible para todos</option>
-          <option value="CONNECTIONS">Solo tus contactos</option>
-        </select>
-        <label className="sr" htmlFor="draft-image">Imagen (opcional)</label>
-        <select
-          id="draft-image"
-          value={imageMediaId ?? ""}
-          onChange={(e) => setImageMediaId(e.target.value || null)}
-          disabled={images.length === 0}
-        >
-          <option value="">{images.length === 0 ? "Sin imágenes subidas" : "Sin imagen"}</option>
-          {images.map((img) => (
-            <option key={img.id} value={img.id}>{img.filename}</option>
-          ))}
-        </select>
-        <small className="muted num">{text.length} / 3000</small>
+        {target === "linkedin" && (
+          <select value={visibility} onChange={(e) => setVisibility(e.target.value as "PUBLIC" | "CONNECTIONS")} aria-label="Quién la ve">
+            <option value="PUBLIC">Visible para todos</option>
+            <option value="CONNECTIONS">Solo tus contactos</option>
+          </select>
+        )}
+        {!isMessage && target !== "tiktok" && (
+          <>
+            <label className="sr" htmlFor="draft-image">Imagen</label>
+            <select id="draft-image" value={imageMediaId ?? ""} onChange={(e) => setImageMediaId(e.target.value || null)} disabled={images.length === 0}>
+              <option value="">{images.length === 0 ? "Sin imágenes subidas" : target === "instagram" ? "Elige una imagen" : "Sin imagen"}</option>
+              {images.map((img) => (
+                <option key={img.id} value={img.id}>{img.filename}</option>
+              ))}
+            </select>
+          </>
+        )}
+        {target === "tiktok" && (
+          <>
+            <label className="sr" htmlFor="draft-video">Video</label>
+            <select id="draft-video" value={videoMediaId ?? ""} onChange={(e) => setVideoMediaId(e.target.value || null)} disabled={videos.length === 0}>
+              <option value="">{videos.length === 0 ? "Sin videos subidos" : "Elige un video"}</option>
+              {videos.map((v) => (
+                <option key={v.id} value={v.id}>{v.filename}</option>
+              ))}
+            </select>
+          </>
+        )}
+        <small className="muted num">
+          {text.length} / {limit}
+        </small>
         <span className="grow" />
         <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
-        <button className="btn primary" disabled={busy || !text.trim()}>
+        <button className="btn primary" disabled={busy || !text.trim() || missingMedia || (isMessage && !to.trim())}>
           {busy ? "Agregando…" : "Agregar a la bandeja"}
         </button>
       </div>
+      {hint && missingMedia && (
+        <p className="muted">
+          {hint} Súbela en <a className="link" href="#/perfil">Perfil</a>, sección Materiales.
+        </p>
+      )}
       {error && <p className="form-err">{error}</p>}
     </form>
   );
@@ -512,6 +603,7 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
   const actions = useLoad(api.actions);
   const drafts = useLoad(() => api.drafts());
   const [filter, setFilter] = useState<Filter>("todo");
+  const [network, setNetwork] = useState<SocialNetwork | "todas">("todas");
   const [writing, setWriting] = useState(false);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [guideHidden, setGuideHidden] = useState(readGuideHidden);
@@ -539,7 +631,8 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
   const items = useMemo<Item[]>(() => {
     const list: Item[] = [];
     for (const a of actions.data ?? []) {
-      if (a.type === "publish_post" && (a.status === "pending" || (a.status === "approved" && !a.scheduledFor))) {
+      const queued = a.type === "publish_post" || a.type === "send_message";
+      if (queued && (a.status === "pending" || (a.status === "approved" && !a.scheduledFor))) {
         list.push({ key: `a:${a.id}`, kind: "post", at: a.createdAt, action: a });
       }
     }
@@ -564,8 +657,14 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
     replies: items.filter((i) => i.kind === "reply").length,
     profile: items.filter((i) => i.kind === "profile").length,
   };
+  // Redes presentes en la bandeja, en el orden de siempre, para filtrar por red.
+  const networks = (["linkedin", "facebook", "instagram", "tiktok", "whatsapp"] as SocialNetwork[])
+    .map((n) => ({ n, count: items.filter((i) => i.kind === "post" && networkOf(i.action) === n).length }))
+    .filter((x) => x.count > 0);
   const shown = items.filter(
-    (i) => filter === "todo" || (filter === "posts" && i.kind === "post") || (filter === "replies" && i.kind === "reply") || (filter === "profile" && i.kind === "profile"),
+    (i) =>
+      (filter === "todo" || (filter === "posts" && i.kind === "post") || (filter === "replies" && i.kind === "reply") || (filter === "profile" && i.kind === "profile")) &&
+      (network === "todas" || (i.kind === "post" && networkOf(i.action) === network)),
   );
 
   const publishedThisWeek = (actions.data ?? []).filter(
@@ -629,10 +728,12 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
         await api.approve(a, who);
       });
     } else {
-      later(`a:${a.id}`, "Se publicará en LinkedIn en 5 segundos.", async () => {
+      const label = NETWORK_LABEL[networkOf(a)];
+      const isMessage = a.type === "send_message";
+      later(`a:${a.id}`, isMessage ? `Se enviará por ${label} en 5 segundos.` : `Se publicará en ${label} en 5 segundos.`, async () => {
         const approved = a.status === "approved" ? a : await api.approve(a, who);
         await api.execute(approved);
-        toast("Publicada en LinkedIn");
+        toast(isMessage ? `Enviado por ${label}` : `Publicada en ${label}`);
       });
     }
   };
@@ -687,17 +788,17 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
         />
       )}
 
-      {config && !config.publishingEnabled && !showGuide && (
+      {config && !config.publishingEnabled && !Object.values(config.networks ?? {}).some(Boolean) && !showGuide && (
         <div className="callout">
           <div>
-            <b>LinkedIn no está conectado</b>
-            <span>Puedes revisar y aprobar, pero nada se publicará hasta que lo conectes.</span>
+            <b>Ninguna red está conectada</b>
+            <span>Puedes revisar y aprobar, pero nada se publicará hasta que conectes una.</span>
           </div>
-          <a className="btn ghost sm callout-btn" href="#/ajustes/conexiones">Conectar LinkedIn</a>
+          <a className="btn ghost sm callout-btn" href="#/ajustes/conexiones">Conectar una red</a>
         </div>
       )}
 
-      {writing && <NewDraft onCreated={reload} onClose={() => setWriting(false)} toast={toast} />}
+      {writing && <NewDraft config={config} onCreated={reload} onClose={() => setWriting(false)} toast={toast} />}
 
       <ErrorNote error={error} onRetry={reload} />
       {loading && !error && <Loading label="Cargando tu bandeja" />}
@@ -718,6 +819,19 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
               </button>
             ) : null,
           )}
+        </div>
+      )}
+
+      {!loading && networks.length > 1 && (
+        <div className="chips" role="group" aria-label="Red">
+          <button className="chip" aria-pressed={network === "todas"} onClick={() => setNetwork("todas")}>
+            Todas las redes
+          </button>
+          {networks.map(({ n, count }) => (
+            <button key={n} className="chip" aria-pressed={network === n} onClick={() => setNetwork(n)}>
+              {NETWORK_LABEL[n]} <span className="num">{count}</span>
+            </button>
+          ))}
         </div>
       )}
 

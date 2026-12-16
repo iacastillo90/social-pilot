@@ -68,12 +68,12 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 ## Reglas
 
 1. La aprobación es humana y real. Ninguna herramienta MCP recibe `confirm=true` ni equivalente. Los esquemas de entrada son estrictos.
-2. Toda herramienta con efecto hacia afuera (publicar, enviar) crea una acción `pending` con hash SHA-256 (JSON canónico) y TTL. Solo un humano aprueba o rechaza, desde `scripts/approve.ts`, desde el dashboard web o manteniendo apretado el botón de un dispositivo de voz registrado después de oír la acción (`decide_pending`, con el hash que se le dijo). Ninguna herramienta MCP ni el LLM aprueban: `decide_pending` solo sale de un botón físico.
+2. Toda herramienta con efecto hacia afuera (publicar, enviar) crea una acción `pending` con hash SHA-256 (JSON canónico) y TTL. Solo un humano aprueba o rechaza, desde `scripts/approve.ts`, desde el dashboard web o manteniendo apretado el botón de un dispositivo de voz registrado después de oír la acción (`decide_pending`, con el hash que se le dijo) o con los botones del bot de Telegram (solo usuarios y chats de `TELEGRAM_ALLOWED_*`, con el prefijo del hash que se mostró). Ninguna herramienta MCP ni el LLM aprueban: `decide_pending` solo sale de un botón físico.
    Las herramientas del organizador (tareas, notas, recordatorios, agenda, memoria) editan datos locales de la propia persona: no pasan por la cola, y las que borran llevan `destructiveHint` para que el asistente pida confirmación.
-3. `linkedin_execute_approved` solo ejecuta acciones `approved` y vigentes.
-4. No implementar la fase B (navegador/Playwright). El adapter queda desactivado y lanza error.
+3. `linkedin_execute_approved` solo ejecuta acciones `approved` y vigentes, en la red de la acción (LinkedIn, Facebook, Instagram, TikTok o WhatsApp), con el cupo de esa red.
+4. No implementar la fase B (navegador/Playwright). El adapter queda desactivado y lanza error. WhatsApp va solo por la Cloud API oficial; el adapter de Evolution API es experimental y no se conecta a la cola.
 5. No simular éxito. Sin OAuth, red o implementación, devolver error visible.
-6. No llamar a `linkedin.com` en tests ni en tareas de este repo. Usar `FakeAdapter`. Los tests de `web_search` y `web_read` usan fetch falso o un servidor local, nunca internet.
+6. No llamar a `linkedin.com` ni a las APIs de Meta, TikTok, WhatsApp o Telegram en tests ni en tareas de este repo. Usar `FakeAdapter` o un fetch falso. Los tests de `web_search` y `web_read` usan fetch falso o un servidor local, nunca internet.
 7. No agregar secretos, tokens ni datos personales al repo ni a los logs.
 8. No usar `pkill`, `killall`, `fuser` ni kills por nombre. Solo PID o PGID verificado.
 9. No inventar límites, IDs, URNs ni resultados de API.

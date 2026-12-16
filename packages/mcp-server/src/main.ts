@@ -6,7 +6,7 @@
  * hay, con LINKEDIN_ACCESS_TOKEN. Sin ninguna, el servidor arranca igual
  * (borradores, cola, cupos) y linkedin_execute_approved devuelve un error visible.
  */
-import { createPublisherResolver } from "@social-pilot/adapters";
+import { createNetworkPublisherResolver, createPublisherResolver } from "@social-pilot/adapters";
 import {
   createApprovalsStore,
   createAuditLog,
@@ -17,7 +17,11 @@ import {
 
 import { startMcpServer } from "./index.js";
 
-const resolvePublisher = createPublisherResolver(createCredentialsStore());
+const credentials = createCredentialsStore();
+const resolvePublisher = createPublisherResolver(credentials);
+// Sin almacén de medios en este proceso: Facebook y WhatsApp con texto funcionan;
+// lo que lleve imagen o video se ejecuta desde el dashboard.
+const resolveNetworkPublisher = createNetworkPublisherResolver({ credentials, env: process.env });
 
 await startMcpServer({
   approvalsStore: createApprovalsStore(),
@@ -25,6 +29,7 @@ await startMcpServer({
   quotaStore: createQuotaStore(),
   draftLog: createDraftLog(),
   resolvePublisher,
+  resolveNetworkPublisher,
 });
 
 // stdout es el canal MCP: los mensajes de diagnóstico van a stderr.

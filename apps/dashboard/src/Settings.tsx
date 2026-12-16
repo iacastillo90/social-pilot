@@ -285,7 +285,15 @@ function ConnectionsTab({ settings, update, toast, oauthResult }: {
   toast: (t: string) => void;
   oauthResult: string | null;
 }) {
-  const later = settings.networks.filter((n) => !n.supported);
+  const others = settings.networks.filter((n) => n.id !== "linkedin");
+  /** Campos mínimos para publicar en cada red (los demás son opcionales). */
+  const required: Record<string, string[]> = {
+    facebook: ["pageId", "pageAccessToken"],
+    instagram: ["igUserId", "accessToken"],
+    tiktok: ["accessToken"],
+    whatsapp: ["phoneNumberId", "accessToken"],
+  };
+  const ready = (id: string) => (required[id] ?? []).every((k) => settings.credentials.networks[id]?.[k]?.set);
   return (
     <section className="settings-block">
       <div className="sec-h">
@@ -298,24 +306,25 @@ function ConnectionsTab({ settings, update, toast, oauthResult }: {
         </div>
       )}
       <LinkedinCard settings={settings} onChange={update} toast={toast} />
-      {later.length > 0 && (
-        <details className="advanced">
-          <summary>Pronto: {later.map((n) => n.label).join(", ").replace(/, ([^,]*)$/, " y $1")}</summary>
-          <p className="muted">Puedes dejar guardadas sus claves desde ya; se usarán cuando se active cada red.</p>
-          {later.map((n) => (
-            <div key={n.id} className="later-net">
-              <h3>{n.label}</h3>
-              <p className="muted">{n.api}.</p>
-              <CredentialForm
-                fields={n.fields}
-                values={settings.credentials.networks[n.id] ?? {}}
-                onSave={async (patch) => update(await settingsApi.saveNetwork(n.id, patch))}
-                toast={toast}
-              />
-            </div>
-          ))}
+      <h3 className="sub-h">Otras redes</h3>
+      <p className="muted">
+        Todo pasa por la cola: nada se publica ni se envía sin tu aprobación. También puedes definir las claves como variables de
+        entorno del servidor (ver <code>.env.example</code>).
+      </p>
+      {others.map((n) => (
+        <details key={n.id} className="advanced later-net">
+          <summary>
+            {n.label} <Pill tone={ready(n.id) ? "ok" : "mute"}>{ready(n.id) ? "Con claves" : "Sin conectar"}</Pill>
+          </summary>
+          <p className="muted">{n.api}.</p>
+          <CredentialForm
+            fields={n.fields}
+            values={settings.credentials.networks[n.id] ?? {}}
+            onSave={async (patch) => update(await settingsApi.saveNetwork(n.id, patch))}
+            toast={toast}
+          />
         </details>
-      )}
+      ))}
       {settings.encryption === "file-key" && (
         <details className="advanced">
           <summary>Seguridad de las claves</summary>

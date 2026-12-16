@@ -39,7 +39,7 @@ export const NETWORKS: NetworkDefinition[] = [
   {
     id: "facebook",
     label: "Facebook",
-    supported: false,
+    supported: true,
     api: "Meta Graph API (página de Facebook)",
     fields: [
       { key: "appId", label: "App ID", secret: false },
@@ -51,8 +51,8 @@ export const NETWORKS: NetworkDefinition[] = [
   {
     id: "instagram",
     label: "Instagram",
-    supported: false,
-    api: "Instagram Graph API (cuenta profesional)",
+    supported: true,
+    api: "Instagram Graph API (cuenta profesional). La imagen se entrega por un enlace temporal: requiere PUBLIC_URL https",
     fields: [
       { key: "igUserId", label: "ID de usuario de Instagram", secret: false },
       { key: "accessToken", label: "Access token", secret: true },
@@ -61,19 +61,19 @@ export const NETWORKS: NetworkDefinition[] = [
   {
     id: "whatsapp",
     label: "WhatsApp",
-    supported: false,
-    api: "WhatsApp Business Cloud API",
+    supported: true,
+    api: "WhatsApp Business Cloud API (oficial). Fuera de la ventana de 24 h, WhatsApp exige plantillas aprobadas",
     fields: [
       { key: "phoneNumberId", label: "Phone number ID", secret: false },
-      { key: "businessAccountId", label: "Business account ID", secret: false },
+      { key: "businessAccountId", label: "Business account ID", secret: false, help: "Opcional: no se usa para enviar" },
       { key: "accessToken", label: "Access token", secret: true },
     ],
   },
   {
     id: "tiktok",
     label: "TikTok",
-    supported: false,
-    api: "TikTok Content Posting API",
+    supported: true,
+    api: "TikTok Content Posting API (Direct Post). Sin auditoría de TikTok, usa TIKTOK_PRIVACY=SELF_ONLY",
     fields: [
       { key: "clientKey", label: "Client key", secret: false },
       { key: "clientSecret", label: "Client secret", secret: true },
