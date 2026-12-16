@@ -6,11 +6,12 @@ import {
   LLM_PROVIDERS,
   NETWORKS,
   networkDefinition,
-  testLlmConnection,
   type CredentialPatch,
   type CredentialsStore,
   type NetworkId,
 } from "@social-pilot/core";
+
+import { testLlmConnection } from "./llm.js";
 
 export type SettingsDeps = {
   credentials: CredentialsStore;

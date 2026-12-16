@@ -22,7 +22,8 @@ packages/
 ├── adapters/      # API oficial de LinkedIn, FakeAdapter para tests, navegador desactivado
 ├── mcp-server/    # Servidor MCP por stdio y por Streamable HTTP (dist/main.js, dist/http-main.js)
 ├── api/           # API HTTP del dashboard (node:http, sin framework)
-├── voice-backend/ # STT (whisper.cpp) + LLM + herramientas MCP para el asistente de voz
+├── assistant/     # Núcleo del asistente: cliente LLM único (OpenAI y Anthropic, herramientas, streaming), conversaciones guardadas y política de acciones
+├── voice-backend/ # STT (whisper.cpp) y TTS (Piper) alrededor del núcleo del asistente
 ├── voice-server/  # WebSocket para el ESP32-S3 (auth, wake word, audio PCM)
 apps/
 ├── dashboard/     # Dashboard web (React + Vite, diseño de mac-talento360-demo, tema claro/oscuro), servido por nginx en Docker

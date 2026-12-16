@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@social-pilot/adapters": "workspace:*",
+    "@social-pilot/assistant": "workspace:*",
     "@social-pilot/core": "workspace:*",
     "mammoth": "^1.13.1",
     "minio": "^8.0.7",

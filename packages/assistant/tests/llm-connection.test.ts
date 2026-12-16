@@ -4,7 +4,9 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createCredentialsStore, testLlmConnection } from "@social-pilot/core";
+import { createCredentialsStore } from "@social-pilot/core";
+
+import { testLlmConnection } from "../src/index.js";
 
 describe("testLlmConnection", () => {
   let dir: string;

@@ -8,7 +8,7 @@ import {
   parseHttpMessages,
   parseSseMessages,
   type MCPClient,
-} from "../src/mcp/client.js";
+} from "../src/mcp-client.js";
 
 type RpcRequest = { jsonrpc: string; id?: number; method: string; params?: Record<string, unknown> };
 
@@ -89,6 +89,15 @@ describe("MCPClient HTTP transport", () => {
           return;
         }
 
+        if (message.method === "tools/call" && message.params?.name === "broken") {
+          writeSse(res, {
+            jsonrpc: "2.0",
+            id: message.id,
+            result: { isError: true, content: [{ type: "text", text: "Cupo agotado" }] },
+          });
+          return;
+        }
+
         if (message.method === "tools/call") {
           writeSse(res, {
             jsonrpc: "2.0",
@@ -118,6 +127,9 @@ describe("MCPClient HTTP transport", () => {
     expect(client.getTools().map((tool) => tool.name)).toEqual(["list_pending"]);
     await expect(client.callTool("list_pending", {})).resolves.toBe("2 pendientes");
     expect([...auth]).toEqual(["Bearer mcp-token"]);
+    // Un error de la herramienta se informa como error, no como resultado.
+    await expect(client.callTool("broken", {})).rejects.toThrow("Cupo agotado");
+    await expect(client.listTools()).resolves.toHaveLength(1);
 
     const cancelled = new AbortController();
     cancelled.abort();

@@ -1,5 +1,5 @@
 /**
- * Cliente LLM compartido. La implementación vive en `@social-pilot/core` para
+ * Cliente LLM compartido. La implementación vive en `@social-pilot/assistant` para
  * que el dashboard, la API y el backend de voz usen la misma configuración de
  * Ajustes. Este módulo se mantiene como re-export para no romper imports.
  */
@@ -13,4 +13,4 @@ export {
   type LlmConnectionResult,
   type LlmRequest,
   type LlmResponse,
-} from "@social-pilot/core";
+} from "@social-pilot/assistant";

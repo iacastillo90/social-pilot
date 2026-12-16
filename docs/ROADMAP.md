@@ -59,7 +59,8 @@ ejecuta `packages/voice-server` (WebSocket con token, control de `Origin`, solo 
 `packages/voice-backend` (whisper.cpp, LLM con herramientas MCP, Piper). Cada conexión tiene su propio
 historial con límite, y el barge-in cancela el LLM y las herramientas además de la síntesis. La capa de voz
 del navegador quedó archivada en `archive/voice`; el plan de trabajo la reemplaza por el micrófono del
-dashboard sobre el mismo WebSocket.
+dashboard sobre el mismo WebSocket. La voz y el futuro chat comparten el núcleo `packages/assistant`:
+un solo cliente LLM, conversaciones guardadas y la misma política de acciones.
 
 Objetivo: hablar con el asistente desde el dashboard.
 
