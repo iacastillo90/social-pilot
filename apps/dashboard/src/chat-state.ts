@@ -1,4 +1,4 @@
-import type { ChatEvent, ChatMessageView, ChatToolView, ConversationView, PendingConfirmation } from "./api";
+import type { ChatEvent, ChatMessageView, ChatToolView, ConversationView, PendingConfirmation, VoiceServerMessage } from "./api";
 
 /** Lo que muestra el chat: el historial guardado más la respuesta que se está escribiendo. */
 export type ChatState = {
@@ -39,6 +39,13 @@ function updateTool(state: ChatState, id: string, patch: Partial<ChatToolView>):
   return { ...state, draft: { ...state.draft, tools } };
 }
 
+/** Cierra el turno: la respuesta en curso pasa al historial si dijo o hizo algo. */
+export function closeTurn(state: ChatState): ChatState {
+  const draft = state.draft;
+  const keep = draft && (draft.content || draft.tools?.length);
+  return { ...state, messages: keep ? [...state.messages, draft] : state.messages, draft: null };
+}
+
 export function applyChatEvent(state: ChatState, event: ChatEvent, now = new Date()): ChatState {
   switch (event.type) {
     case "conversation":
@@ -63,13 +70,44 @@ export function applyChatEvent(state: ChatState, event: ChatEvent, now = new Dat
       };
     case "confirmation_resolved":
       return { ...state, pending: null };
-    case "done": {
-      const draft = state.draft;
-      const keep = draft && (draft.content || draft.tools?.length);
-      return { ...state, messages: keep ? [...state.messages, draft] : state.messages, draft: null };
-    }
+    case "done":
+      return closeTurn(state);
     case "error":
       return { ...state, draft: null, error: event.message };
+  }
+}
+
+/**
+ * Lo que dice el servidor de voz, puesto en el mismo chat. Un turno de voz se
+ * abre al pasar a "pensando"; la transcripción entra como mensaje del usuario
+ * antes de la respuesta, y el turno se cierra con el texto final.
+ */
+export function applyVoiceMessage(state: ChatState, msg: VoiceServerMessage, now = new Date()): ChatState {
+  switch (msg.type) {
+    case "state":
+      if (msg.state === "thinking" && !state.draft) return { ...startTurn(state, ""), pending: null };
+      if ((msg.state === "listening" || msg.state === "idle") && state.draft) return closeTurn(state);
+      return state;
+    case "transcription":
+      if (!msg.text) return { ...state, draft: null };
+      return { ...state, messages: [...state.messages, { role: "user", content: msg.text }] };
+    case "conversation":
+      return applyChatEvent(state, { type: "conversation", id: msg.id });
+    case "response_delta":
+      return applyChatEvent(state, { type: "text", delta: msg.text });
+    case "response_text":
+      if (!state.draft) return state;
+      return { ...state, draft: { ...state.draft, content: state.draft.content || msg.text } };
+    case "tool":
+      if (msg.status === "running") return applyChatEvent(state, { type: "tool_call", id: msg.id, tool: msg.name, args: {} });
+      if (msg.status === "ok") return applyChatEvent(state, { type: "tool_result", id: msg.id, tool: msg.name, result: "" });
+      return applyChatEvent(state, { type: "tool_error", id: msg.id, tool: msg.name, message: "" });
+    case "confirmation_required":
+      return { ...state, pending: { tool: msg.tool, args: msg.args, requestedAt: now.toISOString() } };
+    case "error":
+      return { ...state, error: msg.message };
+    default:
+      return state;
   }
 }
 

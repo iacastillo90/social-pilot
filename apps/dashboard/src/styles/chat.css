@@ -68,3 +68,14 @@
   .chat-list li .icon-btn { opacity: 1 }
   .chat-compose textarea { font-size: 16px }
 }
+
+/* Modo voz */
+.chat-voice { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 808px; margin: 0 auto; padding: 6px clamp(16px, 4vw, 24px) 0; color: var(--ink-2); font-size: var(--fs-sm) }
+.chat-voice .btn { margin-left: auto }
+.chat-voice-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted) }
+.chat-voice.listening .chat-voice-dot { background: var(--brand); animation: pulse 1.6s ease-in-out infinite }
+.chat-voice.thinking .chat-voice-dot { background: var(--brand); animation: pulse .8s ease-in-out infinite }
+.chat-voice.speaking .chat-voice-dot { background: var(--brand) }
+.chat-compose .btn.on { border-color: var(--brand); color: var(--brand) }
+.chat-list li a b svg { vertical-align: -2px; margin-right: 4px; color: var(--muted) }
+@media (prefers-reduced-motion: reduce) { .chat-voice-dot { animation: none !important } }

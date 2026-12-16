@@ -16,6 +16,7 @@ import { ConversationRepository } from "@social-pilot/assistant";
 
 import { describeDashboardAuth, resolveDashboardAuth } from "./auth.js";
 import { createApiServer, createMediaStore, withMediaImages } from "./index.js";
+import { createVoiceSessionIssuer } from "./voice.js";
 
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.HOST ?? "127.0.0.1";
@@ -49,6 +50,7 @@ const server = createApiServer({
   authToken,
   conversations: new ConversationRepository({ storageDir: config.storageDir }),
   timeZone: config.timezone,
+  voiceSessions: createVoiceSessionIssuer(process.env, config.storageDir),
 });
 
 server.listen(port, host, async () => {

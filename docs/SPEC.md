@@ -129,7 +129,43 @@ Publicación con imagen:
   `VOICE_ALLOWED_ORIGINS` se rechaza en el handshake. `audio_start` solo acepta `format: "pcm16"` y
   `sampleRate` entre 8000 y 48000; si no, responde `UNSUPPORTED_FORMAT` o `INVALID_SAMPLE_RATE`.
   Un `audio_start` nuevo o el cierre de la conexión cancelan el turno en curso (LLM, herramientas y
-  síntesis), y cada conexión conserva su historial hasta 40 mensajes.
+  síntesis). Cada conexión es una conversación guardada (canal `voice`) que se ve en el dashboard.
+
+#### Protocolo de voz v1 (`packages/voice-server/src/protocol.ts`)
+
+El cliente pide v1 con `protocol: 1` en `auth`; sin ese campo el servidor habla el protocolo 0 (el de los
+dispositivos ya instalados: `transcription`, `response_text` y luego el audio, sin estados). `auth_ok`
+responde con `protocol` y `features` (`vad`, `stream_tts`, `confirm`, `metrics`).
+
+| Cliente → servidor | Uso |
+|---|---|
+| `auth {token, deviceId, firmware?, protocol?, conversationId?}` | `token` es el del dispositivo o un pase del dashboard. Solo un pase (o la voz sin auth) puede fijar `conversationId` para seguir una conversación del chat |
+| `audio_start {sampleRate, format: "pcm16", vad?}` | Con `vad: true` el cliente manda audio continuo y el servidor decide dónde termina cada frase; sin `vad`, la frase va de `audio_start` a `audio_end` |
+| binario | PCM16 little-endian mono |
+| `audio_end`, `wake_word_detected`, `ping` | Igual que en v0 |
+| `confirm {decision: "approve" \| "reject"}` | Respuesta con botón a una acción que pide permiso |
+| `cancel` | Corta lo que el asistente esté pensando o diciendo |
+
+| Servidor → cliente | Uso |
+|---|---|
+| `state {state}` | `idle`, `listening`, `thinking` o `speaking`, para luces o pantalla |
+| `transcription {text}` | Lo que entendió (vacío si fue solo ruido: no hay respuesta) |
+| `conversation {id}` | Conversación guardada de este turno |
+| `response_delta {text}`, `response_text {text}` | Respuesta mientras se escribe y texto final |
+| `tool {id, name, status}`, `confirmation_required {tool, args}` | Herramientas y acciones que esperan permiso |
+| `audio_start {sampleRate, format}`, binario, `audio_end` | Audio de la respuesta, frase por frase: empieza a sonar mientras el modelo sigue escribiendo |
+| `audio_stop` | Dejar de reproducir ya: la persona habló encima (barge-in) |
+| `metrics {sttMs, firstTextMs, firstAudioMs, totalMs, sttChunks}` | Latencias del turno, medidas desde el fin del habla; también van al log |
+
+VAD del servidor (`vad.ts`): energía por tramos de 20 ms contra un piso de ruido adaptativo. Habla tras 60 ms
+de voz, pausa a los 350 ms de silencio (ahí se transcribe el trozo dicho, `VOICE_STT_CHUNK_MS`, 2000 por
+defecto, 0 lo apaga) y fin de frase a los 750 ms. Guarda 300 ms antes del inicio para no comerse la primera
+sílaba. Si la persona sigue hablando antes de que haya respuesta, lo nuevo se suma a lo anterior.
+
+Micrófono del dashboard: el navegador pide un pase con `POST /api/voice/session` (`{ticket, expiresAt,
+path}`; firma HMAC con el token de voz, válido 5 minutos, `ticket: null` si la voz corre con
+`VOICE_AUTH=off`) y abre `wss://<dashboard>/voice`, que nginx (o Vite en desarrollo) pasa al servidor de
+voz. Nunca ve el token de los dispositivos.
 
 ### 3.3 Núcleo del asistente (`packages/assistant`)
 
@@ -157,7 +193,8 @@ Publicación con imagen:
 | Ruta | Uso |
 |---|---|
 | `POST /api/chat` | `{ message, conversationId?, confirmation? }` (`message` hasta 8000 caracteres; `confirmation` es `approve` o `reject` para la acción que espera permiso). Responde `text/event-stream` |
-| `GET /api/conversations?channel=chat&limit=50` | Lista (más reciente primero) |
+| `GET /api/conversations?channel=chat\|voice&limit=50` | Lista (más reciente primero; sin `channel`, todas) |
+| `POST /api/voice/session` | Pase corto para el WebSocket de voz (ver *Protocolo de voz v1*); 501 sin voz configurada |
 | `GET /api/conversations/:id`, `DELETE /api/conversations/:id` | Historial para mostrar y borrado |
 | `GET /api/assistant/tools` | Herramientas con su decisión de la política |
 

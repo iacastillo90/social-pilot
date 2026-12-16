@@ -14,6 +14,7 @@
 #   cp .env.freellmapi.example .env.freellmapi   # completá ENCRYPTION_KEY
 #   docker compose --profile voice up --build voice
 #   endpoint: ws://localhost:${VOICE_HOST_PORT:-8790}
+#   micrófono del dashboard: botón en Asistente (pasa por nginx en /voice)
 #
 # Tokens: si no los definís en .env (DASHBOARD_TOKEN, MCP_HTTP_TOKEN,
 # VOICE_AUTH_TOKEN), cada servicio genera el suyo al primer arranque en el
@@ -178,6 +179,8 @@ services:
       LLM_BASE_URL: ${LLM_BASE_URL:-http://freellmapi:3001/v1}
       VOICE_PORT: 8790
       VOICE_AUTH_TOKEN: ${VOICE_AUTH_TOKEN:-}
+      # El micrófono del dashboard entra por nginx (/voice) desde la URL pública.
+      VOICE_ALLOWED_ORIGINS: ${VOICE_ALLOWED_ORIGINS:-${PUBLIC_URL:-http://localhost:${DASHBOARD_PORT:-8090}}}
       MCP_HTTP_URL: http://mcp-http:8788/mcp
       WHISPER_CPP_BIN: /opt/whisper/whisper-cli
       WHISPER_MODEL_PATH: /opt/whisper/models/ggml-base.bin

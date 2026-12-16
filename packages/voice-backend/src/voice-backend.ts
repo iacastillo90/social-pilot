@@ -20,7 +20,11 @@ export type RespondOptions = {
   /** Cancela el LLM y las herramientas en curso (barge-in o desconexión). */
   signal?: AbortSignal | undefined;
   /** Recibe el texto a medida que el modelo lo escribe. */
-  onText?: (delta: string) => void;
+  onText?: ((delta: string) => void) | undefined;
+  /** Herramientas y permisos del turno. */
+  onEvent?: ((event: TurnEvent) => void) | undefined;
+  /** Respuesta explícita (botón) a la acción que pidió permiso. */
+  confirmation?: 'approve' | 'reject' | undefined;
 };
 
 export type VoiceBackendDeps = {
@@ -109,9 +113,9 @@ export class VoiceBackend {
   }
 
   /** Transcribe PCM 16-bit mono que llega por WebSocket. */
-  async transcribeAudio(pcm: Buffer, sampleRate?: number): Promise<STTResult> {
+  async transcribeAudio(pcm: Buffer, sampleRate?: number, signal?: AbortSignal): Promise<STTResult> {
     if (!this.stt) throw new Error('El backend de voz no está inicializado.');
-    const result = await this.stt.transcribeBuffer(pcm, sampleRate ?? this.config.audio.sampleRate);
+    const result = await this.stt.transcribeBuffer(pcm, sampleRate ?? this.config.audio.sampleRate, signal);
     this.emit({ type: 'stt_result', result });
     return result;
   }
@@ -124,6 +128,7 @@ export class VoiceBackend {
       text: userText,
       conversationId: options.conversationId,
       createIfMissing: true,
+      ...(options.confirmation ? { confirmation: options.confirmation } : {}),
       signal: options.signal,
       stream: Boolean(options.onText),
       onEvent: (event) => this.forward(event, options),
@@ -133,6 +138,7 @@ export class VoiceBackend {
   }
 
   private forward(event: TurnEvent, options: RespondOptions): void {
+    options.onEvent?.(event);
     switch (event.type) {
       case 'text':
         options.onText?.(event.delta);

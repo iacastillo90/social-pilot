@@ -1,7 +1,7 @@
-import { loadConfig } from '@social-pilot/core';
+import { loadConfig, verifyAccessTicket } from '@social-pilot/core';
 import { VoiceBackend } from '@social-pilot/voice-backend';
 
-import { loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets } from './runtime.js';
+import { loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets, VOICE_TICKET_SUBJECT } from './runtime.js';
 import { createVoiceServer } from './server.js';
 
 async function main(): Promise<void> {
@@ -22,16 +22,30 @@ async function main(): Promise<void> {
     host: config.host,
     authToken: secrets.authToken,
     allowedOrigins: config.allowedOrigins,
-    processAudio: async (audio, session) => {
-      const result = await backend.transcribeAudio(audio, session.sampleRate);
+    sttChunkMs: config.sttChunkMs,
+    // El dashboard entra con un pase corto que firma la API con el mismo secreto.
+    ...(secrets.authToken
+      ? {
+          verifyTicket: (ticket: string) =>
+            verifyAccessTicket(secrets.authToken as string, ticket)?.sub === VOICE_TICKET_SUBJECT,
+        }
+      : {}),
+    processAudio: async (audio, session, { signal }) => {
+      const result = await backend.transcribeAudio(audio, session.sampleRate, signal);
       return result.text;
     },
-    // Una conversación por conexión: dos dispositivos nunca comparten historial.
-    respond: async (text, session, { signal }) => backend.respond(text, { conversationId: session.id, signal }),
+    // Una conversación por conexión (el dashboard puede seguir la del chat abierto).
+    respond: async (text, session, { signal, onText, onEvent, confirmation }) =>
+      backend.respond(text, { conversationId: session.conversationId, signal, onText, onEvent, confirmation }),
     speak: async (text, _session, options) => {
       await backend.synthesize(text, options);
     },
     onSessionEnd: (session) => backend.endConversation(session.id),
+    onMetrics: (m, session) =>
+      console.log(
+        `[voice-server] turno ${session.client}/${session.deviceId}: stt ${m.sttMs} ms (${m.sttChunks} trozos) · ` +
+          `primer texto ${m.firstTextMs ?? '-'} ms · primer audio ${m.firstAudioMs ?? '-'} ms · total ${m.totalMs} ms`,
+      ),
   });
 
   await server.start();

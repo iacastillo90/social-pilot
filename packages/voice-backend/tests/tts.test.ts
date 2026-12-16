@@ -71,6 +71,22 @@ describe("PiperTTS", () => {
     expect(tts.isActive()).toBe(false);
   });
 
+  it("dos sesiones hablan a la vez y cancelar una no corta la otra", async () => {
+    const binary = await writeFakePiper(dir, "sleep 0.2\nprintf '\\001\\002'");
+    const tts = create(binary);
+    const first = new AbortController();
+
+    const a = tts.speak("uno", { signal: first.signal });
+    const b = tts.speak("dos");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(tts.isActive()).toBe(true);
+    first.abort();
+
+    await expect(a).rejects.toThrow(/cancelada/);
+    await expect(b).resolves.toMatchObject({ bytes: 2 });
+    expect(tts.isActive()).toBe(false);
+  });
+
   it("falla con un error claro si falta el modelo", async () => {
     const binary = await writeFakePiper(dir, "printf '\\001'");
     const tts = createPiperTTS({

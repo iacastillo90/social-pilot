@@ -1,52 +1,113 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import type { RawData } from 'ws';
+import { isValidConversationId, type TurnEvent } from '@social-pilot/assistant';
 import { isOriginAllowed, safeTokenEqual } from '@social-pilot/core';
-import type { ClientMessage, DeviceSession, ServerMessage } from './protocol.js';
+
+import {
+  PROTOCOL_FEATURES,
+  PROTOCOL_VERSION,
+  type ClientMessage,
+  type DeviceSession,
+  type ServerMessage,
+  type TurnMetrics,
+  type VoiceState,
+} from './protocol.js';
+import { SpeechQueue } from './speech.js';
+import { ChunkedTranscriber } from './transcriber.js';
+import { EnergyVad, type VadOptions } from './vad.js';
 
 /** Formatos de audio que el servidor sabe decodificar hoy. */
 const SUPPORTED_FORMATS = ['pcm16'] as const;
 const MIN_SAMPLE_RATE = 8000;
 const MAX_SAMPLE_RATE = 48000;
 
-/** Opciones de un turno: `signal` se aborta si el dispositivo vuelve a hablar o se desconecta. */
+/** Opciones de un turno: `signal` se aborta si la persona vuelve a hablar o se desconecta. */
 export type TurnOptions = { signal: AbortSignal };
+
+export type RespondOptions = TurnOptions & {
+  /** Texto del modelo a medida que lo escribe (solo protocolo v1). */
+  onText?: (delta: string) => void;
+  /** Herramientas y permisos del turno (solo protocolo v1). */
+  onEvent?: (event: TurnEvent) => void;
+  /** Respuesta explícita a una acción que pidió permiso. */
+  confirmation?: 'approve' | 'reject';
+};
+
+export type SpeakOptions = {
+  signal: AbortSignal;
+  onChunk: (chunk: { pcm: Buffer; sampleRate: number }) => void;
+};
 
 export interface VoiceServerConfig {
   port: number;
   host?: string;
   /** Token compartido que el dispositivo envía en el mensaje `auth`. Sin token, no se valida (solo desarrollo). */
   authToken?: string | undefined;
+  /** Valida un pase de corta duración (el del dashboard); devuelve true si sirve. */
+  verifyTicket?: (ticket: string) => boolean;
   /**
    * Orígenes de navegador aceptados. El ESP32 no manda Origin y siempre entra;
    * una página web siempre lo manda, así que con la lista vacía ninguna entra.
    */
   allowedOrigins?: readonly string[];
-  /** Máximo de bytes acumulados por sesión (default 10 MB ≈ 5 min de PCM16 16 kHz). */
+  /** Máximo de bytes por frase (default 10 MB ≈ 5 min de PCM16 16 kHz). */
   maxAudioBytes?: number;
-  /** Transcribe el audio del turno. */
+  /** Duración máxima de una frase en modo VAD: pasado esto se da por terminada. */
+  maxUtteranceMs?: number;
+  /** Audio previo al inicio detectado que se incluye en la frase (para no cortar la primera sílaba). */
+  prerollMs?: number;
+  /** Trozo mínimo para transcribir mientras la persona habla; 0 transcribe todo al final. */
+  sttChunkMs?: number;
+  /** Ajustes del detector de voz. */
+  vad?: Omit<VadOptions, 'sampleRate'>;
+  /** Transcribe PCM16 mono; debe respetar `signal`. */
   processAudio?: (audio: Buffer, session: DeviceSession, options: TurnOptions) => Promise<string>;
-  /** Respuesta final en texto (LLM + herramientas); debe respetar `signal`. */
-  respond?: (text: string, session: DeviceSession, options: TurnOptions) => Promise<string>;
-  /** Se llama al cerrar la conexión, para liberar el estado de la sesión (p. ej. su historial). */
+  /** Respuesta en texto (LLM + herramientas); debe respetar `signal`. */
+  respond?: (text: string, session: DeviceSession, options: RespondOptions) => Promise<string>;
+  /** Se llama al cerrar la conexión, para liberar el estado de la sesión. */
   onSessionEnd?: (session: DeviceSession) => void;
-  /** Sintetiza la respuesta y transmite PCM 16-bit; `signal` cancela por barge-in. */
-  speak?: (
-    text: string,
-    session: DeviceSession,
-    options: {
-      signal: AbortSignal;
-      onChunk: (chunk: { pcm: Buffer; sampleRate: number }) => void;
-    },
-  ) => Promise<void>;
+  /** Sintetiza texto y transmite PCM 16-bit; `signal` cancela por barge-in. */
+  speak?: (text: string, session: DeviceSession, options: SpeakOptions) => Promise<void>;
+  /** Latencias de cada turno (para registrarlas). */
+  onMetrics?: (metrics: TurnMetrics, session: DeviceSession) => void;
 }
+
+type Utterance = {
+  /** Corta las transcripciones parciales si la frase se descarta. */
+  controller: AbortController;
+  transcriber: ChunkedTranscriber;
+  bytes: number;
+  startedAt: number;
+  /** El último corte en una pausa se mandó a transcribir. */
+  cutAtPause: boolean;
+};
 
 type SocketSession = {
   ws: WebSocket;
   session: DeviceSession;
-  audioBytes: number;
+  state: VoiceState;
+  /** El cliente manda audio continuo y el servidor decide cuándo termina cada frase. */
+  vadMode: boolean;
+  vad?: EnergyVad | undefined;
+  preroll: Buffer[];
+  prerollBytes: number;
+  utterance?: Utterance | undefined;
   /** Cancela el turno en curso: STT, LLM, herramientas y síntesis. */
   turn?: AbortController | undefined;
+  /** El turno en curso ya mandó audio. */
+  turnSpoke: boolean;
+  /** Lo que se transcribió en el turno en curso. */
+  turnText: string;
+  /**
+   * Frase de un turno que se cortó antes de hablar (la persona siguió
+   * hablando): se suma a la siguiente para no perderla.
+   */
+  carryText: string;
 };
+
+function now(): number {
+  return performance.now();
+}
 
 export class VoiceServer {
   private wss: WebSocketServer | null = null;
@@ -82,17 +143,31 @@ export class VoiceServer {
   }
 
   private handleConnection(ws: WebSocket): void {
+    const id = crypto.randomUUID();
     const session: DeviceSession = {
-      id: crypto.randomUUID(),
+      id,
       deviceId: '',
       authenticated: false,
+      client: 'device',
+      protocol: 0,
+      conversationId: id,
       audioBuffer: [],
       audioFormat: null,
       sampleRate: 16000,
       connectedAt: new Date().toISOString(),
     };
 
-    this.sessions.set(ws, { ws, session, audioBytes: 0 });
+    this.sessions.set(ws, {
+      ws,
+      session,
+      state: 'idle',
+      vadMode: false,
+      preroll: [],
+      prerollBytes: 0,
+      turnSpoke: false,
+      turnText: '',
+      carryText: '',
+    });
 
     ws.on('message', (data: RawData, isBinary: boolean) => {
       try {
@@ -129,11 +204,12 @@ export class VoiceServer {
 
     switch (msg.type) {
       case 'auth':
-        this.handleAuth(ws, msg.token, msg.deviceId);
+        this.handleAuth(ws, entry, msg);
         break;
       case 'wake_word_detected':
         if (!entry.session.authenticated) break;
         this.send(ws, { type: 'ready' });
+        this.setState(entry, 'listening');
         break;
       case 'audio_start':
         if (!entry.session.authenticated) break;
@@ -141,7 +217,23 @@ export class VoiceServer {
         break;
       case 'audio_end':
         if (!entry.session.authenticated) break;
-        void this.handleAudioEnd(ws, entry);
+        this.handleAudioEnd(ws, entry);
+        break;
+      case 'confirm':
+        if (!entry.session.authenticated || entry.session.protocol < 1) break;
+        if (msg.decision !== 'approve' && msg.decision !== 'reject') {
+          this.send(ws, { type: 'error', code: 'INVALID_DECISION', message: 'decision debe ser approve o reject' });
+          break;
+        }
+        this.interrupt(entry);
+        void this.runTurn(entry, { confirmation: msg.decision, speechEndAt: now() });
+        break;
+      case 'cancel':
+        if (!entry.session.authenticated) break;
+        this.interrupt(entry);
+        entry.carryText = '';
+        this.dropUtterance(entry);
+        this.setState(entry, entry.vadMode ? 'listening' : 'idle');
         break;
       case 'ping':
         this.send(ws, { type: 'pong' });
@@ -151,31 +243,49 @@ export class VoiceServer {
     }
   }
 
-  private handleAuth(ws: WebSocket, token: string, deviceId: string): void {
-    const entry = this.sessions.get(ws);
-    if (!entry) return;
+  private handleAuth(ws: WebSocket, entry: SocketSession, msg: Extract<ClientMessage, { type: 'auth' }>): void {
+    const token = typeof msg.token === 'string' ? msg.token : undefined;
+    const dashboard = token !== undefined && this.config.verifyTicket?.(token) === true;
+    const device = !dashboard && (!this.config.authToken || safeTokenEqual(this.config.authToken, token));
 
-    if (this.config.authToken && !safeTokenEqual(this.config.authToken, typeof token === 'string' ? token : undefined)) {
+    if (!dashboard && !device) {
       this.send(ws, { type: 'auth_error', reason: 'Token inválido' });
       ws.close(4001, 'auth_failed');
       return;
     }
 
-    entry.session.authenticated = true;
-    entry.session.deviceId = deviceId;
-    this.send(ws, { type: 'auth_ok', sessionId: entry.session.id });
+    const { session } = entry;
+    session.authenticated = true;
+    session.client = dashboard ? 'dashboard' : 'device';
+    session.deviceId = dashboard ? 'dashboard' : String(msg.deviceId ?? '').slice(0, 64);
+    session.protocol =
+      typeof msg.protocol === 'number' && Number.isInteger(msg.protocol) && msg.protocol > 0
+        ? Math.min(msg.protocol, PROTOCOL_VERSION)
+        : 0;
+    // Solo el dashboard (o cualquiera, si la voz corre sin auth en desarrollo) puede
+    // seguir una conversación existente: un dispositivo no lee otra cambiando el id.
+    if ((dashboard || !this.config.authToken) && typeof msg.conversationId === 'string' && isValidConversationId(msg.conversationId)) {
+      session.conversationId = msg.conversationId;
+    }
+
+    this.send(
+      ws,
+      session.protocol >= 1
+        ? { type: 'auth_ok', sessionId: session.id, protocol: session.protocol, features: PROTOCOL_FEATURES }
+        : { type: 'auth_ok', sessionId: session.id },
+    );
+    this.setState(entry, 'idle', true);
   }
 
-  /** Nuevo turno: corta el anterior (barge-in) y valida el formato antes de aceptar audio. */
-  private handleAudioStart(
-    ws: WebSocket,
-    entry: SocketSession,
-    msg: Extract<ClientMessage, { type: 'audio_start' }>,
-  ): void {
-    this.cancelTurn(entry);
-    entry.audioBytes = 0;
-    entry.session.audioBuffer = [];
+  /** Nuevo audio: corta lo que esté pasando (barge-in) y valida el formato. */
+  private handleAudioStart(ws: WebSocket, entry: SocketSession, msg: Extract<ClientMessage, { type: 'audio_start' }>): void {
+    this.interrupt(entry);
+    this.dropUtterance(entry);
     entry.session.audioFormat = null;
+    entry.vadMode = false;
+    entry.vad = undefined;
+    entry.preroll = [];
+    entry.prerollBytes = 0;
 
     if (!(SUPPORTED_FORMATS as readonly string[]).includes(msg.format)) {
       this.send(ws, {
@@ -197,72 +307,231 @@ export class VoiceServer {
 
     entry.session.audioFormat = msg.format;
     entry.session.sampleRate = rate;
+    entry.vad = new EnergyVad({ ...this.config.vad, sampleRate: rate });
+    entry.vadMode = entry.session.protocol >= 1 && msg.vad === true;
+    // Sin VAD del servidor, todo lo que llega es parte de la frase.
+    if (!entry.vadMode) this.startUtterance(entry, []);
+    this.setState(entry, 'listening');
   }
 
-  private cancelTurn(entry: SocketSession): void {
-    entry.turn?.abort();
-    entry.turn = undefined;
-  }
+  private handleAudioEnd(ws: WebSocket, entry: SocketSession): void {
+    const { utterance } = entry;
+    // En modo VAD, audio_end significa que el micrófono se apagó.
+    entry.vadMode = false;
+    entry.preroll = [];
+    entry.prerollBytes = 0;
 
-  private endSession(ws: WebSocket): void {
-    const entry = this.sessions.get(ws);
-    if (!entry) return;
-    this.cancelTurn(entry);
-    this.sessions.delete(ws);
-    try {
-      this.config.onSessionEnd?.(entry.session);
-    } catch (error) {
-      console.error('[VoiceServer] onSessionEnd error:', error instanceof Error ? error.message : error);
+    if (!utterance || utterance.bytes === 0) {
+      this.dropUtterance(entry);
+      if (entry.session.protocol >= 1 && entry.turn) return; // El micrófono se apagó mientras el asistente responde.
+      this.send(ws, { type: 'error', code: 'EMPTY_AUDIO', message: 'No hay audio para procesar' });
+      if (!entry.turn) this.setState(entry, 'idle');
+      return;
     }
+    this.endUtterance(entry, entry.vad?.silentSincePause ?? false);
   }
 
   private handleBinaryAudio(ws: WebSocket, chunk: Buffer): void {
     const entry = this.sessions.get(ws);
     // Sin un audio_start válido no se acepta audio.
-    if (!entry || !entry.session.authenticated || entry.session.audioFormat === null) return;
+    if (!entry || !entry.session.authenticated || entry.session.audioFormat === null || !entry.vad) return;
 
-    const max = this.config.maxAudioBytes ?? 10 * 1024 * 1024;
-    entry.audioBytes += chunk.length;
-    if (entry.audioBytes > max) {
-      this.send(ws, { type: 'error', code: 'AUDIO_TOO_LARGE', message: `Audio supera ${max} bytes` });
-      entry.session.audioBuffer = [];
-      return;
+    const events = entry.vad.push(chunk);
+    if (entry.utterance) this.appendAudio(ws, entry, chunk);
+    else if (entry.vadMode) this.pushPreroll(entry, chunk);
+
+    for (const event of events) {
+      if (event.type === 'speech_start' && entry.vadMode && !entry.utterance) {
+        // La persona empezó a hablar: si el asistente estaba pensando o hablando, se calla.
+        this.interrupt(entry, true);
+        const preroll = entry.preroll;
+        entry.preroll = [];
+        entry.prerollBytes = 0;
+        this.startUtterance(entry, preroll);
+        this.setState(entry, 'listening');
+      } else if (event.type === 'pause') {
+        if (entry.utterance) entry.utterance.cutAtPause = entry.utterance.transcriber.cut();
+      } else if (event.type === 'speech_end' && entry.vadMode && entry.utterance) {
+        this.endUtterance(entry, event.afterPause);
+      }
     }
 
-    entry.session.audioBuffer.push(chunk);
+    const maxMs = this.config.maxUtteranceMs ?? 30_000;
+    if (entry.vadMode && entry.utterance && now() - entry.utterance.startedAt > maxMs) {
+      this.endUtterance(entry);
+    }
   }
 
-  private async handleAudioEnd(ws: WebSocket, entry: SocketSession): Promise<void> {
-    const { session } = entry;
-    const audio = Buffer.concat(session.audioBuffer);
-    session.audioBuffer = [];
-
-    if (audio.length === 0) {
-      this.send(ws, { type: 'error', code: 'EMPTY_AUDIO', message: 'No hay audio para procesar' });
+  private appendAudio(ws: WebSocket, entry: SocketSession, chunk: Buffer): void {
+    const utterance = entry.utterance;
+    if (!utterance) return;
+    const max = this.config.maxAudioBytes ?? 10 * 1024 * 1024;
+    utterance.bytes += chunk.length;
+    if (utterance.bytes > max) {
+      this.send(ws, { type: 'error', code: 'AUDIO_TOO_LARGE', message: `Audio supera ${max} bytes` });
+      this.dropUtterance(entry);
+      // Sin VAD, el resto de esta frase se ignora hasta el próximo audio_start.
+      if (!entry.vadMode) entry.session.audioFormat = null;
       return;
     }
+    utterance.transcriber.append(chunk);
+  }
 
-    // Un turno por vez: todo lo que sigue se cancela con esta señal.
+  private pushPreroll(entry: SocketSession, chunk: Buffer): void {
+    const limit = Math.round((entry.session.sampleRate * 2 * (this.config.prerollMs ?? 300)) / 1000);
+    entry.preroll.push(chunk);
+    entry.prerollBytes += chunk.length;
+    while (entry.preroll.length > 1 && entry.prerollBytes - (entry.preroll[0]?.length ?? 0) >= limit) {
+      entry.prerollBytes -= entry.preroll.shift()?.length ?? 0;
+    }
+  }
+
+  private startUtterance(entry: SocketSession, preroll: Buffer[]): void {
+    const controller = new AbortController();
+    const { session } = entry;
+    const bytesPerMs = (session.sampleRate * 2) / 1000;
+    const transcriber = new ChunkedTranscriber({
+      signal: controller.signal,
+      minChunkBytes: Math.round((this.config.sttChunkMs ?? 2000) * bytesPerMs),
+      transcribe: (pcm, signal) => this.transcribe(pcm, session, signal),
+    });
+    entry.utterance = { controller, transcriber, bytes: 0, startedAt: now(), cutAtPause: false };
+    for (const chunk of preroll) {
+      entry.utterance.bytes += chunk.length;
+      transcriber.append(chunk);
+    }
+  }
+
+  private dropUtterance(entry: SocketSession): void {
+    entry.utterance?.controller.abort();
+    entry.utterance = undefined;
+  }
+
+  /**
+   * Fin de la frase. `silentTail`: desde la última pausa solo hubo silencio; si
+   * esa pausa ya mandó a transcribir lo anterior, la cola se descarta y la
+   * respuesta no espera una transcripción más.
+   */
+  private endUtterance(entry: SocketSession, silentTail = false): void {
+    const utterance = entry.utterance;
+    entry.utterance = undefined;
+    entry.vad?.reset();
+    if (!utterance) return;
+    if (silentTail && utterance.cutAtPause) utterance.transcriber.dropSegment();
+    void this.runTurn(entry, { utterance, speechEndAt: now() });
+  }
+
+  private transcribe(pcm: Buffer, session: DeviceSession, signal: AbortSignal): Promise<string> {
+    if (!this.config.processAudio) return Promise.reject(new Error('El reconocimiento de voz no está configurado.'));
+    return this.config.processAudio(pcm, session, { signal });
+  }
+
+  /**
+   * Un turno: transcribir, responder (con herramientas) y hablar. En v1 el
+   * texto llega en streaming y la voz empieza con la primera frase.
+   */
+  private async runTurn(
+    entry: SocketSession,
+    input: { utterance?: Utterance; confirmation?: 'approve' | 'reject'; speechEndAt: number },
+  ): Promise<void> {
+    const { ws, session } = entry;
+    const v1 = session.protocol >= 1;
+
     this.cancelTurn(entry);
     const turn = new AbortController();
     entry.turn = turn;
+    entry.turnText = '';
     const { signal } = turn;
-    const options: TurnOptions = { signal };
+    const { utterance } = input;
+    if (utterance) signal.addEventListener('abort', () => utterance.controller.abort(), { once: true });
+
+    const t0 = input.speechEndAt;
+    let firstText: number | null = null;
+    let firstAudio: number | null = null;
+    let sttChunks = 0;
+    this.setState(entry, 'thinking');
 
     try {
-      const text = this.config.processAudio
-        ? await this.config.processAudio(audio, session, options)
-        : `Transcripción simulada (${audio.length} bytes, ${session.audioFormat ?? 'pcm16'} @ ${session.sampleRate}Hz)`;
+      let text = '';
+      if (utterance) {
+        const result = await utterance.transcriber.finish();
+        text = result.text;
+        sttChunks = result.chunks;
+      }
       if (signal.aborted) return;
-      this.send(ws, { type: 'transcription', text, confidence: 0.9 });
+      const sttDone = now();
 
-      const response = this.config.respond
-        ? await this.config.respond(text, session, options)
-        : `Procesé tu mensaje: "${text}"`;
+      if (utterance && entry.carryText) text = `${entry.carryText} ${text}`.trim();
+      entry.carryText = '';
+      entry.turnText = text;
+
+      if (utterance) {
+        this.send(ws, { type: 'transcription', text, confidence: 0.9 });
+        if (!text) return; // Solo ruido: no hay nada que responder.
+      }
+      if (v1) this.send(ws, { type: 'conversation', id: session.conversationId });
+
+      if (!this.config.respond) throw new Error('El asistente no está configurado.');
+      const speak = this.config.speak;
+      const speech =
+        v1 && speak
+          ? new SpeechQueue({
+              speak: (sentence, options) => speak(sentence, session, options),
+              signal,
+              onAudioStart: (sampleRate) => {
+                firstAudio ??= now();
+                entry.turnSpoke = true;
+                this.send(ws, { type: 'audio_start', sampleRate, format: 'pcm16' });
+                this.setState(entry, 'speaking');
+              },
+              onChunk: (pcm) => {
+                if (ws.readyState === WebSocket.OPEN) ws.send(pcm);
+              },
+              onError: (error) => this.send(ws, { type: 'error', code: 'TTS_ERROR', message: error.message }),
+            })
+          : undefined;
+
+      const response = await this.config.respond(text, session, {
+        signal,
+        ...(input.confirmation ? { confirmation: input.confirmation } : {}),
+        ...(v1
+          ? {
+              onText: (delta: string) => {
+                if (signal.aborted || !delta) return;
+                firstText ??= now();
+                this.send(ws, { type: 'response_delta', text: delta });
+                speech?.push(delta);
+              },
+              onEvent: (event: TurnEvent) => {
+                if (!signal.aborted) this.forwardEvent(ws, event);
+              },
+            }
+          : {}),
+      });
       if (signal.aborted) return;
+      firstText ??= now();
       this.send(ws, { type: 'response_text', text: response });
 
-      if (this.config.speak) await this.streamSpeech(ws, response, session, signal);
+      if (speech) {
+        await speech.finish(response);
+        if (signal.aborted) return;
+        if (speech.audioStarted) this.send(ws, { type: 'audio_end' });
+      } else if (speak) {
+        await this.streamSpeech(entry, response, signal, () => {
+          firstAudio ??= now();
+        });
+        if (signal.aborted) return;
+      }
+
+      const metrics: TurnMetrics = {
+        sttMs: Math.round(sttDone - t0),
+        firstTextMs: Math.round(firstText - t0),
+        firstAudioMs: firstAudio === null ? null : Math.round(firstAudio - t0),
+        totalMs: Math.round(now() - t0),
+        sttChunks,
+      };
+      if (v1) this.send(ws, { type: 'metrics', ...metrics });
+      this.config.onMetrics?.(metrics, session);
     } catch (error) {
       if (signal.aborted) return;
       this.send(ws, {
@@ -271,12 +540,36 @@ export class VoiceServer {
         message: error instanceof Error ? error.message : String(error),
       });
     } finally {
-      if (entry.turn === turn) entry.turn = undefined;
+      if (entry.turn === turn) {
+        entry.turn = undefined;
+        entry.turnSpoke = false;
+        this.setState(entry, entry.vadMode ? 'listening' : 'idle');
+      }
     }
   }
 
-  /** Transmite la síntesis como `audio_start` → binario → `audio_end`, salvo que el turno se cancele. */
-  private async streamSpeech(ws: WebSocket, text: string, session: DeviceSession, signal: AbortSignal): Promise<void> {
+  private forwardEvent(ws: WebSocket, event: TurnEvent): void {
+    switch (event.type) {
+      case 'tool_call':
+        this.send(ws, { type: 'tool', id: event.id, name: event.tool, status: 'running' });
+        break;
+      case 'tool_result':
+        this.send(ws, { type: 'tool', id: event.id, name: event.tool, status: 'ok' });
+        break;
+      case 'tool_error':
+        this.send(ws, { type: 'tool', id: event.id, name: event.tool, status: 'error' });
+        break;
+      case 'confirmation_required':
+        this.send(ws, { type: 'confirmation_required', tool: event.tool, args: event.args });
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** Protocolo 0: la respuesta completa se sintetiza después de `response_text`. */
+  private async streamSpeech(entry: SocketSession, text: string, signal: AbortSignal, onFirstAudio: () => void): Promise<void> {
+    const { ws, session } = entry;
     const speak = this.config.speak;
     if (!speak) return;
     let audioStarted = false;
@@ -286,6 +579,8 @@ export class VoiceServer {
       if (!audioStarted) {
         this.send(ws, { type: 'audio_start', sampleRate, format: 'pcm16' });
         audioStarted = true;
+        entry.turnSpoke = true;
+        onFirstAudio();
       }
       if (ws.readyState === WebSocket.OPEN) ws.send(pcm);
     };
@@ -298,6 +593,44 @@ export class VoiceServer {
       }
     } finally {
       if (audioStarted && !signal.aborted) this.send(ws, { type: 'audio_end' });
+    }
+  }
+
+  /**
+   * La persona interrumpe: se corta el turno. Con `carry` (la persona siguió
+   * hablando, detectado por el VAD) y si el asistente todavía no había
+   * hablado, lo que dijo se suma a la próxima frase en vez de perderse.
+   */
+  private interrupt(entry: SocketSession, carry = false): void {
+    if (!entry.turn) return;
+    if (carry && !entry.turnSpoke && entry.turnText) entry.carryText = entry.turnText;
+    const spoke = entry.turnSpoke;
+    this.cancelTurn(entry);
+    if (spoke && entry.session.protocol >= 1) this.send(entry.ws, { type: 'audio_stop' });
+  }
+
+  private cancelTurn(entry: SocketSession): void {
+    entry.turn?.abort();
+    entry.turn = undefined;
+    entry.turnSpoke = false;
+  }
+
+  private setState(entry: SocketSession, state: VoiceState, force = false): void {
+    if (entry.session.protocol < 1 || (entry.state === state && !force)) return;
+    entry.state = state;
+    this.send(entry.ws, { type: 'state', state });
+  }
+
+  private endSession(ws: WebSocket): void {
+    const entry = this.sessions.get(ws);
+    if (!entry) return;
+    this.cancelTurn(entry);
+    this.dropUtterance(entry);
+    this.sessions.delete(ws);
+    try {
+      this.config.onSessionEnd?.(entry.session);
+    } catch (error) {
+      console.error('[VoiceServer] onSessionEnd error:', error instanceof Error ? error.message : error);
     }
   }
 

@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   bearerToken,
+  createAccessTicket,
+  verifyAccessTicket,
   isHostAllowed,
   isOriginAllowed,
   parseList,
@@ -101,5 +103,24 @@ describe("origin and host policy", () => {
     expect(isHostAllowed("attacker.example:8788", hosts)).toBe(false);
     expect(isHostAllowed(undefined, hosts)).toBe(false);
     expect(isHostAllowed("anything", [])).toBe(true);
+  });
+});
+
+describe("access tickets", () => {
+  it("accepts a fresh ticket signed with the same secret", () => {
+    const { ticket, expiresAt } = createAccessTicket("secret-123456789012", "dashboard", 60_000, 1_000);
+    expect(expiresAt).toBe(new Date(61_000).toISOString());
+    expect(verifyAccessTicket("secret-123456789012", ticket, 2_000)).toEqual({ sub: "dashboard", exp: 61_000 });
+  });
+
+  it("rejects expired, tampered or foreign tickets", () => {
+    const { ticket } = createAccessTicket("secret-123456789012", "dashboard", 60_000, 1_000);
+    expect(verifyAccessTicket("secret-123456789012", ticket, 61_000)).toBeUndefined();
+    expect(verifyAccessTicket("other-secret-0000000", ticket, 2_000)).toBeUndefined();
+    const [p, body, sig] = ticket.split(".");
+    const forged = Buffer.from(JSON.stringify({ sub: "dashboard", exp: 9e15 })).toString("base64url");
+    expect(verifyAccessTicket("secret-123456789012", `${p}.${forged}.${sig}`, 2_000)).toBeUndefined();
+    expect(verifyAccessTicket("secret-123456789012", `${p}.${body}`, 2_000)).toBeUndefined();
+    expect(verifyAccessTicket("secret-123456789012", undefined, 2_000)).toBeUndefined();
   });
 });
