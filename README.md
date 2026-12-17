@@ -29,7 +29,6 @@ apps/
 ├── dashboard/     # Dashboard web (React + Vite, diseño de mac-talento360-demo, tema claro/oscuro), servido por nginx en Docker
 firmware/
 ├── esp32/         # Firmware del asistente físico (ESP-IDF 5.3, ESP-SR, protocolo de voz v1)
-archive/           # Código retirado del workspace activo (capa de voz del navegador)
 scripts/
 ├── approve.ts     # CLI de aprobación humana
 docs/

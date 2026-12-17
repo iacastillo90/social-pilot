@@ -333,9 +333,8 @@ aprobado espera.
     token con el refresh token ante un 401 y guarda el nuevo. Mientras TikTok no audite la app solo puede
     publicar privado: `TIKTOK_PRIVACY=SELF_ONLY`.
   - WhatsApp: Cloud API `/{phone-number-id}/messages`, tipo `text`. Fuera de la ventana de 24 h desde el
-    último mensaje de la persona, WhatsApp exige plantillas aprobadas y cobra por conversación. Evolution API
-    (`packages/adapters/src/evolution`) usa el protocolo de WhatsApp Web, va contra sus términos y queda
-    **experimental**: no está conectada a la cola.
+    último mensaje de la persona, WhatsApp exige plantillas aprobadas y cobra por conversación. No se usa
+    el protocolo de WhatsApp Web (va contra sus términos).
 - **Telegram** (`packages/api/src/telegram.ts`): no publica. Con `TELEGRAM_BOT_TOKEN`,
   `TELEGRAM_ALLOWED_CHAT_IDS` y `TELEGRAM_ALLOWED_USER_IDS` (las dos listas son obligatorias) el bot avisa
   cada acción pendiente en texto plano con botones Aprobar y Rechazar. Una pulsación cuenta solo si viene de

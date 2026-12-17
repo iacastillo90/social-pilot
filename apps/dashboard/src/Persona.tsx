@@ -136,7 +136,7 @@ export function FormalProfileTab({ toast, persona, setPersona }: Props) {
             className="field-edit"
             onSubmit={(e) => {
               e.preventDefault();
-              save(i);
+              void save(i);
             }}
           >
             <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={i.kind === "summary" ? 5 : 2} autoFocus />

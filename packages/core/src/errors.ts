@@ -1,10 +1,3 @@
-export class NotImplementedError extends Error {
-  constructor(feature: string) {
-    super(`${feature} is not implemented yet`);
-    this.name = "NotImplementedError";
-  }
-}
-
 /** No existe lo pedido (acción, borrador, etc.): la API responde 404. */
 export class NotFoundError extends Error {
   override name = "NotFoundError";

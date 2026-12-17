@@ -133,7 +133,7 @@ export function createNetworkPublisherResolver(options: NetworkResolverOptions) 
       };
     }
 
-    // WhatsApp: siempre por la Cloud API oficial. Evolution API queda como experimental y no se usa aquí.
+    // WhatsApp: siempre por la Cloud API oficial.
     const phoneNumberId = pick(stored.phoneNumberId, env.WHATSAPP_PHONE_NUMBER_ID);
     const accessToken = pick(stored.accessToken, env.WHATSAPP_ACCESS_TOKEN);
     if (!phoneNumberId || !accessToken) return undefined;

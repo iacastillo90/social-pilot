@@ -15,7 +15,7 @@ Cambios en `packages/adapters/src`.
 - El token se carga desde el entorno o un archivo local fuera del repo. Nunca se loguea.
 - La publicación real solo ocurre al ejecutar una acción `approved`.
 - `FakeAdapter` es solo para tests.
-- `BrowserAdapter` permanece desactivado y lanza `NotImplementedError`.
+- No hay adaptador de navegador: nada publica imitando a una persona en la web.
 - Sin llamadas reales a LinkedIn en tests.
 
 ## Flujo

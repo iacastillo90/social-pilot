@@ -27,7 +27,3 @@ export interface OfficialApiAdapter {
   publishPost(input: PublishPostInput): Promise<PublishPostResult>;
 }
 
-export interface BrowserAdapter {
-  read(_target: string): Promise<never>;
-  act(_target: string): Promise<never>;
-}

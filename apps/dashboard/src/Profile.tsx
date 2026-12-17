@@ -149,7 +149,7 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
   }, [toast, replaceBlobUrls]);
 
   useEffect(() => {
-    loadAll();
+    void loadAll();
   }, [loadAll]);
 
   useEffect(
@@ -336,7 +336,7 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
           </div>
         </header>
         {isEditing ? (
-          <form onSubmit={(_e) => { _e.preventDefault(); saveField(field); }} className="field-edit">
+          <form onSubmit={(_e) => { _e.preventDefault(); void saveField(field); }} className="field-edit">
             <textarea
               value={editValue}
               onChange={(e) => setEditValue(e.target.value)}
@@ -477,7 +477,7 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
             <Save size={14} /> {desiredSaving ? "Guardando…" : "Guardar metas"}
           </button>
         } />
-        <form onSubmit={(e) => { e.preventDefault(); saveDesired(); }} className="desired-form">
+        <form onSubmit={(e) => { e.preventDefault(); void saveDesired(); }} className="desired-form">
           {desiredField("headline", "Titular", "Ej: Senior Software Architect · Distributed Systems")}
           {desiredField("about", "Acerca de", "Escribe tu resumen profesional...", true)}
           {desiredField("location", "Ubicación", "Ej: Santiago, Chile")}

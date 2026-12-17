@@ -1,30 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { NotImplementedError } from "@social-pilot/core";
-
-import { DEFAULT_LINKEDIN_API_VERSION, BrowserAdapterImpl, OfficialApiAdapterImpl } from "@social-pilot/adapters";
-
-describe("BrowserAdapter", () => {
-  describe("read", () => {
-    it("throws NotImplementedError (phase B is disabled)", async () => {
-      const adapter = new BrowserAdapterImpl();
-
-      await expect(adapter.read("https://linkedin.com")).rejects.toThrow(
-        new NotImplementedError("BrowserAdapter.read (phase B is disabled)"),
-      );
-    });
-  });
-
-  describe("act", () => {
-    it("throws NotImplementedError (phase B is disabled)", async () => {
-      const adapter = new BrowserAdapterImpl();
-
-      await expect(adapter.act("click button")).rejects.toThrow(
-        new NotImplementedError("BrowserAdapter.act (phase B is disabled)"),
-      );
-    });
-  });
-});
+import { DEFAULT_LINKEDIN_API_VERSION, OfficialApiAdapterImpl } from "@social-pilot/adapters";
 
 describe("OfficialApiAdapterImpl", () => {
   describe("publishPost", () => {
