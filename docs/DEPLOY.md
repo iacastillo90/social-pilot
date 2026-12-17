@@ -56,6 +56,11 @@ pilot.tudominio.com {
 Caddy pasa el WebSocket de `/voice` sin configuración extra. El panel ya manda su propia CSP,
 `X-Frame-Options`, `Referrer-Policy` y `Permissions-Policy` desde nginx.
 
+nginx además limita cada IP a 10 peticiones por segundo a `/api/` (ráfagas de hasta 40), una apertura de
+voz por segundo y 30 conexiones a la vez; al pasarse responde 429. Toma la IP real de `X-Forwarded-For`
+solo cuando la petición viene de una red privada, como Caddy en la misma máquina. Si pones otro proxy
+delante, que mande esa cabecera.
+
 Levantá el proyecto:
 
 ```bash

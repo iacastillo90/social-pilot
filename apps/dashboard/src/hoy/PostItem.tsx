@@ -168,8 +168,8 @@ export function PostItem({ action, config, name, first, onDecide, onEdited, toas
   useEffect(() => {
     if (!first || editing) return;
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement;
-      if (e.metaKey || e.ctrlKey || e.altKey || t.closest("input, textarea, select, [contenteditable=true]")) return;
+      const typing = e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable=true]");
+      if (e.metaKey || e.ctrlKey || e.altKey || typing) return;
       const k = e.key.toLowerCase();
       if (pending && k === "a") onDecide("approve");
       if (pending && !isMessage && k === "e") {

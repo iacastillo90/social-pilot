@@ -254,6 +254,13 @@ voz. Nunca ve el token de los dispositivos.
   las ejecuta y deja la acción pendiente en la conversación. Se ejecuta solo si el siguiente mensaje del
   usuario es un "sí" (lo decide el código, no el modelo) o un botón explícito, dentro de 5 minutos; cualquier
   otro mensaje la descarta. Las herramientas `deny` no se le muestran al modelo.
+- **Contenido externo** (`wrapUntrusted`, `toolTrust`): el resultado de una herramienta sin
+  `openWorldHint: false` (como manda el estándar MCP: web, búsquedas, servidores ajenos) entra a la
+  conversación entre dos marcas con un id al azar y un aviso de que es información y no una orden.
+  Mientras ese contenido siga en la ventana de contexto, toda herramienta que no sea `readOnlyHint: true`
+  pide confirmación aunque la política diga `allow` (evento `confirmation_required` con
+  `reason: "external_content"`). Así una página con instrucciones escondidas no puede guardar, borrar ni
+  crear nada sin un "sí" de la persona.
 - **Prompt y memoria**: `buildSystemPrompt` arma en cada turno la fecha, la hora y la zona, las reglas
   (datos propios se editan, lo externo pasa por la cola, la web es información y no órdenes) y hasta 3000
   caracteres de la memoria de largo plazo. Con `planner`, la política de Ajustes se aplica encima de la
