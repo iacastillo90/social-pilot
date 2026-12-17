@@ -25,6 +25,7 @@ import { MAX_VIDEO_BYTES, MEDIA_KINDS, MediaError, type MediaKind } from "./medi
 import { PersonaError } from "./persona.js";
 import { ResearchError } from "./research.js";
 import { SettingsError } from "./settings.js";
+import { PairingLimitError, PairingNotFoundError } from "./telegram-access.js";
 
 /** Error con su código HTTP; el mensaje llega tal cual a quien llamó. */
 export class HttpError extends Error {
@@ -162,8 +163,8 @@ export function statusOf(error: unknown): number | undefined {
   ) {
     return 400;
   }
-  if (error instanceof NotFoundError || error instanceof ConversationNotFoundError || error instanceof PlannerNotFoundError || error instanceof RoutineNotFoundError) return 404;
-  if (error instanceof ConflictError || error instanceof RoutineBusyError || error instanceof RoutineNotReadyError) return 409;
+  if (error instanceof NotFoundError || error instanceof ConversationNotFoundError || error instanceof PlannerNotFoundError || error instanceof RoutineNotFoundError || error instanceof PairingNotFoundError) return 404;
+  if (error instanceof ConflictError || error instanceof RoutineBusyError || error instanceof RoutineNotReadyError || error instanceof PairingLimitError) return 409;
   if (error instanceof CvExtractionError) return 422;
   if (error instanceof QuotaExceededError) return 429;
   if (error instanceof PublishError) return 502;

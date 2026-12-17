@@ -267,7 +267,7 @@ export const ASSISTANT_TOOLS = {
     },
   ),
   memory_search: tool(
-    "Search everything you know about the user: memories, notes, the daily journal and past chat and voice conversations. Use it before saying you don't remember something. Cite what you use with its date and channel (e.g. 'el 10 de diciembre, por voz').",
+    "Search everything you know about the user: memories, notes, the daily journal and past chat, Telegram and voice conversations. Use it before saying you don't remember something. Cite what you use with its date and channel (e.g. 'el 10 de diciembre, por voz').",
     {
       query: z.string().min(1).max(300).describe("Palabras clave, no una pregunta entera"),
       kinds: z.array(z.enum(MEMORY_KINDS)).max(4).optional().describe("fact, journal, note o conversation; sin esto busca en todo"),

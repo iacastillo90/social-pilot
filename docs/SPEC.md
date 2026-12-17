@@ -248,7 +248,7 @@ voz. Nunca ve el token de los dispositivos.
   OpenRouter y cualquier otro, incluido Ollama en `/v1`). Soporta herramientas y streaming por SSE, y
   cancela con `AbortSignal`.
 - **Conversaciones guardadas** en `<storageDir>/conversations/<id>.json` con un índice para listarlas.
-  Canal `chat`, `voice` o `routine` (las corridas de rutinas y tareas en segundo plano); el modelo ve los últimos 40 mensajes y se guardan hasta 400, siempre cortando por
+  Canal `chat`, `voice`, `telegram` o `routine` (las corridas de rutinas y tareas en segundo plano); el modelo ve los últimos 40 mensajes y se guardan hasta 400, siempre cortando por
   turnos completos. Se conservan las 500 más recientes. Los ids se validan antes de tocar el disco.
 - **Turno cancelable** (`runTurn`): hasta 5 rondas de herramientas; si el turno falla o se cancela, la
   conversación vuelve a como estaba y no se guarda nada.
@@ -303,7 +303,7 @@ voz. Nunca ve el token de los dispositivos.
 | Ruta | Uso |
 |---|---|
 | `POST /api/chat` | `{ message, conversationId?, confirmation? }` (`message` hasta 8000 caracteres; `confirmation` es `approve` o `reject` para la acción que espera permiso). Responde `text/event-stream` |
-| `GET /api/conversations?channel=chat\|voice\|routine&limit=50` | Lista (más reciente primero; sin `channel`, todas menos las de rutinas) |
+| `GET /api/conversations?channel=chat\|voice\|telegram\|routine&limit=50` | Lista (más reciente primero; sin `channel`, todas menos las de rutinas) |
 | `POST /api/voice/session` | Pase corto para el WebSocket de voz (ver *Protocolo de voz v1*); 501 sin voz configurada |
 | `GET /api/conversations/:id`, `DELETE /api/conversations/:id` | Historial para mostrar y borrado |
 | `GET /api/assistant/tools` | Herramientas con su decisión efectiva (`decision`) y la recomendada (`defaultDecision`) |
@@ -441,9 +441,31 @@ aprobado espera.
     bajos; el idioma como `es` o `es_AR`; cada valor sin saltos de línea. Si el texto libre falla por la
     ventana (código 131047) o la plantilla no existe en ese idioma (códigos 132xxx), el error dice qué hacer.
     No se usa el protocolo de WhatsApp Web (va contra sus términos).
-- **Telegram** (`packages/api/src/telegram.ts`): no publica. Con `TELEGRAM_BOT_TOKEN`,
-  `TELEGRAM_ALLOWED_CHAT_IDS` y `TELEGRAM_ALLOWED_USER_IDS` (las dos listas son obligatorias) el bot avisa
-  cada acción pendiente en texto plano con botones Aprobar y Rechazar. Una pulsación cuenta solo si viene de
-  un usuario permitido en un chat permitido y si el prefijo del hash del botón coincide con la acción actual;
-  entonces decide con el hash completo y queda auditada como "<nombre> (Telegram)". Los avisos se cierran
-  cuando la acción se decide en cualquier canal. Estado en `<storageDir>/telegram-state.json`.
+- **Telegram** (`packages/api/src/telegram.ts`): no publica. Hace dos cosas con `TELEGRAM_BOT_TOKEN`:
+  - **Aprobaciones**: con `TELEGRAM_ALLOWED_CHAT_IDS` y `TELEGRAM_ALLOWED_USER_IDS` (van juntas: una sola es
+    un error de configuración) el bot avisa cada acción pendiente en texto plano con botones Aprobar y
+    Rechazar. Una pulsación cuenta solo si viene de un usuario permitido en un chat permitido y si el prefijo
+    del hash del botón coincide con la acción actual; entonces decide con el hash completo y queda auditada
+    como "<nombre> (Telegram)". Los avisos se cierran cuando la acción se decide en cualquier canal.
+  - **Conversación**: en un chat privado, un usuario de `TELEGRAM_ALLOWED_USER_IDS` o una cuenta emparejada
+    habla con el mismo asistente del chat (canal `telegram`, misma memoria, herramientas y política; el
+    prompt le pide texto sin markdown). Cada chat tiene su conversación hasta `/nueva`; `/ayuda` explica qué
+    hace. Las respuestas van en texto plano, cortadas en mensajes de 4000 caracteres, con "escribiendo…"
+    mientras tanto; los turnos de un chat van de a uno y se aceptan hasta 3 en espera. Lo que pide
+    confirmación llega con botones Sí y No cuyo dato lleva el prefijo del id de la llamada pendiente: solo
+    valen en ese chat, para esa persona y mientras esa confirmación siga pendiente. En grupos el bot no
+    conversa. Un error del modelo se registra y al chat solo llega "No pude responder esta vez".
+  - **Emparejamiento** (`telegram-access.ts`, idea de OpenClaw): quien escribe en privado sin permiso recibe
+    una sola vez un código de 8 caracteres (`ABCD-2345`, sin letras ni números ambiguos) que vence en una
+    hora; hay como mucho 20 solicitudes abiertas y 20 cuentas emparejadas. La persona lo aprueba en **Ajustes
+    > Telegram**. Emparejar da acceso al chat, no a los botones de aprobación. Guardado en
+    `<storageDir>/telegram-access.json` (nombre limpio de caracteres de control y cortado a 60).
+
+  Estado del bot (offset, avisos y conversación de cada chat) en `<storageDir>/telegram-state.json`.
+
+  | Ruta | Uso |
+  |---|---|
+  | `GET /api/telegram` | `{enabled, approvals, chat, error?, requests, paired}`; cada solicitud trae `display` con el código formateado |
+  | `POST /api/telegram/pairing` | `{code}` (con o sin guion, en cualquier caja) empareja la cuenta; 404 si no existe o venció |
+  | `DELETE /api/telegram/pairing/:code` | Descarta una solicitud |
+  | `DELETE /api/telegram/paired/:userId` | Quita una cuenta: deja de conversar al instante |

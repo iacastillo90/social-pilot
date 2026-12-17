@@ -38,6 +38,7 @@ import type { MediaStore } from "../media.js";
 import { createPersonaService } from "../persona.js";
 import { createResearcher, type ResearchDeps } from "../research.js";
 import { createSettings } from "../settings.js";
+import type { TelegramAccessStore, TelegramStatus } from "../telegram-access.js";
 import type { VoiceSessionIssuer } from "../voice.js";
 
 export type ApiDependencies = {
@@ -104,6 +105,11 @@ export type ApiDependencies = {
    * configurado arman el motor de rutinas; sin esto, /api/routines responde 501.
    */
   routines?: { store: RoutineStore; runs: RoutineRunLog; proactivity: ProactivityStore } | undefined;
+  /**
+   * Telegram: quién puede conversar con el bot y cómo está configurado. Sin
+   * esto, /api/telegram responde 501.
+   */
+  telegram?: { access: TelegramAccessStore; status: TelegramStatus } | undefined;
   /** Solo para tests: el reloj del motor de rutinas. */
   now?: (() => Date) | undefined;
 };
@@ -261,6 +267,11 @@ export function createApiContext(deps: ApiDependencies) {
     return { engine: routineEngine, ...deps.routines };
   }
 
+  function requireTelegram(): { access: TelegramAccessStore; status: TelegramStatus } {
+    if (!deps.telegram) throw new HttpError(501, "Telegram not configured");
+    return deps.telegram;
+  }
+
   function requireChat(): { assistant: Assistant; conversations: ConversationRepository } {
     if (!assistant || !deps.conversations) throw new HttpError(501, "Chat not configured");
     return { assistant, conversations: deps.conversations };
@@ -312,7 +323,10 @@ export function createApiContext(deps: ApiDependencies) {
     requireChat,
     requireConnectors,
     requireRoutines,
+    requireTelegram,
     routineEngine,
+    /** El asistente y sus conversaciones, si hay chat: los usa el bot de Telegram. */
+    chat: assistant && deps.conversations ? { assistant, conversations: deps.conversations } : undefined,
     assertPostImage,
     assertPostVideo,
     connectedNetworks,

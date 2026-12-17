@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUp, CircleAlert, CircleCheck, LoaderCircle, MessageSquarePlus, Mic, MicOff, ShieldQuestion, Square, Trash2 } from "lucide-react";
+import { ArrowUp, CircleAlert, CircleCheck, LoaderCircle, MessageSquarePlus, Mic, MicOff, Send, ShieldQuestion, Square, Trash2 } from "lucide-react";
 
 import { api, ApiError, type Action, type ChatMessageView, type ChatRequest, type ChatToolView, type ConversationSummary } from "./api";
 import { applyChatEvent, applyVoiceMessage, EMPTY_CHAT, fromConversation, startTurn, toolLabel, type ChatState } from "./chat-state";
@@ -223,6 +223,7 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
               <a href={`#/asistente/${c.id}`} aria-current={c.id === state.conversationId ? "page" : undefined}>
                 <b>
                   {c.channel === "voice" && <Mic size={13} aria-label="Por voz" />}
+                  {c.channel === "telegram" && <Send size={13} aria-label="Por Telegram" />}
                   {c.title || "Sin título"}
                 </b>
                 <small>{new Date(c.updatedAt).toLocaleString("es", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small>

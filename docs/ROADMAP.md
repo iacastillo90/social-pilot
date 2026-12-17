@@ -170,3 +170,15 @@ publica ni envía nada: lo que escribe hacia afuera sigue pasando por la cola de
 - **Tareas en segundo plano**: "investigá esto y avisame" corre aparte con las mismas reglas.
 - **Revisión periódica**: avisa tareas vencidas y eventos que empiezan pronto, aunque no haya LLM.
 - **Horas de silencio**: lo que llega de noche se guarda y aparece (y se dice por voz) cuando terminan.
+
+## Chat por Telegram
+
+Estado: **hecha, probada con la Bot API simulada**. El mismo asistente del panel se usa desde Telegram,
+con la idea de emparejamiento de OpenClaw para que un desconocido no entre por escribirle al bot.
+
+- Chat privado con memoria, herramientas y política compartidas (canal `telegram`); las confirmaciones
+  llegan con botones Sí y No que solo valen para esa confirmación.
+- Quien escribe por primera vez recibe un código que vence en una hora; se aprueba o descarta en
+  **Ajustes > Telegram**, donde también se quitan cuentas.
+- Emparejar da acceso al chat; aprobar publicaciones sigue reservado a las listas del servidor.
+- Falta probarlo con un bot real (token de @BotFather).

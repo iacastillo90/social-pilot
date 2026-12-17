@@ -1,6 +1,6 @@
 # social-pilot
 
-**Estado**: Fases 1 a 6 del [roadmap](docs/ROADMAP.md) implementadas. Publicación en LinkedIn, Facebook, Instagram y TikTok, y mensajes de WhatsApp, con servidor MCP (stdio y HTTP), API HTTP, dashboard web y Docker, con cupos, auditoría, cola de aprobación humana (dashboard, CLI, botón del dispositivo o Telegram) y adapters oficiales. Asistente general (chat de texto y voz) con organizador de tareas, recordatorios, agenda, notas y memoria, y búsqueda web. La voz corre en Docker (perfil `voice`: WebSocket, whisper.cpp, LLM con herramientas MCP y Piper). El firmware del ESP32-S3 vive en [`firmware/esp32`](firmware/esp32/README.md): compila en CI y falta probarlo en el equipo.
+**Estado**: Fases 1 a 6 del [roadmap](docs/ROADMAP.md) implementadas. Publicación en LinkedIn, Facebook, Instagram y TikTok, y mensajes de WhatsApp, con servidor MCP (stdio y HTTP), API HTTP, dashboard web y Docker, con cupos, auditoría, cola de aprobación humana (dashboard, CLI, botón del dispositivo o Telegram) y adapters oficiales. Asistente general (chat de texto, Telegram y voz) con organizador de tareas, recordatorios, agenda, notas y memoria, y búsqueda web. La voz corre en Docker (perfil `voice`: WebSocket, whisper.cpp, LLM con herramientas MCP y Piper). El firmware del ESP32-S3 vive en [`firmware/esp32`](firmware/esp32/README.md): compila en CI y falta probarlo en el equipo.
 
 ## Qué es
 
@@ -130,6 +130,7 @@ En **Ajustes** puedes cargar:
 - **Perfil**: subí tu CV (PDF/DOCX/texto), fotos de perfil e imágenes para posts. El CV se extrae a un perfil con fuente y fecha por dato, que podés corregir. Compará tu perfil actual contra el que querés proyectar y aplicá las sugerencias (titular, about, habilidades) que elijas. Los materiales se guardan en disco o en MinIO (`MINIO_ENDPOINT` en `.env`).
 - **Primeros pasos**: una guía de cuatro pasos (nombre, LinkedIn, asistente, primera decisión) que se oculta sola al completarse o con *Ocultar*.
 - **Conectores**: en **Ajustes > Conectores** se suman servidores MCP externos (calendario, correo, Notion, GitHub…) con su URL y un token opcional, que se guarda cifrado. Cada herramienta tiene su permiso: *La usa sola* (lo recomendado para lo que solo lee), *Pasa por tu aprobación* (lo recomendado para lo que crea, envía o borra: aparece en **Hoy** con cada dato completo y **Aprobar y ejecutar**) o *No la usa*. Lo mismo vale en el chat y en la voz.
+- **Telegram**: con `TELEGRAM_BOT_TOKEN` el bot conversa con el mismo asistente en un chat privado. Quien le escribe por primera vez recibe un código (`ABCD-2345`, vence en una hora) que aprobás en **Ajustes > Telegram**; ahí también ves y quitás las cuentas emparejadas. Lo que pide confirmación llega con botones Sí y No, y `/nueva` empieza otra conversación. Los botones para aprobar publicaciones siguen siendo solo para `TELEGRAM_ALLOWED_USER_IDS` en `TELEGRAM_ALLOWED_CHAT_IDS`.
 - **Ajustes**: Conexiones, Asistente (LLM y permisos de cada herramienta: sin preguntar, pedir confirmación o no usar), Conectores, General (tu nombre y el tema), Actividad (auditoría) y Límites (cupos).
 
 API usada por estas vistas, además de las existentes: `PUT /api/actions/:id` (editar una acción pendiente, con el hash que viste), `reason` opcional en `POST /api/actions/:id/reject`, y `POST /api/drafts/:id/done` o `/undone`. La auditoría registra `actor` (quién decidió), `reason` y el resultado `edited`. Para programar: `scheduledFor` opcional (ISO 8601 con zona) en `POST /api/actions/:id/approve`, y `POST /api/actions/:id/unschedule` para quitarle la hora a una programada (sigue aprobada y vuelve a Hoy). `GET /api/config` agrega `assistantConfigured`. La API revisa las programadas cada 30 segundos; cámbialo con `SOCIAL_PILOT_SCHEDULER_MS`.
@@ -155,7 +156,7 @@ corepack pnpm start:mcp:http   # servidor MCP por Streamable HTTP en http://127.
 | Instagram | ✅ Graph API | Cuenta profesional, imagen obligatoria. Meta descarga la imagen de un enlace firmado de 1 h: requiere `PUBLIC_URL` https. |
 | TikTok | ✅ Content Posting API | Video hasta 64 MB. Sin auditoría de TikTok solo publica privado (`TIKTOK_PRIVACY=SELF_ONLY`). |
 | WhatsApp | ✅ Cloud API oficial | Mensajes de texto o con plantilla aprobada, siempre con aprobación. Fuera de 24 h exige plantilla (en Hoy, **Usar una plantilla aprobada**) y cobra por conversación. El adapter de Evolution API (Baileys, no oficial) queda **experimental** y no se usa. |
-| Telegram | ✅ Bot API | No publica: aprueba o rechaza lo pendiente con botones. Solo usuarios y chats permitidos. |
+| Telegram | ✅ Bot API | No publica: conversás con el asistente en privado (cuentas nuevas entran con un código que aprobás en el panel) y, con usuarios y chats permitidos, aprobás o rechazás lo pendiente con botones. |
 
 Las redes nuevas se probaron con APIs simuladas; la primera prueba real necesita credenciales propias (ver `docs/SPEC.md`, sección 5).
 

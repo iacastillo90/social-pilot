@@ -3,7 +3,7 @@ import http from "node:http";
 
 import { z } from "zod";
 
-import type { RoutineEngine } from "@social-pilot/assistant";
+import type { Assistant, ConversationRepository, RoutineEngine } from "@social-pilot/assistant";
 import { bearerToken, safeTokenEqual, type Logger } from "@social-pilot/core";
 
 import { HttpError, send, statusOf, type Route, type RouteRequest } from "./http.js";
@@ -18,6 +18,7 @@ import { publicRoutes } from "./routes/public.js";
 import { routineRoutes } from "./routes/routines.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { systemRoutes } from "./routes/system.js";
+import { telegramRoutes } from "./routes/telegram.js";
 
 export { CLIENT_HEADER } from "./http.js";
 export { withMediaImages, type ApiDependencies } from "./routes/context.js";
@@ -31,12 +32,19 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
   return createApi(deps).handler;
 }
 
-/** Servidor HTTP de la API. `routines` es el motor que el programador de main hace correr. */
-export type ApiServer = http.Server & { routines: RoutineEngine | undefined };
+/**
+ * Servidor HTTP de la API. `routines` es el motor que el programador de main
+ * hace correr; `chat`, el asistente que también atiende el bot de Telegram.
+ */
+export type ApiServer = http.Server & {
+  routines: RoutineEngine | undefined;
+  chat: { assistant: Assistant; conversations: ConversationRepository; ready: () => Promise<boolean> } | undefined;
+};
 
 export function createApiServer(deps: ApiDependencies): ApiServer {
   const { handler, ctx } = createApi(deps);
-  return Object.assign(http.createServer(handler), { routines: ctx.routineEngine });
+  const chat = ctx.chat ? { ...ctx.chat, ready: deps.llm ? async () => true : ctx.assistantConfigured } : undefined;
+  return Object.assign(http.createServer(handler), { routines: ctx.routineEngine, chat });
 }
 
 function createApi(deps: ApiDependencies): { handler: http.RequestListener; ctx: ReturnType<typeof createApiContext> } {
@@ -52,6 +60,7 @@ function createApi(deps: ApiDependencies): { handler: http.RequestListener; ctx:
     settingsRoutes(ctx),
     connectorRoutes(ctx),
     routineRoutes(ctx),
+    telegramRoutes(ctx),
     draftRoutes(ctx),
     actionRoutes(ctx),
     chatRoutes(ctx),
@@ -116,4 +125,5 @@ export * from "./auth.js";
 export * from "./public-media.js";
 export * from "./voice.js";
 export * from "./telegram.js";
+export * from "./telegram-access.js";
 export * from "./token-expiry.js";
