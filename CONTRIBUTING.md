@@ -66,7 +66,7 @@ feat: implementar verificación de cupos por día
 corepack pnpm test
 
 # Con cobertura
-corepack pnpm test --coverage
+corepack pnpm test:coverage   # la CI exige el piso de vitest.config.ts
 
 # Ver tests específicos
 corepack pnpm test --testNamePattern "nombre del test"

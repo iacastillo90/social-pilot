@@ -4,7 +4,6 @@ import {
   createApprovalsStore,
   createAuditLog,
   createQuotaStore,
-  NotImplementedError,
 } from "../packages/core/src/index.js";
 
 const USAGE = `Usage: corepack pnpm run approve <command> [actionId]
@@ -81,10 +80,6 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (error) {
-  if (error instanceof NotImplementedError) {
-    console.error(`Not available yet: ${error.message}`);
-  } else {
-    console.error(error);
-  }
+  console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 }

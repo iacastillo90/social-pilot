@@ -62,7 +62,7 @@ chat comparten el núcleo `packages/assistant`: un solo cliente LLM, conversacio
 política de acciones. El chat (vista **Asistente**) responde en streaming por SSE, muestra las herramientas
 que usa, y los borradores que crea se aprueban o rechazan ahí mismo contra la cola real. Publicar pide un
 botón explícito o un "sí". El micrófono del dashboard (botón en **Asistente**) usa el mismo WebSocket con
-un pase de 5 minutos; la capa de voz anterior del navegador queda archivada en `archive/voice`.
+un pase de 5 minutos. La capa de voz anterior del navegador se retiró en la fase 3 de limpieza; queda en el historial de git.
 
 Objetivo: hablar con el asistente desde el dashboard.
 

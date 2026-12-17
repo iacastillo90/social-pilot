@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "reac
 import { ArrowDown, ArrowUp, Check, Copy, FileText, Film, Image, PenLine, Plus, Save, Trash2, type LucideIcon } from "lucide-react";
 
 import { api, ApiError, type MediaAsset, type MediaKind, type Profile, type ProfileFieldName, type ProfileSuggestion } from "./api";
-import { FormalProfileTab, PersonaGate, PlanTab, SourcesTab } from "./Persona";
+import { PersonaGate } from "./Persona";
+import { FormalProfileTab } from "./persona/FormalProfileTab";
+import { PlanTab } from "./persona/PlanTab";
+import { SourcesTab } from "./persona/SourcesTab";
 import { BrandMark, Empty, Loading, PageHeader, Pill, type ToastFn } from "./ui";
 
 const PROFILE_TABS = [
@@ -149,7 +152,7 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
   }, [toast, replaceBlobUrls]);
 
   useEffect(() => {
-    loadAll();
+    void loadAll();
   }, [loadAll]);
 
   useEffect(
@@ -336,7 +339,7 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
           </div>
         </header>
         {isEditing ? (
-          <form onSubmit={(_e) => { _e.preventDefault(); saveField(field); }} className="field-edit">
+          <form onSubmit={(_e) => { _e.preventDefault(); void saveField(field); }} className="field-edit">
             <textarea
               value={editValue}
               onChange={(e) => setEditValue(e.target.value)}
@@ -477,7 +480,7 @@ function MaterialsView({ toast }: { toast: ToastFn }) {
             <Save size={14} /> {desiredSaving ? "Guardando…" : "Guardar metas"}
           </button>
         } />
-        <form onSubmit={(e) => { e.preventDefault(); saveDesired(); }} className="desired-form">
+        <form onSubmit={(e) => { e.preventDefault(); void saveDesired(); }} className="desired-form">
           {desiredField("headline", "Titular", "Ej: Senior Software Architect · Distributed Systems")}
           {desiredField("about", "Acerca de", "Escribe tu resumen profesional...", true)}
           {desiredField("location", "Ubicación", "Ej: Santiago, Chile")}

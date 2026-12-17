@@ -91,7 +91,7 @@ Alcance:
 - Implementar `OfficialApiAdapter.publishPost` con OAuth de miembro y scope `w_member_social`.
 - Cargar token desde entorno o archivo local fuera del repo; nunca loguearlo.
 - Llamar a la API oficial solo desde la ejecución de una acción `approved`.
-- Mantener `FakeAdapter` para tests y `BrowserAdapter` desactivado.
+- Mantener `FakeAdapter` para tests. No hay automatización de navegador: solo APIs oficiales.
 - Implementar refresh token automático en 401 y backoff en 429.
 
 Criterios de aceptación:
@@ -193,8 +193,8 @@ del token al recibir 401.
 ### A4 — WhatsApp — Cloud API oficial hecha en código, probada con APIs simuladas
 
 Envío por la Cloud API oficial en `packages/adapters/src/networks/whatsapp.ts`, con borrador, aprobación
-humana y cupo `whatsapp_message`. El adaptador Evolution (`packages/adapters/src/evolution`) queda como
-experimental y no está conectado.
+humana y cupo `whatsapp_message`. El adaptador Evolution (WhatsApp Web, contra los términos de
+WhatsApp) se retiró en la fase 3 de limpieza.
 
 - T7.9: pendiente fuera del código: costo por conversación según la tarifa de Meta del país.
 - T7.10: ✓ envío de mensaje de texto (ventana de 24 h; fuera de ella Meta exige plantillas).

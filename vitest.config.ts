@@ -18,5 +18,15 @@ export default defineConfig({
     environment: "node",
     testTimeout: 20000,
     include: ["packages/**/tests/**/*.test.ts", "apps/**/tests/**/*.test.ts", "scripts/**/*.test.ts"],
+    // `corepack pnpm test:coverage` (y la CI) mide la lógica: el backend y los módulos .ts del dashboard.
+    // Los puntos de entrada solo arman dependencias y los componentes .tsx se prueban por el contrato y el e2e.
+    coverage: {
+      provider: "v8",
+      include: ["packages/*/src/**/*.ts", "apps/dashboard/src/**/*.ts"],
+      exclude: ["**/main.ts", "**/http-main.ts", "**/seed-demo.ts", "**/*.d.ts"],
+      reporter: ["text-summary", "json-summary"],
+      // Piso que la CI exige; súbelo cuando la cobertura suba, nunca lo bajes.
+      thresholds: { lines: 84, statements: 80, functions: 78, branches: 71 },
+    },
   },
 });
