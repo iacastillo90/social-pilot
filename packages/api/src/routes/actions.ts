@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { linkedinDraftPostInputSchema, PENDING_ACTION_STATUSES, POST_NETWORKS } from "@social-pilot/core";
+import { linkedinDraftPostInputSchema, PENDING_ACTION_STATUSES, POST_NETWORKS, whatsappDraftMessageInputSchema } from "@social-pilot/core";
 
 import { HttpError, readJson, send, type Route } from "../http.js";
 import { presentAction } from "../present.js";
@@ -33,12 +33,7 @@ const postSchema = z
 
 const networkFilterSchema = z.enum([...POST_NETWORKS, "whatsapp"]).optional();
 
-const messageSchema = z
-  .object({
-    to: z.string().min(8).max(20),
-    text: z.string().min(1).max(4096),
-  })
-  .strict();
+const messageSchema = whatsappDraftMessageInputSchema;
 
 const editSchema = z
   .object({

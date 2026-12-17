@@ -126,7 +126,7 @@ describe("publicadores de otras redes", () => {
     });
     let initCalls = 0;
     const { fn, calls } = fakeFetch([
-      [/\/v2\/oauth\/token\/$/, () => json({ access_token: "new", refresh_token: "refresh-2" })],
+      [/\/v2\/oauth\/token\/$/, () => json({ access_token: "new", refresh_token: "refresh-2", refresh_expires_in: 31_536_000 })],
       [
         /\/v2\/post\/publish\/video\/init\/$/,
         (call) =>
@@ -151,6 +151,9 @@ describe("publicadores de otras redes", () => {
     const saved = await credentials.read();
     expect(saved.networks.tiktok?.accessToken).toBe("new");
     expect(saved.networks.tiktok?.refreshToken).toBe("refresh-2");
+    // Guarda cuándo vence el refresh token nuevo, que es lo que limita la conexión.
+    const expiry = Date.parse(saved.networks.tiktok?.tokenExpiresAt ?? "");
+    expect(expiry - Date.now()).toBeGreaterThan(364 * 86_400_000);
   });
 
   it("WhatsApp manda texto por la Cloud API y muestra el error sin el token", async () => {
@@ -177,5 +180,53 @@ describe("publicadores de otras redes", () => {
     const failure = wa?.publish({ network: "whatsapp", to: "56900000000", text: "Hola" });
     await expect(failure).rejects.toThrow("Re-engagement message");
     await expect(failure).rejects.not.toThrow("wa-secret");
+  });
+
+  it("WhatsApp explica la ventana de 24 h y manda plantillas con sus valores", async () => {
+    const { fn, calls } = fakeFetch([
+      [/\/555\/messages$/, (call) => {
+        const body = JSON.parse(call.body as string) as { type: string; template?: { name: string } };
+        if (body.type === "text") return json({ error: { message: "Re-engagement message", code: 131047 } }, 400);
+        if (body.template?.name === "no_existe") return json({ error: { message: "Template name does not exist", code: 132001 } }, 404);
+        return json({ messages: [{ id: "wamid.2" }] });
+      }],
+    ]);
+    const resolve = createNetworkPublisherResolver({
+      credentials,
+      env: { WHATSAPP_PHONE_NUMBER_ID: "555", WHATSAPP_ACCESS_TOKEN: "wa-secret" },
+      fetchFn: fn,
+      baseUrls: { graph: "https://graph.test" },
+    });
+    const wa = await resolve("whatsapp");
+
+    await expect(wa?.publish({ network: "whatsapp", to: "56912345678", text: "Hola" })).rejects.toThrow(
+      "Redacta el mensaje con una plantilla aprobada",
+    );
+
+    const template = { name: "seguimiento_pedido", language: "es", params: ["Ana", "martes"] };
+    await expect(
+      wa?.publish({ network: "whatsapp", to: "56912345678", text: "Plantilla seguimiento_pedido (es): Ana · martes", template }),
+    ).resolves.toEqual({ externalId: "wamid.2" });
+    expect(JSON.parse(calls.at(-1)?.body as string)).toEqual({
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: "56912345678",
+      type: "template",
+      template: {
+        name: "seguimiento_pedido",
+        language: { code: "es" },
+        components: [{ type: "body", parameters: [{ type: "text", text: "Ana" }, { type: "text", text: "martes" }] }],
+      },
+    });
+
+    const missing = wa?.publish({
+      network: "whatsapp",
+      to: "56912345678",
+      text: "Plantilla no_existe (es)",
+      template: { name: "no_existe", language: "es", params: [] },
+    });
+    await expect(missing).rejects.toThrow("la plantilla no_existe (es) no se pudo usar");
+    await expect(missing).rejects.toThrow("Template name does not exist");
+    expect(JSON.parse(calls.at(-1)?.body as string).template).toEqual({ name: "no_existe", language: { code: "es" } });
   });
 });

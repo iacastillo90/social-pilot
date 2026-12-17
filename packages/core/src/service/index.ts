@@ -22,8 +22,47 @@ export type PostPayload = {
   videoMediaId?: string | null;
 };
 
-/** Mensaje saliente por WhatsApp a un número (formato internacional, solo dígitos). */
-export type MessagePayload = { network: "whatsapp"; to: string; text: string };
+/**
+ * Plantilla aprobada en WhatsApp Manager. Fuera de las 24 horas desde el último
+ * mensaje de la persona, WhatsApp solo deja mandar una plantilla.
+ */
+export type WhatsAppTemplate = {
+  /** Nombre como figura en WhatsApp Manager: minúsculas, números y guiones bajos. */
+  name: string;
+  /** Código del idioma aprobado, por ejemplo `es` o `es_AR`. */
+  language: string;
+  /** Valores de {{1}}, {{2}}… del cuerpo, en orden. */
+  params: string[];
+};
+
+/**
+ * Mensaje saliente por WhatsApp a un número (formato internacional, solo dígitos).
+ * Con plantilla, `text` es la vista previa que ve quien aprueba; se envía la plantilla.
+ */
+export type MessagePayload = { network: "whatsapp"; to: string; text: string; template?: WhatsAppTemplate };
+
+/** Lo que pide WhatsApp de una plantilla, para fallar al redactar y no al enviar. */
+export function normalizeTemplate(template: WhatsAppTemplate): WhatsAppTemplate {
+  const name = template.name.trim();
+  const language = template.language.trim();
+  if (!/^[a-z0-9_]{1,512}$/.test(name)) {
+    throw new PostRuleError("El nombre de la plantilla va en minúsculas, números y guiones bajos, como en WhatsApp Manager");
+  }
+  if (!/^[a-z]{2,3}(_[A-Z]{2})?$/.test(language)) throw new PostRuleError("El idioma de la plantilla va como es, en o es_AR");
+  if (template.params.length > 20) throw new PostRuleError("Una plantilla admite hasta 20 valores");
+  const params = template.params.map((value) => value.trim());
+  for (const value of params) {
+    if (!value || value.length > 1024) throw new PostRuleError("Cada valor de la plantilla tiene que tener entre 1 y 1024 caracteres");
+    if (/[\n\t]| {5,}/.test(value)) throw new PostRuleError("Un valor de la plantilla no puede llevar saltos de línea, tabulaciones ni más de 4 espacios seguidos");
+  }
+  return { name, language, params };
+}
+
+/** Vista previa en texto de una plantilla, para la bandeja, Telegram y la voz. */
+export function templatePreview(template: WhatsAppTemplate): string {
+  const values = template.params.length ? `: ${template.params.join(" · ")}` : "";
+  return `Plantilla ${template.name} (${template.language})${values}`;
+}
 
 export class PostRuleError extends Error {
   override name = "PostRuleError";
@@ -155,10 +194,12 @@ export class ActionService {
   }
 
   /** Mensaje de WhatsApp que espera aprobación; el cupo se consume al enviarlo. */
-  async draftMessage(input: { to: string; text: string }): Promise<PendingAction> {
-    const text = input.text.trim();
-    if (!text || text.length > 4096) throw new PostRuleError("El mensaje tiene que tener entre 1 y 4096 caracteres");
-    const payload: MessagePayload = { network: "whatsapp", to: normalizePhone(input.to), text };
+  async draftMessage(input: { to: string; text?: string | undefined; template?: WhatsAppTemplate | undefined }): Promise<PendingAction> {
+    if (input.template && input.text?.trim()) throw new PostRuleError("Usa texto o una plantilla, no los dos");
+    const template = input.template ? normalizeTemplate(input.template) : undefined;
+    const text = template ? templatePreview(template) : (input.text ?? "").trim();
+    if (!template && (!text || text.length > 4096)) throw new PostRuleError("El mensaje tiene que tener entre 1 y 4096 caracteres");
+    const payload: MessagePayload = { network: "whatsapp", to: normalizePhone(input.to), text, ...(template ? { template } : {}) };
     if (!(await this.deps.quotaStore.check("whatsapp_message"))) {
       await this.audit({ id: "-", type: "send_message" }, "blocked_quota", "draft_message blocked: daily quota reached");
       throw new QuotaExceededError("whatsapp_message");

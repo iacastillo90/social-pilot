@@ -106,6 +106,7 @@ describe("OfficialApiAdapterImpl", () => {
 
     it("refreshes access token automatically on 401 Unauthorized and retries post", async () => {
       const calls: Array<{ url: string; options: RequestInit }> = [];
+      const refreshed: unknown[] = [];
       const mockFetch = async (input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> => {
         const url = String(input);
         calls.push({ url, options: init ?? {} });
@@ -116,6 +117,7 @@ describe("OfficialApiAdapterImpl", () => {
               access_token: "new-access-token",
               refresh_token: "new-refresh-token",
               expires_in: 5184000,
+              refresh_token_expires_in: 31536000,
             }),
             { status: 200, headers: { "content-type": "application/json" } },
           );
@@ -144,6 +146,9 @@ describe("OfficialApiAdapterImpl", () => {
         apiVersion: "202611",
         authorUrn: "urn:li:person:12345",
         fetchFn: mockFetch as typeof fetch,
+        onTokenRefresh: (tokens) => {
+          refreshed.push(tokens);
+        },
       });
 
       const result = await adapter.publishPost({
@@ -160,6 +165,10 @@ describe("OfficialApiAdapterImpl", () => {
       expect((c2?.options.headers as Record<string, string>)["Authorization"]).toBe(
         "Bearer new-access-token",
       );
+      // Pasa cuánto duran los tokens nuevos para guardar su vencimiento.
+      expect(refreshed).toEqual([
+        { accessToken: "new-access-token", refreshToken: "new-refresh-token", expiresIn: 5184000, refreshExpiresIn: 31536000 },
+      ]);
     });
 
     it("handles 429 rate limiting with backoff retry", async () => {

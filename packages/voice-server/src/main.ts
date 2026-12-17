@@ -12,11 +12,13 @@ import {
 } from '@social-pilot/core';
 import { VoiceBackend } from '@social-pilot/voice-backend';
 
+import { spokenNotice } from './announce.js';
 import { createDeviceApprovals } from './approvals.js';
 import { loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets, VOICE_TICKET_SUBJECT } from './runtime.js';
 import { createVoiceServer } from './server.js';
 
 const PENDING_POLL_MS = 10_000;
+
 
 const logger = createLogger({ service: 'voice', level: parseLogLevel(process.env.LOG_LEVEL) });
 
@@ -102,7 +104,7 @@ async function main(): Promise<void> {
     planner.notifications
       .claim('voice')
       .then(async (pending) => {
-        for (const notification of pending) await server.announce(notification.id, `Recordatorio: ${notification.title}`);
+        for (const notification of pending) await server.announce(notification.id, spokenNotice(notification));
       })
       .catch((error: unknown) => logger.error('announcements failed', { error }));
   }, Math.max(1000, config.announceIntervalMs));

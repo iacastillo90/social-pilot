@@ -4,3 +4,6 @@ dependencies.lock
 sdkconfig
 sdkconfig.old
 test/host/test_proto
+# Clave que firma las actualizaciones: nunca en el repo (ver SEGURIDAD.md).
+secure/
+build-firmado/

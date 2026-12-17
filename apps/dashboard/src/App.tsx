@@ -215,12 +215,13 @@ function useReminderNotifications(enabled: boolean, toast: ReturnType<typeof use
         .then((list) => {
           for (const n of freshNotifications(list, shown.current)) {
             shown.current.add(n.id);
-            toast(`Recordatorio: ${n.title}`, {
+            const heading = n.kind === "system" ? "Aviso" : "Recordatorio";
+            toast(n.kind === "system" ? n.title : `Recordatorio: ${n.title}`, {
               ms: 15000,
               action: { label: "Listo", onClick: () => void api.notifications.seen(n.id).catch(() => undefined) },
             });
             if (document.hidden && typeof Notification !== "undefined" && Notification.permission === "granted") {
-              new Notification("Recordatorio", { body: n.title, tag: n.id });
+              new Notification(heading, { body: n.title, tag: n.id });
             }
           }
         })

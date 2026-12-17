@@ -4,6 +4,8 @@ import { z } from "zod";
 
 import {
   LLM_PROVIDERS,
+  expiryFrom,
+  tokenStatuses,
   NETWORKS,
   networkDefinition,
   type CredentialPatch,
@@ -21,6 +23,8 @@ export type SettingsDeps = {
   linkedinAuthUrl?: string;
   linkedinTokenUrl?: string;
   linkedinApiUrl?: string;
+  /** Reloj inyectable para los tests. */
+  now?: () => Date;
 };
 
 export class SettingsError extends Error {
@@ -60,6 +64,7 @@ export function createSettings(deps: SettingsDeps) {
     return {
       credentials: await deps.credentials.readMasked(),
       networks: NETWORKS,
+      tokens: tokenStatuses((await deps.credentials.read()).networks, (deps.now ?? (() => new Date()))()),
       llmProviders: LLM_PROVIDERS,
       linkedinRedirectUri: redirectUri,
       encryption: process.env.SOCIAL_PILOT_SECRET_KEY ? "env-key" : "file-key",
@@ -153,8 +158,14 @@ export function createSettings(deps: SettingsDeps) {
         signal: AbortSignal.timeout(15_000),
       });
       if (!res.ok) return back("error-token");
-      const data = (await res.json()) as { access_token?: string; refresh_token?: string };
+      const data = (await res.json()) as {
+        access_token?: string;
+        refresh_token?: string;
+        expires_in?: number;
+        refresh_token_expires_in?: number;
+      };
       if (!data.access_token) return back("error-token");
+      const issuedAt = (deps.now ?? (() => new Date()))().getTime();
 
       let authorUrn: string | null = null;
       try {
@@ -165,6 +176,8 @@ export function createSettings(deps: SettingsDeps) {
       await deps.credentials.updateNetwork("linkedin" as NetworkId, {
         accessToken: data.access_token,
         refreshToken: data.refresh_token ?? null,
+        tokenExpiresAt: expiryFrom(issuedAt, data.expires_in),
+        refreshTokenExpiresAt: data.refresh_token ? expiryFrom(issuedAt, data.refresh_token_expires_in) : null,
         ...(authorUrn ? { authorUrn } : {}),
       });
       return back("ok");

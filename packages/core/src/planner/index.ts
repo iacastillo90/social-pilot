@@ -86,7 +86,8 @@ export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 
 export const notificationSchema = z.object({
   id: z.string(),
-  kind: z.literal("reminder"),
+  /** `reminder`: un recordatorio de la persona. `system`: un aviso del propio sistema (p. ej. un token que vence). */
+  kind: z.enum(["reminder", "system"]),
   title: z.string().min(1).max(500),
   refId: z.string(),
   createdAt: iso,
@@ -493,6 +494,19 @@ export class Planner {
         .filter((n) => !filter.unseen || !n.seenAt)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .slice(0, filter.limit ?? 50),
+    /**
+     * Deja un aviso del sistema. `key` identifica el hecho (por ejemplo, qué red y
+     * qué día): con la misma clave no se repite, así un chequeo periódico avisa una vez.
+     */
+    notify: async (title: string, key: string): Promise<PlannerNotification | null> =>
+      this.notificationItems.insertUnless((n) => n.kind === "system" && n.refId === key, {
+        id: JsonCollection.newId("ntf"),
+        kind: "system",
+        title,
+        refId: key,
+        createdAt: this.stamp(),
+        delivered: [],
+      }),
     markSeen: async (id?: string): Promise<number> =>
       (
         await this.notificationItems.updateWhere(

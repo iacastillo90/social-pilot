@@ -139,4 +139,24 @@ describe("otras redes en la cola de aprobación", () => {
     expect((await quotaStore.status()).used.whatsapp_message).toBe(1);
     await expect(service.draftMessage({ to: "56912345678", text: "otra" })).rejects.toBeInstanceOf(QuotaExceededError);
   });
+
+  it("un mensaje con plantilla guarda la plantilla y una vista previa para aprobar", async () => {
+    const { service } = makeService({ whatsapp_message: 5 });
+    const template = { name: "seguimiento_pedido", language: "es_AR", params: [" Ana ", "martes"] };
+    const message = await service.draftMessage({ to: "56912345678", template });
+    expect(message.payload).toEqual({
+      network: "whatsapp",
+      to: "56912345678",
+      text: "Plantilla seguimiento_pedido (es_AR): Ana · martes",
+      template: { name: "seguimiento_pedido", language: "es_AR", params: ["Ana", "martes"] },
+    });
+
+    await expect(service.draftMessage({ to: "56912345678", text: "hola", template })).rejects.toThrow("no los dos");
+    await expect(service.draftMessage({ to: "56912345678", template: { ...template, name: "Seguimiento" } })).rejects.toThrow("minúsculas");
+    await expect(service.draftMessage({ to: "56912345678", template: { ...template, language: "español" } })).rejects.toThrow("idioma");
+    await expect(service.draftMessage({ to: "56912345678", template: { ...template, params: ["dos\nlíneas"] } })).rejects.toThrow(
+      "saltos de línea",
+    );
+    await expect(service.draftMessage({ to: "56912345678", template: { ...template, params: [" "] } })).rejects.toBeInstanceOf(PostRuleError);
+  });
 });

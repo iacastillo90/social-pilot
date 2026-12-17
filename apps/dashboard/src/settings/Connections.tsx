@@ -1,7 +1,7 @@
 import { CircleCheck, Link2 } from "lucide-react";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Pill } from "../ui";
-import { settingsApi, type CredentialField, type MaskedField, type Patch, type Settings } from "../api";
+import { settingsApi, type CredentialField, type MaskedField, type Patch, type Settings, type TokenStatus } from "../api";
 
 const OAUTH_RESULT: Record<string, string> = {
   ok: "LinkedIn quedó conectado. Ya puedes publicar lo que apruebes.",
@@ -13,6 +13,44 @@ const OAUTH_RESULT: Record<string, string> = {
 };
 
 /** Formulario de un grupo de credenciales: solo envía lo que cambió. */
+/** Una fecha guardada en ISO se muestra como AAAA-MM-DD, que es lo que acepta un campo de fecha. */
+function shownValue(field: CredentialField, value: string | undefined): string {
+  if (!value) return "";
+  return field.type === "date" ? value.slice(0, 10) : value;
+}
+
+/** Texto corto del vencimiento para la etiqueta de cada red. */
+export function expiryLabel(token: TokenStatus): string {
+  if (token.state === "expired") return "Venció";
+  if (token.daysLeft <= 0) return "Vence hoy";
+  if (token.daysLeft === 1) return "Vence mañana";
+  return `Vence en ${token.daysLeft} días`;
+}
+
+/** Etiqueta junto a la red, solo si vence pronto o ya venció. */
+function ExpiryPill({ token }: { token: TokenStatus | undefined }) {
+  if (!token || token.state === "ok") return null;
+  return <Pill tone="person">{expiryLabel(token)}</Pill>;
+}
+
+/** Avisos de las conexiones que vencen pronto o ya vencieron, con cómo renovarlas. */
+export function TokenWarnings({ tokens }: { tokens: TokenStatus[] }) {
+  const pending = tokens.filter((t) => t.state !== "ok");
+  if (pending.length === 0) return null;
+  return (
+    <div className="callout" role="status">
+      {pending.map((t) => (
+        <div key={t.network}>
+          <strong>
+            {t.label}: {expiryLabel(t).toLowerCase()}.
+          </strong>{" "}
+          {t.renew}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function CredentialForm({
   fields,
   values,
@@ -66,10 +104,10 @@ function CredentialForm({
             <div className="field-input">
               <input
                 id={id}
-                type={field.secret ? "password" : "text"}
+                type={field.secret ? "password" : field.type === "date" ? "date" : "text"}
                 autoComplete="off"
                 spellCheck={false}
-                value={draft[field.key] ?? (field.secret ? "" : isCleared ? "" : (current.value ?? ""))}
+                value={draft[field.key] ?? (field.secret ? "" : isCleared ? "" : shownValue(field, current.value))}
                 placeholder={
                   field.secret && current.set && !isCleared
                     ? `${current.masked} guardado; escribe para reemplazarlo`
@@ -228,6 +266,7 @@ function LinkedinCard({ settings, onChange, toast }: { settings: Settings; onCha
           <small className="muted">{connected ? "Social Pilot puede publicar lo que apruebes." : "Conéctalo para publicar lo que apruebes."}</small>
         </div>
         <Pill tone={connected ? "ok" : "person"}>{connected ? "Conectado" : "Sin conectar"}</Pill>
+        <ExpiryPill token={(settings.tokens ?? []).find((t) => t.network === "linkedin")} />
       </header>
       <div className="form-actions">
         {connected ? (
@@ -290,6 +329,7 @@ export function ConnectionsTab({ settings, update, toast, oauthResult }: {
     tiktok: ["accessToken"],
     whatsapp: ["phoneNumberId", "accessToken"],
   };
+  const tokenFor = (id: string) => (settings.tokens ?? []).find((t) => t.network === id);
   const ready = (id: string) => (required[id] ?? []).every((k) => settings.credentials.networks[id]?.[k]?.set);
   return (
     <section className="settings-block">
@@ -302,6 +342,7 @@ export function ConnectionsTab({ settings, update, toast, oauthResult }: {
           <div>{OAUTH_RESULT[oauthResult] ?? oauthResult}</div>
         </div>
       )}
+      <TokenWarnings tokens={settings.tokens ?? []} />
       <LinkedinCard settings={settings} onChange={update} toast={toast} />
       <h3 className="sub-h">Otras redes</h3>
       <p className="muted">
@@ -312,6 +353,7 @@ export function ConnectionsTab({ settings, update, toast, oauthResult }: {
         <details key={n.id} className="advanced later-net">
           <summary>
             {n.label} <Pill tone={ready(n.id) ? "ok" : "mute"}>{ready(n.id) ? "Con claves" : "Sin conectar"}</Pill>
+            <ExpiryPill token={tokenFor(n.id)} />
           </summary>
           <p className="muted">{n.api}.</p>
           <CredentialForm

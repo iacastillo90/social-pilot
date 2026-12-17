@@ -63,6 +63,19 @@ export class JsonCollection<T extends { id: string }> {
     return parsed;
   }
 
+  /** Inserta solo si ningún registro cumple `exists`, en la misma escritura. Devuelve null si ya había uno. */
+  async insertUnless(exists: (item: T) => boolean, item: T): Promise<T | null> {
+    const parsed = this.schema.parse(item);
+    let inserted = false;
+    await this.mutate((items) => {
+      if (items.some(exists)) return;
+      items.push(parsed);
+      if (items.length > this.maxItems) items.splice(0, items.length - this.maxItems);
+      inserted = true;
+    });
+    return inserted ? parsed : null;
+  }
+
   async update(id: string, change: (item: T) => T): Promise<T> {
     let result: T | undefined;
     await this.mutate((items) => {

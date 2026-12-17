@@ -46,6 +46,14 @@ menu "Social Pilot: hardware"
         int "Botón de configuración (BOOT)"
         default 0
 
+    config SP_PORTAL_PASSWORD
+        string "Contraseña de la red del portal (vacía = red abierta, mínimo 8 caracteres)"
+        default ""
+        help
+            Con 8 caracteres o más, la red SocialPilot-XXXX del portal usa WPA2 y nadie
+            cercano puede ver el token ni la clave del Wi-Fi que cargás. Vacía, la red
+            queda abierta como antes.
+
     config SP_FOLLOWUP_MS
         int "Tiempo para seguir hablando sin palabra de activación (ms)"
         range 0 30000
