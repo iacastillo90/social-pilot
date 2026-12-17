@@ -17,7 +17,7 @@ jobs:
     name: Typecheck, lint, tests y build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -35,7 +35,7 @@ jobs:
     name: Firmware ESP32-S3
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Pruebas de la lógica pura (en la PC)
         run: make -C firmware/esp32/test/host
       - uses: actions/cache@v4
@@ -61,7 +61,7 @@ jobs:
     name: Compose e imágenes
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Validar docker-compose.yml con todos los perfiles
         run: docker compose --profile mcp --profile voice --profile llm --profile minio config --quiet
       - uses: docker/setup-buildx-action@v3
