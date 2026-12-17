@@ -83,6 +83,7 @@ describe("memory helpers", () => {
   it("says where a search hit comes from", () => {
     const at = new Date(2026, 11, 10, 12).toISOString();
     expect(hitSource({ kind: "conversation", ref: "c", excerpt: "", at, channel: "voice", title: "Dentista", score: 1 })).toMatch(/^Conversación por voz · Dentista · 10/);
+    expect(hitSource({ kind: "conversation", ref: "c", excerpt: "", at, channel: "telegram", score: 1 })).toMatch(/^Conversación por Telegram · 10/);
     expect(hitSource({ kind: "fact", ref: "m", excerpt: "", at, channel: "inferido", score: 1 })).toMatch(/^Recuerdo inferido · 10/);
     expect(hitSource({ kind: "journal", ref: "j", excerpt: "", at: "x", score: 1 })).toBe("Registro");
   });

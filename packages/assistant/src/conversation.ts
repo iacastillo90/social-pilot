@@ -2,7 +2,7 @@ import type { ChatMessage, ChatResult, ToolCall } from "./llm/types.js";
 import { isUntrustedResult } from "./untrusted.js";
 
 /** `routine`: una rutina o una tarea en segundo plano, sin la persona delante. */
-export type ConversationChannel = "chat" | "voice" | "routine";
+export type ConversationChannel = "chat" | "voice" | "telegram" | "routine";
 
 /** Acción que el modelo pidió y que espera un "sí" explícito del usuario. */
 export type PendingConfirmation = {

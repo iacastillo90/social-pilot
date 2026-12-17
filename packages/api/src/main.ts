@@ -30,7 +30,8 @@ import {
   createApiServer,
   createMediaAccess,
   createMediaStore,
-  createTelegramApprovals,
+  createTelegramAccessStore,
+  createTelegramBot,
   loadPublicMediaSecret,
   telegramConfigFromEnv,
   withMediaImages,
@@ -73,6 +74,17 @@ const planner = createPlanner({ storageDir: config.storageDir, timeZone: config.
 // Conectores MCP externos: un solo hub para el chat, la cola y el programador.
 const connectors = createConnectorStore({ storageDir: config.storageDir });
 const connectorHub: ConnectorHub = new ConnectorHub({ store: connectors, credentials, queue: (input) => scheduler.queueConnectorCall(input) });
+// Telegram: con el token solo, conversa con cuentas emparejadas; con las dos listas, también aprueba.
+const telegramConfig = telegramConfigFromEnv(process.env);
+const telegramAccess = createTelegramAccessStore({ storageDir: config.storageDir });
+const telegramReady = Boolean(telegramConfig && !("error" in telegramConfig));
+const telegramStatus = {
+  enabled: telegramReady,
+  approvals: Boolean(telegramConfig && !("error" in telegramConfig) && telegramConfig.allowedChatIds.length),
+  chat: telegramReady,
+  ...(telegramConfig && "error" in telegramConfig ? { error: telegramConfig.error } : {}),
+};
+
 const server = createApiServer({
   ...stores,
   connectors,
@@ -96,6 +108,7 @@ const server = createApiServer({
     runs: createRoutineRunLog({ storageDir: config.storageDir }),
     proactivity: createProactivityStore({ storageDir: config.storageDir }),
   },
+  telegram: { access: telegramAccess, status: telegramStatus },
   logger,
   storageDir: config.storageDir,
 });
@@ -182,20 +195,20 @@ server.routines
   .then((runs) => runs.forEach((run) => logger.warn("routine run interrupted, marked as failed", { runId: run.id })))
   .catch((error: unknown) => logger.error("routine recovery failed", { error }));
 
-// Aprobaciones por Telegram: solo con token y listas de chats y usuarios permitidos.
-const telegramConfig = telegramConfigFromEnv(process.env);
 let stopTelegram: (() => void) | undefined;
 if (telegramConfig && "error" in telegramConfig) {
   logger.error("Telegram desactivado", { reason: telegramConfig.error });
 } else if (telegramConfig) {
-  stopTelegram = createTelegramApprovals({
+  stopTelegram = createTelegramBot({
     config: telegramConfig,
     approvalsStore: stores.approvalsStore,
     service: scheduler,
     storageDir: config.storageDir,
     timeZone: config.timezone,
+    chat: server.chat ? { ...server.chat, access: telegramAccess } : undefined,
+    log: (message) => logger.warn("telegram", { message }),
   }).start();
-  logger.info("Telegram approvals enabled", { chats: telegramConfig.allowedChatIds.length });
+  logger.info("Telegram enabled", { approvalChats: telegramConfig.allowedChatIds.length, chat: Boolean(server.chat) });
 }
 
 /** Deja de aceptar pedidos, termina los que están en curso y sale; a los 10 s sale igual. */

@@ -33,7 +33,7 @@ Completá en `.env` antes del primer arranque:
 | `VOICE_ALLOWED_ORIGINS` | `https://pilot.tudominio.com` | Orígenes de navegador que pueden abrir la voz. |
 | `VOICE_MAX_SESSIONS`, `VOICE_STT_CONCURRENCY` | `16`, `2` | Conexiones de voz abiertas a la vez y transcripciones simultáneas de whisper. Subí la segunda solo con más CPU y memoria (`mem_limit` del servicio `voice`). |
 | `MINIO_ROOT_PASSWORD` | `openssl rand -hex 24` | Solo si usás MinIO. No tiene valor por defecto. |
-| `TELEGRAM_*` | ver `.env.example` | Opcional: aprobaciones por Telegram, solo usuarios y chats permitidos. |
+| `TELEGRAM_*` | ver `.env.example` | Opcional: chat con el asistente (cuentas emparejadas con código) y, con las dos listas, aprobaciones solo para esos usuarios y chats. |
 
 `.env.freellmapi`: copiá `.env.freellmapi.example` y completá `ENCRYPTION_KEY` si usás el perfil `llm` o
 `voice`. La imagen de FreeLLMAPI está fijada por versión y digest en `docker-compose.yml`; para
@@ -158,7 +158,8 @@ declara (`readOnlyHint`), y un servidor mal hecho puede marcar como lectura algo
 - [ ] Copia de respaldo hecha y restaurada una vez.
 - [ ] Cada red probada con una cuenta real: borrador, aprobación y publicación (LinkedIn, Facebook,
       Instagram, TikTok en `SELF_ONLY`, WhatsApp dentro de la ventana de 24 h).
-- [ ] Telegram probado con el usuario y el chat permitidos.
+- [ ] Telegram probado: una conversación desde tu cuenta, un código de una cuenta nueva aprobado en
+      **Ajustes > Telegram** y, si usás las listas, un botón de aprobación desde el chat permitido.
 - [ ] Cada conector MCP probado con **Probar** y con su tabla de permisos revisada.
 - [ ] Horas de silencio de **Organizador > Rutinas** ajustadas a tu horario (por defecto de 22:00 a 08:00
       en `SOCIAL_PILOT_TIMEZONE`) y una rutina corrida con **Correr ahora**.

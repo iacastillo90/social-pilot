@@ -234,6 +234,7 @@ const ERRORS: [RegExp, string][] = [
   [/not in "pending" status/i, "Esta publicación ya se decidió en otra pestaña. Actualiza la página."],
   [/A human must approve it first/i, "Primero tienes que aprobarla."],
   [/Connectors not configured/i, "Los conectores no están activos en este servidor."],
+  [/Telegram not configured/i, "Telegram no está activo en este servidor."],
   [/Routines not configured/i, "Las rutinas no están activas en este servidor: configura el asistente primero."],
   [/Only "approved" actions can be executed|not in "approved" status/i, "Solo se pueden publicar publicaciones aprobadas."],
   [/No adapter configured|Missing or empty OAuth access token/i, "LinkedIn no está conectado. Conéctalo en Configuración para publicar."],
@@ -395,6 +396,12 @@ export const api = {
   notifications: {
     unseen: () => request<{ notifications: PlannerNotification[] }>("/notifications?unseen=1").then((r) => r.notifications),
     seen: (id?: string) => request<{ updated: number }>("/notifications/seen", { method: "POST", body: JSON.stringify(id ? { id } : {}) }),
+  },
+  telegram: {
+    get: () => request<TelegramState>("/telegram"),
+    approve: (code: string) => request<{ paired: TelegramPaired }>("/telegram/pairing", { method: "POST", body: JSON.stringify({ code }) }),
+    reject: (code: string) => request<{ ok: boolean }>(`/telegram/pairing/${encodeURIComponent(code)}`, { method: "DELETE" }),
+    revoke: (userId: string) => request<{ ok: boolean }>(`/telegram/paired/${encodeURIComponent(userId)}`, { method: "DELETE" }),
   },
   devices: {
     list: () => request<{ devices: VoiceDevice[] }>("/devices").then((r) => r.devices),
@@ -616,7 +623,7 @@ export type PendingConfirmation = { tool: string; args: Record<string, unknown>;
 
 export type ConversationSummary = {
   id: string;
-  channel: "chat" | "voice" | "routine";
+  channel: "chat" | "voice" | "telegram" | "routine";
   title: string;
   createdAt: string;
   updatedAt: string;
@@ -625,7 +632,7 @@ export type ConversationSummary = {
 
 export type ConversationView = {
   id: string;
-  channel: "chat" | "voice" | "routine";
+  channel: "chat" | "voice" | "telegram" | "routine";
   title: string;
   createdAt: string;
   updatedAt: string;
@@ -709,6 +716,18 @@ export type PlannerItems = {
   memory: PlannerMemory;
 };
 export type PlannerKind = keyof PlannerItems;
+
+export type TelegramAccount = { userId: string; chatId: string; name: string; username?: string };
+export type TelegramPairingRequest = TelegramAccount & { code: string; display: string; createdAt: string; expiresAt: string };
+export type TelegramPaired = TelegramAccount & { pairedAt: string; pairedBy: string };
+export type TelegramState = {
+  enabled: boolean;
+  approvals: boolean;
+  chat: boolean;
+  error?: string;
+  requests: TelegramPairingRequest[];
+  paired: TelegramPaired[];
+};
 
 export type VoiceDevice = { id: string; name: string; tokenHint: string; createdAt: string; lastSeenAt?: string; firmware?: string };
 

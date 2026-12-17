@@ -4,11 +4,11 @@ import { chatRequestSchema, presentConversation, streamChatTurn } from "../chat.
 import { HttpError, readJson, send, type Route } from "../http.js";
 import type { ApiContext } from "./context.js";
 
-function channelParam(url: URL): "chat" | "voice" | "routine" | undefined {
+function channelParam(url: URL): "chat" | "voice" | "telegram" | "routine" | undefined {
   const channel = url.searchParams.get("channel");
   if (channel === null) return undefined;
-  if (channel === "chat" || channel === "voice" || channel === "routine") return channel;
-  throw new HttpError(400, "channel must be chat, voice or routine");
+  if (channel === "chat" || channel === "voice" || channel === "telegram" || channel === "routine") return channel;
+  throw new HttpError(400, "channel must be chat, voice, telegram or routine");
 }
 
 /** Chat en streaming, historial de conversaciones, pases de voz y herramientas del asistente. */

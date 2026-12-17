@@ -92,12 +92,14 @@ export const BLOCK_LABEL: Record<MemoryBlockId, { title: string; hint: string }>
   contexto: { title: "En qué andás ahora", hint: "Proyectos y temas de estas semanas" },
 };
 
+const CHANNEL_SUFFIX: Record<string, string> = { voice: " por voz", telegram: " por Telegram", chat: " por chat" };
+
 const HIT_KIND: Record<MemoryHit["kind"], string> = { fact: "Recuerdo", journal: "Registro", note: "Nota", conversation: "Conversación" };
 
 /** "Conversación por voz · Dentista · 10 dic.": de dónde sale lo encontrado. */
 export function hitSource(hit: MemoryHit): string {
   const parts = [HIT_KIND[hit.kind]];
-  if (hit.kind === "conversation" && hit.channel) parts[0] += hit.channel === "voice" ? " por voz" : " por chat";
+  if (hit.kind === "conversation" && hit.channel) parts[0] += CHANNEL_SUFFIX[hit.channel] ?? " por chat";
   if (hit.kind === "fact" && hit.channel === "inferido") parts[0] += " inferido";
   if (hit.title) parts.push(hit.title);
   const date = new Date(hit.at);

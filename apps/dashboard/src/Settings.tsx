@@ -5,6 +5,7 @@ import { getName, setName, settingsApi, type Settings } from "./api";
 import { ConnectionsTab, LlmSection } from "./settings/Connections";
 import { ConnectorsTab } from "./settings/Connectors";
 import { DevicesTab } from "./settings/Devices";
+import { TelegramTab } from "./settings/Telegram";
 import { ToolPolicySection } from "./settings/ToolPolicy";
 
 function GeneralTab({ toast }: { toast: (t: string) => void }) {
@@ -46,6 +47,7 @@ const TABS = [
   ["asistente", "Asistente"],
   ["conectores", "Conectores"],
   ["dispositivos", "Dispositivos"],
+  ["telegram", "Telegram"],
   ["general", "General"],
   ["actividad", "Actividad"],
   ["limites", "Límites"],
@@ -91,6 +93,7 @@ export function SettingsView({ tab, toast, onSaved }: { tab: string; toast: (t: 
       {current === "asistente" && settings && <ToolPolicySection toast={toast} />}
       {current === "conectores" && <ConnectorsTab toast={toast} />}
       {current === "dispositivos" && <DevicesTab toast={toast} />}
+      {current === "telegram" && <TelegramTab toast={toast} />}
       {current === "general" && <GeneralTab toast={toast} />}
       {current === "actividad" && <ActivityPanel />}
       {current === "limites" && <LimitsPanel />}

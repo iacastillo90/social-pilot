@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ActionService, createApprovalsStore, createAuditLog, FileQuotaStore } from "@social-pilot/core";
 
-import { createTelegramApprovals, telegramConfigFromEnv } from "@social-pilot/api";
+import { createTelegramBot, telegramConfigFromEnv } from "@social-pilot/api";
 
 type Call = { method: string; body: Record<string, unknown> };
 
@@ -36,7 +36,7 @@ describe("aprobaciones por Telegram", () => {
   const config = { token: "123:abc", allowedChatIds: ["555"], allowedUserIds: ["42"] };
 
   function bot() {
-    return createTelegramApprovals({
+    return createTelegramBot({
       config,
       approvalsStore,
       service,
@@ -65,7 +65,9 @@ describe("aprobaciones por Telegram", () => {
 
   it("lee la configuración y exige ids permitidos", () => {
     expect(telegramConfigFromEnv({})).toBeUndefined();
-    expect(telegramConfigFromEnv({ TELEGRAM_BOT_TOKEN: "t" })).toMatchObject({ error: expect.stringContaining("faltan") });
+    // Con el token solo, el bot conversa con cuentas emparejadas y no aprueba.
+    expect(telegramConfigFromEnv({ TELEGRAM_BOT_TOKEN: "t" })).toEqual({ token: "t", allowedChatIds: [], allowedUserIds: [] });
+    expect(telegramConfigFromEnv({ TELEGRAM_BOT_TOKEN: "t", TELEGRAM_ALLOWED_CHAT_IDS: "5" })).toMatchObject({ error: expect.stringContaining("van juntas") });
     expect(telegramConfigFromEnv({ TELEGRAM_BOT_TOKEN: "t", TELEGRAM_ALLOWED_CHAT_IDS: "abc", TELEGRAM_ALLOWED_USER_IDS: "1" })).toMatchObject({
       error: expect.stringContaining("numéricos"),
     });
@@ -135,7 +137,7 @@ describe("aprobaciones por Telegram", () => {
   });
 
   it("no muestra el token en los errores", async () => {
-    const failing = createTelegramApprovals({
+    const failing = createTelegramBot({
       config,
       approvalsStore,
       service,
