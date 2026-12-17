@@ -1,12 +1,17 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import type { RawData } from 'ws';
-import { isValidConversationId, type TurnEvent } from '@social-pilot/assistant';
+import { isValidConversationId, type ToolProvider, type TurnEvent } from '@social-pilot/assistant';
 import { createLogger, isOriginAllowed, safeTokenEqual, type Logger } from '@social-pilot/core';
 
+import { createDeviceTools } from './device-tools.js';
 import {
+  DEVICE_CAPABILITIES,
   PROTOCOL_FEATURES,
   PROTOCOL_VERSION,
   type ClientMessage,
+  type DeviceCapability,
+  type DeviceCommandName,
+  type DeviceReminder,
   type DeviceSession,
   type ServerMessage,
   type TurnMetrics,
@@ -22,6 +27,10 @@ import { Semaphore } from './limit.js';
 const SUPPORTED_FORMATS = ['pcm16'] as const;
 const MIN_SAMPLE_RATE = 8000;
 const MAX_SAMPLE_RATE = 48000;
+/** Recordatorios que un equipo guarda y que puede informar como sonados sin conexión. */
+const MAX_DEVICE_REMINDERS = 16;
+/** Largo del texto de un recordatorio en el equipo (lo usa para registrarlo; sin conexión suena una campana). */
+const MAX_REMINDER_TEXT = 60;
 
 /** Opciones de un turno: `signal` se aborta si la persona vuelve a hablar o se desconecta. */
 export type TurnOptions = { signal: AbortSignal };
@@ -33,7 +42,15 @@ export type RespondOptions = TurnOptions & {
   onEvent?: (event: TurnEvent) => void;
   /** Respuesta explícita a una acción que pidió permiso. */
   confirmation?: 'approve' | 'reject';
+  /** Herramientas del equipo conectado (volumen, brillo, estado), solo en sus turnos. */
+  tools?: ToolProvider;
 };
+
+/** Una vez que va a sonar un recordatorio (como la da el planificador). */
+export type UpcomingReminderInput = { id: string; text: string; at: string };
+
+/** Un recordatorio que el equipo hizo sonar sin conexión. */
+export type FiredReminder = { reminderId: string; at: string };
 
 export type SpeakOptions = {
   signal: AbortSignal;
@@ -84,6 +101,16 @@ export interface VoiceServerConfig {
    * lo aprueban o rechazan con el botón. Nunca crea ni cambia acciones.
    */
   approvals?: DeviceApprovals;
+  /** Próximos recordatorios para los equipos que avisan sin conexión. */
+  reminders?: () => Promise<UpcomingReminderInput[]>;
+  /**
+   * Un equipo volvió y cuenta qué recordatorios hizo sonar sin conexión (solo
+   * una campana: no puede decirlos sin el servidor). Devuelve qué decirle ahora
+   * o nada. Se llama antes de dar la sesión por abierta, así el aviso normal no se repite.
+   */
+  onRemindersFired?: (fired: FiredReminder[], session: DeviceSession) => Promise<string | null | undefined>;
+  /** Cuánto se espera la respuesta del equipo a una orden (default 3 s). */
+  deviceCommandTimeoutMs?: number;
   /** Tamaño máximo de un mensaje del WebSocket (default 256 KB; el audio llega en trozos chicos). */
   maxMessageBytes?: number;
   /** Tiempo para mandar `auth` después de conectar (default 10 s); pasado eso se cierra. */
@@ -146,6 +173,12 @@ type SocketSession = {
   pendingSpoken?: Set<string>;
   /** Respondió al último ping. */
   alive: boolean;
+  /** Órdenes al equipo que esperan su `device_result`. */
+  commands?: Map<string, { resolve: (result: Record<string, unknown>) => void; reject: (error: Error) => void }>;
+  /** Herramientas del equipo (si declaró capacidades). */
+  deviceTools?: ToolProvider | undefined;
+  /** Lo último que se le mandó de recordatorios, para mandar solo cambios. */
+  remindersKey?: string;
   /** Corta la conexión si no se autentica a tiempo. */
   authTimer?: ReturnType<typeof setTimeout> | undefined;
 };
@@ -212,6 +245,7 @@ export class VoiceServer {
       authenticated: false,
       client: 'device',
       protocol: 0,
+      capabilities: [],
       conversationId: id,
       audioBuffer: [],
       audioFormat: null,
@@ -314,6 +348,10 @@ export class VoiceServer {
         if (!entry.session.authenticated) break;
         void this.handleDecidePending(entry, msg);
         break;
+      case 'device_result':
+        if (!entry.session.authenticated) break;
+        this.handleDeviceResult(entry, msg);
+        break;
       case 'ping':
         this.send(ws, { type: 'pong' });
         break;
@@ -360,6 +398,21 @@ export class VoiceServer {
     if ((dashboard || !this.config.authToken) && typeof msg.conversationId === 'string' && isValidConversationId(msg.conversationId)) {
       session.conversationId = msg.conversationId;
     }
+    session.capabilities = !dashboard && session.protocol >= 1 ? parseCapabilities(msg.capabilities) : [];
+    entry.deviceTools = createDeviceTools(session.capabilities, (name, args, signal) => this.deviceCommand(entry, name, args, signal));
+
+    // Antes de abrir la sesión: lo que sonó sin conexión queda entregado y el aviso normal no lo repite.
+    let offlineNotice: string | null | undefined;
+    const fired = session.capabilities.includes('offline_reminders') ? parseFired(msg.fired) : [];
+    if (fired.length > 0 && this.config.onRemindersFired) {
+      entry.authenticating = true;
+      offlineNotice = await this.config.onRemindersFired(fired, session).catch((error: unknown) => {
+        this.logger.error('offline reminders report failed', { error });
+        return undefined;
+      });
+      entry.authenticating = false;
+      if (!this.sessions.has(ws)) return;
+    }
 
     this.send(
       ws,
@@ -368,9 +421,93 @@ export class VoiceServer {
         : { type: 'auth_ok', sessionId: session.id },
     );
     this.setState(entry, 'idle', true);
+    if (session.capabilities.includes('offline_reminders')) void this.refreshReminders([entry]);
+    if (offlineNotice) void this.announceTo(entry, `offline:${session.id}`, offlineNotice);
     if (registered && session.protocol >= 1) {
       entry.registered = true;
       void this.refreshPending();
+    }
+  }
+
+  /** Manda una orden al equipo y espera su `device_result`. */
+  private deviceCommand(
+    entry: SocketSession,
+    name: DeviceCommandName,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown>> {
+    if (!this.sessions.has(entry.ws) || entry.ws.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error('El equipo no está conectado.'));
+    }
+    if (signal?.aborted) return Promise.reject(new Error('Cancelado.'));
+    const id = crypto.randomUUID();
+    const commands = (entry.commands ??= new Map());
+    const timeoutMs = this.config.deviceCommandTimeoutMs ?? 3000;
+    return new Promise((resolve, reject) => {
+      const done = (): void => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        commands.delete(id);
+      };
+      const timer = setTimeout(() => {
+        done();
+        reject(new Error('El equipo no respondió a tiempo.'));
+      }, timeoutMs);
+      const onAbort = (): void => {
+        done();
+        reject(new Error('Cancelado.'));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      commands.set(id, {
+        resolve: (result) => {
+          done();
+          resolve(result);
+        },
+        reject: (error) => {
+          done();
+          reject(error);
+        },
+      });
+      this.send(entry.ws, { type: 'device_command', id, name, args });
+    });
+  }
+
+  private handleDeviceResult(entry: SocketSession, msg: Extract<ClientMessage, { type: 'device_result' }>): void {
+    const pending = typeof msg.id === 'string' ? entry.commands?.get(msg.id) : undefined;
+    if (!pending) return; // Tarde o desconocida: ya se respondió con un error.
+    if (msg.ok === true) {
+      const result = msg.result && typeof msg.result === 'object' && !Array.isArray(msg.result) ? msg.result : {};
+      pending.resolve(result);
+    } else {
+      const reason = typeof msg.error === 'string' && msg.error ? msg.error.slice(0, 200) : 'El equipo no pudo hacerlo.';
+      pending.reject(new Error(reason));
+    }
+  }
+
+  /**
+   * Manda a los equipos que avisan sin conexión la lista de los próximos
+   * recordatorios, solo si cambió desde lo último que recibieron.
+   */
+  async refreshReminders(only?: SocketSession[]): Promise<void> {
+    const source = this.config.reminders;
+    if (!source) return;
+    const targets = (only ?? [...this.sessions.values()]).filter(
+      (e) => e.session.authenticated && e.session.capabilities.includes('offline_reminders'),
+    );
+    if (targets.length === 0) return;
+    let items: DeviceReminder[];
+    try {
+      items = toDeviceReminders(await source());
+    } catch (error) {
+      this.logger.error('reminders snapshot failed', { error });
+      return;
+    }
+    const key = items.map((i) => `${i.id}|${i.text}`).join('\n');
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    for (const entry of targets) {
+      if (!this.sessions.has(entry.ws) || entry.remindersKey === key) continue;
+      entry.remindersKey = key;
+      this.send(entry.ws, { type: 'reminders', now: nowSeconds, items });
     }
   }
 
@@ -673,6 +810,7 @@ export class VoiceServer {
       const response = await this.config.respond(text, session, {
         signal,
         ...(input.confirmation ? { confirmation: input.confirmation } : {}),
+        ...(entry.deviceTools ? { tools: entry.deviceTools } : {}),
         ...(v1
           ? {
               onText: (delta: string) => {
@@ -807,6 +945,7 @@ export class VoiceServer {
     this.cancelTurn(entry);
     this.dropUtterance(entry);
     this.sessions.delete(ws);
+    for (const pending of [...(entry.commands?.values() ?? [])]) pending.reject(new Error('El equipo se desconectó.'));
     try {
       this.config.onSessionEnd?.(entry.session);
     } catch (error) {
@@ -897,6 +1036,40 @@ export class VoiceServer {
     });
     this.wss = null;
   }
+}
+
+function parseCapabilities(value: unknown): DeviceCapability[] {
+  if (!Array.isArray(value)) return [];
+  const known = new Set<string>(DEVICE_CAPABILITIES);
+  return [...new Set(value.filter((c): c is DeviceCapability => typeof c === 'string' && known.has(c)))];
+}
+
+/** `<recordatorio>@<hora ISO>`, como los mandó el servidor; lo que no encaja se ignora. */
+function parseFired(value: unknown): FiredReminder[] {
+  if (!Array.isArray(value)) return [];
+  const fired: FiredReminder[] = [];
+  for (const raw of value.slice(0, MAX_DEVICE_REMINDERS)) {
+    if (typeof raw !== 'string' || raw.length > 120) continue;
+    const at = raw.lastIndexOf('@');
+    const reminderId = raw.slice(0, at);
+    const when = raw.slice(at + 1);
+    if (at <= 0 || !/^[\w-]+$/.test(reminderId) || !Number.isFinite(Date.parse(when))) continue;
+    fired.push({ reminderId, at: new Date(when).toISOString() });
+  }
+  return fired;
+}
+
+function toDeviceReminders(items: UpcomingReminderInput[]): DeviceReminder[] {
+  const out: DeviceReminder[] = [];
+  for (const item of items) {
+    const at = Math.floor(Date.parse(item.at) / 1000);
+    if (!Number.isFinite(at) || item.id.length > 100) continue;
+    const chars = [...item.text.replace(/\s+/g, ' ').trim()];
+    const text = chars.length > MAX_REMINDER_TEXT ? `${chars.slice(0, MAX_REMINDER_TEXT - 1).join('')}…` : chars.join('');
+    out.push({ id: item.id, at, text });
+    if (out.length >= MAX_DEVICE_REMINDERS) break;
+  }
+  return out;
 }
 
 export function createVoiceServer(config: VoiceServerConfig): VoiceServer {

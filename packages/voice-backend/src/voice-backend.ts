@@ -42,6 +42,8 @@ export type RespondOptions = {
   onEvent?: ((event: TurnEvent) => void) | undefined;
   /** Respuesta explícita (botón) a la acción que pidió permiso. */
   confirmation?: 'approve' | 'reject' | undefined;
+  /** Herramientas del equipo conectado (volumen, brillo, estado), solo en este turno. */
+  tools?: ToolProvider | undefined;
 };
 
 /** Herramientas del asistente: el cliente MCP real o un doble en las pruebas. */
@@ -189,6 +191,7 @@ export class VoiceBackend {
       signal: options.signal,
       stream: Boolean(options.onText),
       onEvent: (event) => this.forward(event, options),
+      ...(options.tools ? { extraTools: options.tools } : {}),
     });
     this.emit({ type: 'llm_response', response: result.text });
     return result.text;

@@ -16,6 +16,8 @@ static const char *TAG = "voz";
 
 static esp_websocket_client_handle_t s_ws;
 static sp_vc_cb_t s_cb;
+static sp_vc_reminders_cb_t s_rem_cb;
+static sp_reminder_t s_rem_buf[SP_REM_MAX]; /* solo la usa la tarea del socket */
 static char *s_text;       /* mensaje de texto en armado (puede llegar en partes) */
 static size_t s_text_len;
 static bool s_text_overflow;
@@ -46,6 +48,42 @@ static void emit_pending(const cJSON *msg)
         if (cJSON_IsString(summary)) ESP_LOGI(TAG, "Espera aprobación: %s", summary->valuestring);
     }
     s_cb(&ev);
+}
+
+static void emit_device_command(const cJSON *msg)
+{
+    if (!s_cb) return;
+    sp_vc_event_t ev = {.type = SP_VC_DEVICE_COMMAND};
+    const cJSON *id = cJSON_GetObjectItemCaseSensitive(msg, "id");
+    /* Sin un id que entre no hay a quién responder: se ignora y el servidor da el error por tiempo. */
+    if (!cJSON_IsString(id) || !id->valuestring[0] || strlen(id->valuestring) >= sizeof ev.cmd_id) return;
+    strlcpy(ev.cmd_id, id->valuestring, sizeof ev.cmd_id);
+    const cJSON *name = cJSON_GetObjectItemCaseSensitive(msg, "name");
+    ev.cmd = sp_parse_device_cmd(cJSON_IsString(name) ? name->valuestring : NULL);
+    const cJSON *args = cJSON_GetObjectItemCaseSensitive(msg, "args");
+    const cJSON *level = cJSON_IsObject(args) ? cJSON_GetObjectItemCaseSensitive(args, "level") : NULL;
+    ev.level = cJSON_IsNumber(level) ? sp_clamp_level(level->valuedouble) : -1;
+    s_cb(&ev);
+}
+
+static void handle_reminders(const cJSON *msg)
+{
+    const cJSON *items = cJSON_GetObjectItemCaseSensitive(msg, "items");
+    const cJSON *now = cJSON_GetObjectItemCaseSensitive(msg, "now");
+    if (!cJSON_IsArray(items)) return;
+    int n = 0;
+    const cJSON *item;
+    cJSON_ArrayForEach(item, items)
+    {
+        if (n >= SP_REM_MAX) break;
+        const cJSON *id = cJSON_GetObjectItemCaseSensitive(item, "id");
+        const cJSON *at = cJSON_GetObjectItemCaseSensitive(item, "at");
+        const cJSON *text = cJSON_GetObjectItemCaseSensitive(item, "text");
+        if (!cJSON_IsString(id) || !cJSON_IsNumber(at)) continue;
+        if (sp_rem_make(&s_rem_buf[n], id->valuestring, (int64_t)at->valuedouble, cJSON_IsString(text) ? text->valuestring : "")) n++;
+    }
+    if (s_rem_cb) s_rem_cb(s_rem_buf, n, cJSON_IsNumber(now) ? (int64_t)now->valuedouble : 0);
+    emit(SP_VC_REMINDERS, SP_STATE_UNKNOWN);
 }
 
 static void handle_text(const char *json, size_t len)
@@ -84,6 +122,10 @@ static void handle_text(const char *json, size_t len)
         const cJSON *status = cJSON_GetObjectItemCaseSensitive(msg, "status");
         ESP_LOGI(TAG, "Acción %s", cJSON_IsString(status) ? status->valuestring : "?");
         emit(SP_VC_PENDING_RESULT, SP_STATE_UNKNOWN);
+    } else if (strcmp(t, "device_command") == 0) {
+        emit_device_command(msg);
+    } else if (strcmp(t, "reminders") == 0) {
+        handle_reminders(msg);
     } else if (strcmp(t, "error") == 0) {
         const cJSON *code = cJSON_GetObjectItemCaseSensitive(msg, "code");
         ESP_LOGW(TAG, "Error del servidor: %s", cJSON_IsString(code) ? code->valuestring : "?");
@@ -149,6 +191,11 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     default:
         break;
     }
+}
+
+void sp_vc_set_reminders_cb(sp_vc_reminders_cb_t cb)
+{
+    s_rem_cb = cb;
 }
 
 esp_err_t sp_vc_start(const char *url, sp_vc_cb_t cb)

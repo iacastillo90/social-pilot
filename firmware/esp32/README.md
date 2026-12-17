@@ -11,7 +11,9 @@ servidor de voz de Social Pilot (`packages/voice-server`, protocolo v1).
 - Audio PCM 16 bits: 16 kHz hacia el servidor y la frecuencia de Piper (22 050 Hz) hacia el parlante.
 - Configuración por Wi-Fi desde el celular (portal), token propio por dispositivo y
   actualización por Wi-Fi (OTA) con vuelta atrás automática.
-- LEDs y tres botones. La pantalla con cara queda para una próxima versión.
+- LEDs, tres botones y, opcional, una pantalla OLED con una cara que cambia según lo que pasa.
+- El asistente puede subir o bajar el volumen y el brillo cuando se lo pedís por voz.
+- Recordatorios aunque se caiga la red: el equipo guarda los de las próximas 48 horas y suena a la hora.
 
 ## Hardware
 
@@ -24,9 +26,20 @@ servidor de voz de Social Pilot (`packages/voice-server`, protocolo v1).
 | Botón Aprobar | a GND | 1 |
 | Botón Rechazar | a GND | 2 |
 | Botón Configurar | a GND | 0 (el botón BOOT de la placa) |
+| Pantalla OLED SSD1306 128×64 I2C (opcional) | SDA / SCL | 8 / 9 (dirección 0x3C, VCC a 3V3) |
 
 Todos los pines se cambian en `idf.py menuconfig` → **Social Pilot: hardware**. Ahí también
-están la ganancia del micrófono (`SP_MIC_SHIFT`), el brillo y los segundos de espera tras una respuesta.
+están la ganancia del micrófono (`SP_MIC_SHIFT`), el brillo, el volumen inicial (`SP_VOLUME_DEFAULT`)
+y los segundos de espera tras una respuesta.
+
+La pantalla viene apagada en la configuración por defecto. Para usarla, compilá con
+`sdkconfig.display` (o activá `SP_DISPLAY_SSD1306` en menuconfig):
+
+```bash
+idf.py -B build-pantalla -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.display" build
+```
+
+Si la pantalla no responde en la dirección configurada, el equipo sigue andando solo con los LEDs.
 
 ## Compilar y grabar
 
@@ -73,6 +86,7 @@ mantenelo apretado al encender. Si borrás el dispositivo en el dashboard, el LE
 | Azul respirando | Hablando |
 | Magenta parpadeando | El asistente pide permiso para una acción |
 | Ámbar parpadeando | Una acción de la cola espera aprobación |
+| Amarillo pulsando | Suena un recordatorio |
 
 - **Aprobar** (corto): abre una conversación, o aprueba lo que el asistente pidió en esta conversación.
 - **Rechazar** (corto): rechaza ese pedido, o corta lo que esté diciendo.
@@ -82,6 +96,34 @@ mantenelo apretado al encender. Si borrás el dispositivo en el dashboard, el LE
   equipo la dice en voz alta; la decisión queda en la auditoría con el nombre del dispositivo.
   Solo funciona con el token propio del dispositivo, no con el token compartido.
 - **Configurar** (largo): borra la configuración y vuelve al portal.
+- **Aprobar** o **Rechazar** (corto, mientras suena un recordatorio): lo apaga, sin abrir una conversación.
+
+## Pantalla
+
+Con la OLED conectada, el equipo muestra una cara: dormida esperando la palabra de activación,
+atenta al escuchar, pensativa, hablando con la boca en movimiento, con duda cuando pide permiso,
+triste sin conexión y con una campanita cuando suena un recordatorio. Parpadea cada pocos segundos.
+El brillo de la pantalla sigue al de los LEDs.
+
+## Volumen y brillo por voz
+
+Al conectarse, el equipo le dice al servidor qué sabe hacer, y el asistente recibe tres
+herramientas solo durante esa conversación: cambiar el volumen, cambiar el brillo y leer el estado
+del equipo (volumen, brillo, señal Wi-Fi y tiempo encendido). Decí, por ejemplo, "bajá el volumen a
+la mitad". Los valores van de 0 a 100 y se guardan en el equipo, así que siguen igual al reiniciar.
+Estas herramientas no publican nada ni tocan datos: solo cambian el equipo que está hablando.
+
+## Recordatorios sin conexión
+
+El servidor le manda al equipo los recordatorios de las próximas 48 horas (hasta 16, ya expandidos si
+se repiten) y lo actualiza cada 30 segundos si cambian. El equipo los guarda en NVS y toma la hora del
+servidor. Si se corta el Wi-Fi o el servidor, igual suenan a su hora: un tono de dos notas, el LED
+amarillo y la campanita en la pantalla. Si el equipo estaba apagado y se prende con un recordatorio
+atrasado hasta 30 minutos, también lo avisa.
+
+Al volver la conexión, el equipo informa cuáles sonaron. El servidor los marca como entregados para
+no repetirlos en otro canal y el asistente dice en voz alta cuáles fueron. Sin hora válida (un equipo
+recién encendido sin red), no suena nada hasta que se conecte una vez.
 
 ## Actualización por Wi-Fi
 
@@ -116,6 +158,11 @@ Esto compila en CI, pero no se probó en un equipo real. Hay que verificar:
 - **Portal con contraseña**: que el celular se conecte a la red del portal con `SP_PORTAL_PASSWORD`.
 - **Cifrado de flash y NVS**: en modo development y en un equipo de repuesto, siguiendo SEGURIDAD.md.
 - **Memoria**: que no haya reinicios por falta de RAM con conversaciones largas (`idf.py monitor`).
+- **Pantalla**: compilada con `sdkconfig.display`, que la cara se vea bien, parpadee y cambie con cada estado.
+- **Volumen y brillo por voz**: pedirlos y ver que cambian y que siguen igual después de reiniciar.
+- **Recordatorio sin red**: crear uno para dentro de 2 minutos, cortar el Wi-Fi, oír el tono y,
+  al reconectar, que el asistente lo mencione una sola vez.
+- **Tono**: que se oiga bien con el volumen bajo y alto.
 
 ## Estructura
 
@@ -126,7 +173,9 @@ Esto compila en CI, pero no se probó en un equipo real. Hay que verificar:
 | `main/voice_client.c` | WebSocket con el protocolo v1 |
 | `main/portal.c` | Portal de configuración (red abierta + formulario) |
 | `main/net.c`, `main/config_store.c` | Wi-Fi y configuración en NVS |
-| `main/ui.c` | LEDs y botones |
+| `main/ui.c` | LEDs, botones y refresco de la pantalla |
+| `main/face.c`, `main/display.c` | Dibujo de la cara (lógica pura) y driver de la OLED |
+| `main/reminders.c` | Lista de recordatorios sin conexión (lógica pura) |
 | `main/ota.c` | Actualización por Wi-Fi con vuelta atrás y firma opcional |
 | `sdkconfig.signed`, `SEGURIDAD.md` | Actualizaciones firmadas y guía de cifrado |
-| `main/proto.c` | Lógica pura (se prueba en la PC con `test/host`) |
+| `main/proto.c` | Lógica pura (se prueba en la PC con `test/host`, junto con `face.c` y `reminders.c`) |

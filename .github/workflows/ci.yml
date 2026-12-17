@@ -55,6 +55,11 @@ jobs:
         run: |
           docker run --rm -v "$PWD/firmware/esp32:/project" -w /project espressif/idf:v5.3.2 \
             bash -c 'idf.py set-target esp32s3 && idf.py build && idf.py size'
+      - name: Compilar con la pantalla OLED activada
+        run: |
+          docker run --rm -v "$PWD/firmware/esp32:/project" -w /project espressif/idf:v5.3.2 \
+            bash -c 'idf.py -B build-pantalla -DSDKCONFIG=build-pantalla/sdkconfig \
+              -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.display" build'
       - name: Compilar firmado y verificar la firma (clave de un solo uso)
         # La clave se genera en el momento y se borra con el contenedor: la real nunca pasa por la CI.
         run: |

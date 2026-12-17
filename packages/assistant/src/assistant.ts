@@ -46,6 +46,11 @@ export type RespondInput = {
   unattended?: boolean | undefined;
   /** Qué herramientas puede ver el modelo en este turno, además de lo que decida la política. */
   toolFilter?: ((tool: ToolInfo) => boolean) | undefined;
+  /**
+   * Herramientas solo de este turno (las del equipo de voz conectado). Nunca
+   * tapan una herramienta del servidor con el mismo nombre.
+   */
+  extraTools?: ToolProvider | undefined;
 };
 
 export type RespondResult = {
@@ -124,7 +129,16 @@ export class Assistant {
     }
     const conversation = new Conversation(record, this.options.limits);
 
-    const [tools, policy, memory] = await Promise.all([this.listTools(input.signal), this.currentPolicy(), this.memory()]);
+    const [base, extra, policy, memory] = await Promise.all([
+      this.listTools(input.signal),
+      input.extraTools ? input.extraTools.listTools({ signal: input.signal }).catch(() => []) : [],
+      this.currentPolicy(),
+      this.memory(),
+    ]);
+    const baseNames = new Set(base.map((tool) => tool.name));
+    const own = extra.filter((tool) => !baseNames.has(tool.name));
+    const ownNames = new Set(own.map((tool) => tool.name));
+    const tools = [...base, ...own];
     const usable = input.toolFilter ? tools.filter(input.toolFilter) : tools;
     const visible: ToolDefinition[] = usable.filter((tool) => policy.decide(tool) !== "deny").map(toToolDefinition);
     const byName = new Map(usable.map((tool) => [tool.name, tool]));
@@ -144,7 +158,10 @@ export class Assistant {
         const tool = byName.get(name);
         return tool ? toolTrust(tool) : undefined;
       },
-      callTool: (name, args, options) => this.tools.callTool(name, args, options),
+      callTool: (name, args, options) =>
+        input.extraTools && ownNames.has(name)
+          ? input.extraTools.callTool(name, args, options)
+          : this.tools.callTool(name, args, options),
       confirmation: input.confirmation,
       unattended: input.unattended,
       signal: input.signal,

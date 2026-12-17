@@ -21,6 +21,10 @@ int sp_json_escape(const char *in, char *out, size_t cap);
 
 /* Arman los mensajes JSON del cliente. Devuelven la longitud o -1 si no entra. */
 int sp_build_auth(char *out, size_t cap, const char *token, const char *device_id, const char *firmware);
+/* `auth` con lo que sabe hacer el equipo (`caps`) y los recordatorios que sonaron sin
+ * conexión (`fired`, ids tal como los mandó el servidor). Las listas pueden estar vacías. */
+int sp_build_auth_ex(char *out, size_t cap, const char *token, const char *device_id, const char *firmware,
+                     const char *const *caps, size_t ncaps, const char *const *fired, size_t nfired);
 int sp_build_audio_start(char *out, size_t cap, int sample_rate, bool vad);
 int sp_build_simple(char *out, size_t cap, const char *type);
 int sp_build_confirm(char *out, size_t cap, bool approve);
@@ -37,6 +41,48 @@ typedef enum {
 } sp_state_t;
 
 sp_state_t sp_parse_state(const char *name);
+
+/* Órdenes del servidor para las herramientas del equipo (`device_command`). */
+typedef enum {
+    SP_CMD_UNKNOWN = 0,
+    SP_CMD_SET_VOLUME,
+    SP_CMD_SET_BRIGHTNESS,
+    SP_CMD_STATUS,
+} sp_device_cmd_t;
+
+sp_device_cmd_t sp_parse_device_cmd(const char *name);
+
+/* Un nivel de 0 a 100 a partir de lo que mandó el servidor (redondea y recorta). */
+int sp_clamp_level(double value);
+
+/* Respuesta a una orden: `result_json` es un objeto JSON que armó el firmware. */
+int sp_build_device_ok(char *out, size_t cap, const char *id, const char *result_json);
+int sp_build_device_error(char *out, size_t cap, const char *id, const char *error);
+
+typedef struct {
+    int volume;      /* 0-100 */
+    int brightness;  /* 0-100 */
+    bool display;
+    const char *firmware;
+    int rssi;        /* dBm; 0 si no se sabe */
+    long uptime_s;
+    int reminders;   /* recordatorios guardados para avisar sin conexión */
+} sp_device_status_t;
+
+/* Objeto JSON con el estado del equipo (para `device_status`). */
+int sp_build_status_json(char *out, size_t cap, const sp_device_status_t *status);
+
+/* Volumen por software: ganancia Q15 con curva cuadrática (el oído es logarítmico),
+ * 0 = silencio y 100 = sin cambio. */
+int32_t sp_volume_gain_q15(int volume);
+void sp_pcm16_apply_gain(int16_t *pcm, size_t samples, int32_t gain_q15);
+
+/* Campana de dos notas para un recordatorio sin conexión. Escribe hasta `cap` muestras
+ * PCM16 mono a `rate` y devuelve cuántas. */
+size_t sp_chime_render(int16_t *out, size_t cap, int rate);
+
+/* Copia texto UTF-8 sin cortar un carácter a la mitad. Devuelve los bytes copiados. */
+size_t sp_utf8_copy(char *out, size_t cap, const char *in);
 
 /* INMP441 entrega muestras de 24 bits alineadas a la izquierda en 32 bits.
  * Pasa a PCM16 con una ganancia en bits (shift) y saturación. */

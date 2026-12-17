@@ -8,11 +8,30 @@
  * - 1: además, estados (`state`), texto en streaming (`response_delta`), voz
  *   frase por frase mientras el modelo escribe, herramientas, permisos,
  *   métricas, detección de voz en el servidor (`audio_start` con `vad: true`)
- *   y barge-in con `audio_stop`.
+ *   y barge-in con `audio_stop`. Un equipo que declara `capabilities` en `auth`
+ *   recibe además órdenes (`device_command`, para las herramientas del equipo)
+ *   y la lista de los próximos recordatorios (`reminders`) para avisar aunque
+ *   se quede sin conexión.
  */
 
 export const PROTOCOL_VERSION = 1;
-export const PROTOCOL_FEATURES = ['vad', 'stream_tts', 'confirm', 'metrics', 'announce', 'approvals'] as const;
+export const PROTOCOL_FEATURES = ['vad', 'stream_tts', 'confirm', 'metrics', 'announce', 'approvals', 'device', 'reminders'] as const;
+
+/** Lo que un equipo puede declarar que sabe hacer. Lo demás se ignora. */
+export const DEVICE_CAPABILITIES = ['volume', 'brightness', 'display', 'offline_reminders'] as const;
+export type DeviceCapability = (typeof DEVICE_CAPABILITIES)[number];
+
+/** Órdenes que el servidor le manda a un equipo (las herramientas del equipo). */
+export type DeviceCommandName = 'set_volume' | 'set_brightness' | 'status';
+
+/** Una vez que va a sonar un recordatorio, como la guarda el equipo. */
+export type DeviceReminder = {
+  /** `<recordatorio>@<hora ISO>`: el equipo lo devuelve igual en `fired`. */
+  id: string;
+  /** Segundos desde 1970 (UTC). */
+  at: number;
+  text: string;
+};
 
 export type SupportedLanguage = 'es-AR' | 'en-US';
 
@@ -28,6 +47,10 @@ export type ClientMessage =
       protocol?: number;
       /** Solo con un pase del dashboard: sigue esa conversación del chat. */
       conversationId?: string;
+      /** v1, solo equipos: lo que sabe hacer (ver DEVICE_CAPABILITIES). */
+      capabilities?: string[];
+      /** v1, solo equipos: ids de recordatorios que sonaron sin conexión desde la última vez. */
+      fired?: string[];
     }
   | { type: 'wake_word_detected'; model?: string; confidence?: number }
   | {
@@ -44,6 +67,8 @@ export type ClientMessage =
   | { type: 'cancel' }
   /** v1, solo dispositivos con token propio: aprueba o rechaza la acción de la cola que se le avisó. */
   | { type: 'decide_pending'; id: string; decision: 'approve' | 'reject'; payloadHash: string }
+  /** v1: respuesta a un `device_command` con el mismo id. */
+  | { type: 'device_result'; id: string; ok: boolean; result?: Record<string, unknown>; error?: string }
   | { type: 'ping' };
 
 /** Métricas de latencia de un turno, en milisegundos desde que la persona dejó de hablar. */
@@ -85,6 +110,13 @@ export type ServerMessage =
       action: { id: string; type: string; summary: string; payloadHash: string } | null;
     }
   | { type: 'pending_result'; id: string; status: 'approved' | 'rejected' }
+  /** v1, equipos con capacidades: una orden de una herramienta del equipo; responde `device_result`. */
+  | { type: 'device_command'; id: string; name: DeviceCommandName; args: Record<string, unknown> }
+  /**
+   * v1, equipos con `offline_reminders`: los próximos recordatorios y la hora del
+   * servidor (segundos desde 1970). Reemplaza la lista anterior; se manda al entrar y cuando cambia.
+   */
+  | { type: 'reminders'; now: number; items: DeviceReminder[] }
   | { type: 'pong' }
   | { type: 'error'; code: string; message: string };
 
@@ -97,6 +129,8 @@ export interface DeviceSession {
   client: 'device' | 'dashboard';
   /** Versión del protocolo que habla el cliente. */
   protocol: number;
+  /** Lo que el equipo declaró que sabe hacer (vacío para el dashboard y el protocolo 0). */
+  capabilities: DeviceCapability[];
   /** Conversación del asistente; por defecto, una por conexión. */
   conversationId: string;
   /** Audio acumulado del turno en curso. */

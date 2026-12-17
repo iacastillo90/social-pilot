@@ -4,6 +4,7 @@
 
 #include "nvs.h"
 #include "proto.h"
+#include "sdkconfig.h"
 
 #define NS "sp_cfg"
 
@@ -57,4 +58,60 @@ esp_err_t sp_config_erase(void)
 bool sp_config_complete(const sp_config_t *cfg)
 {
     return cfg->ssid[0] && sp_valid_ws_url(cfg->server) && sp_valid_token(cfg->token);
+}
+
+#define NS_PREFS "sp_prefs"
+#define NS_REM "sp_rem"
+
+esp_err_t sp_prefs_load(int *volume, int *brightness)
+{
+    *volume = CONFIG_SP_VOLUME_DEFAULT;
+    *brightness = 100;
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NS_PREFS, NVS_READONLY, &h);
+    if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
+    if (err != ESP_OK) return err;
+    uint8_t v;
+    if (nvs_get_u8(h, "volume", &v) == ESP_OK && v <= 100) *volume = v;
+    if (nvs_get_u8(h, "bright", &v) == ESP_OK && v <= 100) *brightness = v;
+    nvs_close(h);
+    return ESP_OK;
+}
+
+esp_err_t sp_prefs_save(int volume, int brightness)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NS_PREFS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    if ((err = nvs_set_u8(h, "volume", (uint8_t)volume)) == ESP_OK && (err = nvs_set_u8(h, "bright", (uint8_t)brightness)) == ESP_OK) {
+        err = nvs_commit(h);
+    }
+    nvs_close(h);
+    return err;
+}
+
+esp_err_t sp_reminders_load(sp_reminders_t *r)
+{
+    sp_rem_init(r);
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NS_REM, NVS_READONLY, &h);
+    if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
+    if (err != ESP_OK) return err;
+    size_t len = sizeof *r;
+    err = nvs_get_blob(h, "list", r, &len);
+    nvs_close(h);
+    /* Algo guardado por otra versión o roto: se empieza de cero (el servidor la vuelve a mandar). */
+    if (err != ESP_OK || len != sizeof *r || !sp_rem_valid(r)) sp_rem_init(r);
+    return ESP_OK;
+}
+
+esp_err_t sp_reminders_save(const sp_reminders_t *r)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NS_REM, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    err = nvs_set_blob(h, "list", r, sizeof *r);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    return err;
 }

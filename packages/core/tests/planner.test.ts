@@ -67,6 +67,40 @@ describe("planner", () => {
     await expect(p.tasks.update("task_nope", { title: "x" })).rejects.toBeInstanceOf(PlannerNotFoundError);
   });
 
+  it("lists the upcoming reminder times for a device, with repeats expanded", async () => {
+    const p = planner();
+    const once = await p.reminders.create({ text: "Sacar la basura", at: "2026-12-16T18:00" });
+    const daily = await p.reminders.create({ text: "Tomar agua", at: "2026-12-16T10:15", repeat: "daily" });
+    await p.reminders.create({ text: "Lejos", at: "2026-12-30T10:00" });
+    const cancelled = await p.reminders.create({ text: "No va", at: "2026-12-16T19:00" });
+    await p.reminders.cancel(cancelled.id);
+
+    now = new Date("2026-12-16T13:30:00Z"); // 10:30: el diario de hoy ya pasó
+    const items = await p.reminders.upcoming({ withinMs: 48 * 3_600_000 });
+    expect(items.map((i) => [i.text, wallClock(new Date(i.at), TZ).day])).toEqual([
+      ["Sacar la basura", 16],
+      ["Tomar agua", 17],
+      ["Tomar agua", 18],
+    ]);
+    expect(items[0]?.id).toBe(`${once.id}@${items[0]?.at}`);
+    expect(items[1]?.reminderId).toBe(daily.id);
+    expect(await p.reminders.upcoming({ max: 1 })).toHaveLength(1);
+  });
+
+  it("marks reminder notices a device already said offline as delivered on that channel", async () => {
+    const p = planner();
+    const r = await p.reminders.create({ text: "Tomar agua", at: "2026-12-16T10:15", repeat: "daily" });
+    now = new Date("2026-12-16T13:15:30Z");
+    await p.reminders.fireDue();
+    expect(await p.notifications.markDelivered("voice", [{ reminderId: "otro", at: "2026-12-16T13:15:00.000Z" }])).toBe(0);
+    expect(await p.notifications.markDelivered("voice", [{ reminderId: r.id, at: "2026-12-16T13:15:00.000Z" }])).toBe(1);
+    expect(await p.notifications.claim("voice")).toEqual([]);
+    // El dashboard lo sigue mostrando.
+    expect((await p.notifications.claim("dashboard")).length).toBe(1);
+    // Una vez vieja (de otro día) no cuenta.
+    expect(await p.notifications.markDelivered("dashboard", [{ reminderId: r.id, at: "2026-12-10T13:15:00.000Z" }])).toBe(0);
+  });
+
   it("searches notes without accents or case, title first", async () => {
     const p = planner();
     await p.notes.create({ title: "Ideas de posts", body: "Hablar de la migración a TypeScript" });

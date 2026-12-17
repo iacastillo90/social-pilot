@@ -117,6 +117,25 @@ describe("VoiceBackend", () => {
     await backend.shutdown();
   });
 
+  it("passes the connected device's tools to that turn only", async () => {
+    const llm = scriptedLlm([
+      { toolCalls: [{ id: "d1", name: "device_set_volume", arguments: { level: 40 } }] },
+      { content: "Listo, volumen al 40." },
+    ]);
+    const { backend, mcp } = build(llm);
+    await backend.initialize();
+    const device = {
+      listTools: vi.fn(async () => [
+        { name: "device_set_volume", description: "Volumen", inputSchema: { type: "object" }, annotations: { destructiveHint: false, openWorldHint: false } },
+      ]),
+      callTool: vi.fn(async () => '{"volume":40}'),
+    };
+    expect(await backend.respond("bajá el volumen", { conversationId: "voz-conversacion-3", tools: device })).toBe("Listo, volumen al 40.");
+    expect(device.callTool).toHaveBeenCalledWith("device_set_volume", { level: 40 }, expect.anything());
+    expect(mcp.callTool).not.toHaveBeenCalled();
+    await backend.shutdown();
+  });
+
   it("refuses to work before initialize and connects once", async () => {
     const { backend, mcp } = build(scriptedLlm([]));
     await expect(backend.transcribeAudio(Buffer.alloc(320))).rejects.toThrow(/no está inicializado/);

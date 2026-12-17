@@ -36,6 +36,32 @@ menu "Social Pilot: hardware"
         range 8 255
         default 60
 
+    config SP_VOLUME_DEFAULT
+        int "Volumen inicial del parlante (0-100; después lo cambia el asistente o la persona)"
+        range 0 100
+        default 70
+
+    config SP_DISPLAY_SSD1306
+        bool "Pantalla OLED SSD1306 de 128x64 por I2C (muestra una cara)"
+        default n
+        help
+            Con una pantalla SSD1306 de 0,96" conectada por I2C, el equipo muestra una
+            cara que cambia con el estado (escucha, piensa, habla, espera permiso) y
+            una campana cuando suena un recordatorio sin conexión. Sin pantalla, los
+            LEDs muestran lo mismo.
+
+    if SP_DISPLAY_SSD1306
+        config SP_DISPLAY_SDA
+            int "SDA de la pantalla"
+            default 8
+        config SP_DISPLAY_SCL
+            int "SCL de la pantalla"
+            default 9
+        config SP_DISPLAY_ADDR
+            hex "Dirección I2C de la pantalla"
+            default 0x3C
+    endif
+
     config SP_BTN_APPROVE
         int "Botón Aprobar / hablar"
         default 1

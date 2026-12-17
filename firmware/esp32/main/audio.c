@@ -36,6 +36,7 @@ static volatile int s_rate_req = 22050;
 static int s_rate = 22050;
 static int s_odd = -1; /* byte suelto entre dos paquetes de audio */
 static volatile int64_t s_last_speech_us;
+static volatile int s_volume = CONFIG_SP_VOLUME_DEFAULT;
 
 static esp_err_t init_i2s(void)
 {
@@ -169,6 +170,8 @@ static void speaker_task(void *arg)
         }
         n &= ~(size_t)1;
         s_playing = true;
+        /* Volumen antes del parlante y de la referencia: el eco que hay que cancelar es lo que suena. */
+        sp_pcm16_apply_gain(buf, n / 2, sp_volume_gain_q15(s_volume));
         size_t written = 0;
         i2s_channel_write(s_tx, buf, n, &written, portMAX_DELAY);
         size_t m = sp_resample_linear(buf, n / 2, s_rate, down, SPEAKER_CHUNK / 2, SP_MIC_SAMPLE_RATE, &phase);
@@ -239,4 +242,26 @@ bool sp_audio_playing(void)
 int64_t sp_audio_last_speech_us(void)
 {
     return s_last_speech_us;
+}
+
+void sp_audio_set_volume(int level)
+{
+    s_volume = level < 0 ? 0 : (level > 100 ? 100 : level);
+}
+
+int sp_audio_volume(void)
+{
+    return s_volume;
+}
+
+void sp_audio_chime(void)
+{
+    /* Unos 0,9 s a 16 kHz. Respeta el volumen: con 0 solo avisan las luces y la pantalla. */
+    const size_t cap = SP_MIC_SAMPLE_RATE;
+    int16_t *pcm = heap_caps_malloc(cap * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!pcm) return;
+    const size_t n = sp_chime_render(pcm, cap, SP_MIC_SAMPLE_RATE);
+    sp_audio_play_begin(SP_MIC_SAMPLE_RATE);
+    sp_audio_play_write((const uint8_t *)pcm, n * sizeof(int16_t));
+    heap_caps_free(pcm);
 }

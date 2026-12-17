@@ -192,7 +192,8 @@ Publicación con imagen:
 
 El cliente pide v1 con `protocol: 1` en `auth`; sin ese campo el servidor habla el protocolo 0 (el de los
 dispositivos ya instalados: `transcription`, `response_text` y luego el audio, sin estados). `auth_ok`
-responde con `protocol` y `features` (`vad`, `stream_tts`, `confirm`, `metrics`, `announce`, `approvals`).
+responde con `protocol` y `features` (`vad`, `stream_tts`, `confirm`, `metrics`, `announce`, `approvals`,
+`device`, `reminders`).
 
 Tokens: cada dispositivo registrado en **Ajustes > Dispositivos** tiene su propio token (`spd_…`, se muestra
 una vez; se guarda solo su SHA-256 en `<storageDir>/assistant/devices.json`, hasta 50 equipos). Con ese
@@ -202,13 +203,14 @@ token, el `deviceId` de la sesión es el del registro (el que manda el equipo se
 
 | Cliente → servidor | Uso |
 |---|---|
-| `auth {token, deviceId, firmware?, protocol?, conversationId?}` | `token` es el del dispositivo o un pase del dashboard. Solo un pase (o la voz sin auth) puede fijar `conversationId` para seguir una conversación del chat |
+| `auth {token, deviceId, firmware?, protocol?, conversationId?, capabilities?, fired?}` | `token` es el del dispositivo o un pase del dashboard. Solo un pase (o la voz sin auth) puede fijar `conversationId` para seguir una conversación del chat. Un equipo declara en `capabilities` lo que sabe hacer (`volume`, `brightness`, `display`, `offline_reminders`; lo demás se ignora) y en `fired` los recordatorios que sonaron sin conexión (hasta 16 ids, tal como llegaron en `reminders`) |
 | `audio_start {sampleRate, format: "pcm16", vad?}` | Con `vad: true` el cliente manda audio continuo y el servidor decide dónde termina cada frase; sin `vad`, la frase va de `audio_start` a `audio_end` |
 | binario | PCM16 little-endian mono |
 | `audio_end`, `wake_word_detected`, `ping` | Igual que en v0 |
 | `confirm {decision: "approve" \| "reject"}` | Respuesta con botón a una acción que pide permiso |
 | `cancel` | Corta lo que el asistente esté pensando o diciendo |
 | `decide_pending {id, decision, payloadHash}` | Solo con token propio: aprueba o rechaza la acción de la cola que se le avisó con `pending`. El hash tiene que coincidir con lo que se le dijo |
+| `device_result {id, ok, result?, error?}` | Respuesta a un `device_command` con el mismo id |
 
 | Servidor → cliente | Uso |
 |---|---|
@@ -223,6 +225,8 @@ token, el `deviceId` de la sesión es el del registro (el que manda el equipo se
 | `announce {id, text}` | El asistente habla por su cuenta (un recordatorio que venció, o qué espera aprobación); sigue `state: speaking` y el audio. Solo a dispositivos libres; se corta con `cancel` o hablando encima |
 | `pending {count, action: {id, type, summary, payloadHash} \| null}` | Solo con token propio: cuántas acciones esperan y la más vieja. Llega al entrar y cuando cambia (revisa cada 10 s); la primera vez que el equipo está libre, la dice en voz alta |
 | `pending_result {id, status}` | La decisión del botón quedó registrada (`approved` o `rejected`) |
+| `device_command {id, name, args}` | Orden de una herramienta del equipo: `set_volume {level}`, `set_brightness {level}` (0 a 100) o `status {}`. Sin `device_result` en 3 s, la herramienta falla |
+| `reminders {now, items: [{id, at, text}]}` | Solo a equipos con `offline_reminders`: los próximos recordatorios (48 h, hasta 16; `at` y `now` en segundos desde 1970, texto de 60 caracteres). Llega al entrar y cuando cambia (revisa cada 30 s) y reemplaza la lista anterior; `now` pone en hora el reloj del equipo |
 
 VAD del servidor (`vad.ts`): energía por tramos de 20 ms contra un piso de ruido adaptativo. Habla tras 60 ms
 de voz, pausa a los 350 ms de silencio (ahí se transcribe el trozo dicho, `VOICE_STT_CHUNK_MS`, 2000 por
@@ -234,6 +238,20 @@ rechaza con el mismo `ActionService` que el dashboard, con `by: "<nombre> (dispo
 se le dijo, así que queda en la auditoría y falla si la acción cambió o venció. Nunca crea ni modifica
 acciones, y aprobar no publica: la ejecución sigue en el dashboard o el scheduler. El firmware pide
 mantener apretado el botón, sin conversación abierta, después de oír la acción.
+
+Herramientas del equipo (fase 10, `device-tools.ts`): en los turnos de un equipo que declaró capacidades,
+el modelo ve además `device_set_volume`, `device_set_brightness` (cada una solo si el equipo la declaró) y
+`device_status`. Son locales y no destructivas (la política las deja pasar sin preguntar), existen solo
+mientras ese equipo está conectado y nunca tapan una herramienta del servidor MCP con el mismo nombre
+(`RespondInput.extraTools` del asistente). El dashboard nunca las tiene.
+
+Recordatorios sin conexión: el equipo guarda la lista de `reminders` en NVS. Si a la hora de uno no está
+conectado, suena una campana, se ve una campana en la pantalla y queda anotado; si el equipo estuvo apagado
+y el recordatorio venció hace más de 30 minutos, se descarta sin sonar. Conectado, el equipo no hace nada:
+lo dice el servidor como siempre. Al volver, manda los anotados en `auth.fired`; antes de abrir la sesión
+el servidor marca esos avisos como entregados en el canal `voice` (`planner.notifications.markDelivered`,
+así el aviso normal no los repite) y después dice qué eran ("Mientras no tenía conexión sonó un
+recordatorio: …"). Sin conexión no hay voz: la campana es todo lo que el equipo puede hacer solo.
 
 Micrófono del dashboard: el navegador pide un pase con `POST /api/voice/session` (`{ticket, expiresAt,
 path}`; firma HMAC con el token de voz, válido 5 minutos, `ticket: null` si la voz corre con
