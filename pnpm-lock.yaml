@@ -214,7 +214,7 @@ importers:
         version: 8.75.0(eslint@9.39.5(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@24.19.4)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.16))
+        version: 4.1.12(@types/node@24.19.4)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
 
   apps/dashboard:
     dependencies:
@@ -301,6 +301,9 @@ importers:
 
   packages/core:
     dependencies:
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -2263,6 +2266,11 @@ packages:
   yallist@3.1.1:
     resolution: {integrity: sha512-a4UGQaWPH59mOXUYnAG2ewncQS4i4F43Tv3JoAM+s2VDAmS9NsK8GpDMLrCHPksFT7h3K6TOoUNn2pb7RoXx4g==}
 
+  yaml@2.9.1:
+    resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
+    engines: {node: '>= 14.6'}
+    hasBin: true
+
   yocto-queue@0.1.0:
     resolution: {integrity: sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q==}
     engines: {node: '>=10'}
@@ -2798,7 +2806,7 @@ snapshots:
       obug: 2.2.1
       std-env: 4.3.0
       tinyrainbow: 3.2.1
-      vitest: 4.1.12(@types/node@24.19.4)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.16))
+      vitest: 4.1.12(@types/node@24.19.4)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
 
   '@vitest/expect@4.1.12':
     dependencies:
@@ -2808,6 +2816,14 @@ snapshots:
       '@vitest/utils': 4.1.12
       chai: 6.3.0
       tinyrainbow: 3.2.1
+
+  '@vitest/mocker@4.1.12(vite@8.4.2(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))':
+    dependencies:
+      '@vitest/spy': 4.1.12
+      estree-walker: 3.0.3
+      magic-string: 0.30.21
+    optionalDependencies:
+      vite: 8.4.2(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1)
 
   '@vitest/mocker@4.1.12(vite@8.4.2(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.16))':
     dependencies:
@@ -3979,6 +3995,50 @@ snapshots:
       napi-windows-process-start-time: 0.1.0
       tsx: 4.23.16
 
+  vite@8.4.2(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1):
+    dependencies:
+      lightningcss: 1.33.0
+      picomatch: 4.0.7
+      postcss: 8.5.34
+      rolldown: 1.4.0
+      tinyglobby: 0.2.17
+    optionalDependencies:
+      '@types/node': 24.19.4
+      esbuild: 0.28.2
+      fsevents: 2.3.3
+      napi-windows-process-start-time: 0.1.0
+      tsx: 4.23.16
+      yaml: 2.9.1
+
+  vitest@4.1.12(@types/node@24.19.4)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1)):
+    dependencies:
+      '@vitest/expect': 4.1.12
+      '@vitest/mocker': 4.1.12(vite@8.4.2(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1))
+      '@vitest/pretty-format': 4.1.12
+      '@vitest/runner': 4.1.12
+      '@vitest/snapshot': 4.1.12
+      '@vitest/spy': 4.1.12
+      '@vitest/utils': 4.1.12
+      es-module-lexer: 2.3.2
+      expect-type: 1.4.0
+      magic-string: 0.30.21
+      obug: 2.2.1
+      pathe: 2.0.3
+      picomatch: 4.0.7
+      std-env: 4.3.0
+      tinybench: 2.9.0
+      tinyexec: 1.5.1
+      tinyglobby: 0.2.17
+      tinyrainbow: 3.2.1
+      vite: 8.4.2(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1)
+      why-is-node-running: 2.3.0
+    optionalDependencies:
+      '@types/node': 24.19.4
+      '@vitest/coverage-v8': 4.1.12(vitest@4.1.12)
+      happy-dom: 21.0.4
+    transitivePeerDependencies:
+      - msw
+
   vitest@4.1.12(@types/node@24.19.4)(@vitest/coverage-v8@4.1.12)(happy-dom@21.0.4)(vite@8.4.2(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.16)):
     dependencies:
       '@vitest/expect': 4.1.12
@@ -4037,6 +4097,8 @@ snapshots:
   xmlbuilder@11.0.1: {}
 
   yallist@3.1.1: {}
+
+  yaml@2.9.1: {}
 
   yocto-queue@0.1.0: {}
 

@@ -5,6 +5,7 @@ import { api, ApiError, getToken, setToken, type AppConfig } from "./api";
 import { ChatView } from "./Chat";
 import { OrganizerView } from "./Organizer";
 import { freshNotifications } from "./organizer";
+import { noticeView } from "./routines";
 import { HoyView } from "./Hoy";
 import { SettingsView } from "./Settings";
 import { BrandMark, useTheme, useToasts } from "./ui";
@@ -215,10 +216,19 @@ function useReminderNotifications(enabled: boolean, toast: ReturnType<typeof use
         .then((list) => {
           for (const n of freshNotifications(list, shown.current)) {
             shown.current.add(n.id);
-            const heading = n.kind === "system" ? "Aviso" : "Recordatorio";
-            toast(n.kind === "system" ? n.title : `Recordatorio: ${n.title}`, {
+            const { heading, text, href } = noticeView(n);
+            const seen = () => void api.notifications.seen(n.id).catch(() => undefined);
+            toast(text, {
               ms: 15000,
-              action: { label: "Listo", onClick: () => void api.notifications.seen(n.id).catch(() => undefined) },
+              action: href
+                ? {
+                    label: "Ver",
+                    onClick: () => {
+                      seen();
+                      window.location.hash = href;
+                    },
+                  }
+                : { label: "Listo", onClick: seen },
             });
             if (document.hidden && typeof Notification !== "undefined" && Notification.permission === "granted") {
               new Notification(heading, { body: n.title, tag: n.id });

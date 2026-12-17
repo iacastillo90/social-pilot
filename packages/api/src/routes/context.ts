@@ -1,7 +1,9 @@
 import {
   Assistant,
   ConnectorHub,
+  RoutineEngine,
   withConnectors,
+  withRoutineTools,
   type ConnectRemote,
   type ConversationRepository,
   type ToolProvider,
@@ -20,8 +22,11 @@ import {
   type PersonaStore,
   type Planner,
   type PostPublisher,
+  type ProactivityStore,
   type ProfileStore,
   type QuotaStore,
+  type RoutineRunLog,
+  type RoutineStore,
   type SocialNetwork,
 } from "@social-pilot/core";
 import { createInProcessToolProvider } from "@social-pilot/mcp-server";
@@ -94,6 +99,13 @@ export type ApiDependencies = {
   connectorHub?: ConnectorHub | undefined;
   /** Solo para tests: cómo abrir la sesión con un conector. */
   connectorConnect?: ConnectRemote | undefined;
+  /**
+   * Rutinas, su historial y las horas de silencio. Con `planner` y el chat
+   * configurado arman el motor de rutinas; sin esto, /api/routines responde 501.
+   */
+  routines?: { store: RoutineStore; runs: RoutineRunLog; proactivity: ProactivityStore } | undefined;
+  /** Solo para tests: el reloj del motor de rutinas. */
+  now?: (() => Date) | undefined;
 };
 
 /** MIME aceptados por la Images API de LinkedIn (no acepta webp). */
@@ -194,12 +206,20 @@ export function createApiContext(deps: ApiDependencies) {
 
   const withHub = (tools: ToolProvider): ToolProvider => (connectorHub ? withConnectors(tools, connectorHub) : tools);
 
+  // El motor de rutinas usa al asistente y el asistente lanza tareas con el motor:
+  // las herramientas lo toman cuando ya existe.
+  let routineEngine: RoutineEngine | undefined;
+  const withRoutines = (tools: ToolProvider): ToolProvider =>
+    deps.routines && deps.planner
+      ? withRoutineTools(tools, lazyEngine(() => routineEngine), deps.routines.store, deps.routines.runs)
+      : tools;
+
   const assistant =
     llm && deps.conversations
       ? new Assistant({
           llm,
           repository: deps.conversations,
-          tools: withHub(
+          tools: withRoutines(withHub(
             deps.assistantTools ??
             (createInProcessToolProvider({
               approvalsStore: deps.approvalsStore,
@@ -211,11 +231,35 @@ export function createApiContext(deps: ApiDependencies) {
               resolvePublisher: () => service.getPublisher(),
               resolveNetworkPublisher: deps.resolveNetworkPublisher,
             }) as ToolProvider),
-          ),
+          )),
           ...(deps.planner ? { planner: deps.planner } : {}),
           ...(deps.timeZone ? { timeZone: deps.timeZone } : {}),
+          ...(deps.now ? { now: deps.now } : {}),
         })
       : undefined;
+
+  const assistantConfigured = async () =>
+    Boolean((await deps.credentials?.readMasked().catch(() => undefined))?.llm.provider?.set);
+
+  if (assistant && deps.planner && deps.routines) {
+    routineEngine = new RoutineEngine({
+      assistant,
+      routines: deps.routines.store,
+      runs: deps.routines.runs,
+      proactivity: deps.routines.proactivity,
+      planner: deps.planner,
+      timeZone: deps.timeZone ?? "UTC",
+      // Con un LLM inyectado (pruebas) no hace falta mirar Ajustes.
+      ...(deps.llm ? {} : { ready: assistantConfigured }),
+      logger: logger.child({ component: "routines" }),
+      ...(deps.now ? { now: deps.now } : {}),
+    });
+  }
+
+  function requireRoutines(): { engine: RoutineEngine; store: RoutineStore; runs: RoutineRunLog; proactivity: ProactivityStore } {
+    if (!routineEngine || !deps.routines) throw new HttpError(501, "Routines not configured");
+    return { engine: routineEngine, ...deps.routines };
+  }
 
   function requireChat(): { assistant: Assistant; conversations: ConversationRepository } {
     if (!assistant || !deps.conversations) throw new HttpError(501, "Chat not configured");
@@ -257,8 +301,6 @@ export function createApiContext(deps: ApiDependencies) {
   }
 
   const publishingEnabled = async () => Boolean(await service.getPublisher().catch(() => undefined));
-  const assistantConfigured = async () =>
-    Boolean((await deps.credentials?.readMasked().catch(() => undefined))?.llm.provider?.set);
 
   return {
     deps,
@@ -269,10 +311,22 @@ export function createApiContext(deps: ApiDependencies) {
     personaService,
     requireChat,
     requireConnectors,
+    requireRoutines,
+    routineEngine,
     assertPostImage,
     assertPostVideo,
     connectedNetworks,
     publishingEnabled,
     assistantConfigured,
   };
+}
+
+/** El motor de rutinas visto desde las herramientas, que se arman antes que él. */
+function lazyEngine(get: () => RoutineEngine | undefined): Pick<RoutineEngine, "startBackground" | "view"> {
+  const engine = (): RoutineEngine => {
+    const current = get();
+    if (!current) throw new Error("Las rutinas no están disponibles en este proceso.");
+    return current;
+  };
+  return { startBackground: (input) => engine().startBackground(input), view: () => engine().view() };
 }

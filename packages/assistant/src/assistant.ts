@@ -39,6 +39,10 @@ export type RespondInput = {
   signal?: AbortSignal | undefined;
   stream?: boolean;
   onEvent?: (event: TurnEvent) => void;
+  /** Turno sin la persona (rutinas): nada queda esperando un "sí". */
+  unattended?: boolean | undefined;
+  /** Qué herramientas puede ver el modelo en este turno, además de lo que decida la política. */
+  toolFilter?: ((tool: ToolInfo) => boolean) | undefined;
 };
 
 export type RespondResult = {
@@ -111,8 +115,9 @@ export class Assistant {
     const conversation = new Conversation(record, this.options.limits);
 
     const [tools, policy, memory] = await Promise.all([this.listTools(input.signal), this.currentPolicy(), this.memory()]);
-    const visible: ToolDefinition[] = tools.filter((tool) => policy.decide(tool) !== "deny").map(toToolDefinition);
-    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+    const usable = input.toolFilter ? tools.filter(input.toolFilter) : tools;
+    const visible: ToolDefinition[] = usable.filter((tool) => policy.decide(tool) !== "deny").map(toToolDefinition);
+    const byName = new Map(usable.map((tool) => [tool.name, tool]));
     const promptFor = this.options.systemPrompt ?? buildSystemPrompt;
 
     const reply = await runTurn({
@@ -131,6 +136,7 @@ export class Assistant {
       },
       callTool: (name, args, options) => this.options.tools.callTool(name, args, options),
       confirmation: input.confirmation,
+      unattended: input.unattended,
       signal: input.signal,
       ...(input.stream !== undefined ? { stream: input.stream } : {}),
       ...(this.options.maxToolRounds !== undefined ? { maxToolRounds: this.options.maxToolRounds } : {}),

@@ -15,4 +15,15 @@ describe("spokenNotice", () => {
       }),
     ).toBe("La conexión con Instagram vence mañana. Te dejé los pasos en el panel.");
   });
+
+  it("un aviso corto del sistema se dice entero", () => {
+    expect(spokenNotice({ kind: "system", title: "En 15 minutos: Reunión con Ana" })).toBe("En 15 minutos: Reunión con Ana");
+  });
+
+  it("del resultado de una rutina dice la primera línea y remite al panel", () => {
+    expect(spokenNotice({ kind: "routine", title: "Resumen de la mañana: Lo urgente es pagar la luz." })).toBe(
+      "Resumen de la mañana: Lo urgente es pagar la luz. El resultado completo está en el panel.",
+    );
+    expect(spokenNotice({ kind: "routine", title: "Informe: tres opciones…" })).toBe("Informe: tres opciones. El resultado completo está en el panel.");
+  });
 });

@@ -13,11 +13,12 @@ import {
 } from "./api";
 import { formatDay, formatWhen } from "./format";
 import { BLOCK_LABEL, eventTime, groupEventsByDay, groupJournal, groupTasks, highlightParts, hitSource, MEMORY_BLOCK_MAX, PRIORITY_LABEL, REPEAT_LABEL } from "./organizer";
+import { RoutinesTab } from "./RoutinesTab";
 import { Empty, ErrorNote, Loading, PageHeader, Pill, useLoad, type ToastFn } from "./ui";
 
 /*
  * Organizador: lo mismo que el asistente maneja por chat o por voz (tareas,
- * recordatorios, agenda, notas y memoria), visible y editable a mano.
+ * recordatorios, agenda, notas, memoria y rutinas), visible y editable a mano.
  * Son datos de la persona: se guardan al instante, sin pasar por la cola.
  */
 
@@ -27,6 +28,7 @@ const TABS = [
   ["agenda", "Agenda"],
   ["notas", "Notas"],
   ["memoria", "Memoria"],
+  ["rutinas", "Rutinas"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -49,6 +51,7 @@ export function OrganizerView({ tab, toast }: Props) {
       {current === "agenda" && <AgendaTab toast={toast} />}
       {current === "notas" && <NotesTab toast={toast} />}
       {current === "memoria" && <MemoryTab toast={toast} />}
+      {current === "rutinas" && <RoutinesTab toast={toast} />}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import http from "node:http";
 
 import { z } from "zod";
 
+import type { RoutineEngine } from "@social-pilot/assistant";
 import { bearerToken, safeTokenEqual, type Logger } from "@social-pilot/core";
 
 import { HttpError, send, statusOf, type Route, type RouteRequest } from "./http.js";
@@ -14,6 +15,7 @@ import { mediaRoutes } from "./routes/media.js";
 import { organizerRoutes } from "./routes/organizer.js";
 import { personaRoutes, profileRoutes } from "./routes/profile.js";
 import { publicRoutes } from "./routes/public.js";
+import { routineRoutes } from "./routes/routines.js";
 import { settingsRoutes } from "./routes/settings.js";
 import { systemRoutes } from "./routes/system.js";
 
@@ -26,6 +28,18 @@ export { withMediaImages, type ApiDependencies } from "./routes/context.js";
  * Cada área vive en `routes/`; aquí solo se ordenan y se protege el token.
  */
 export function createApiHandler(deps: ApiDependencies): http.RequestListener {
+  return createApi(deps).handler;
+}
+
+/** Servidor HTTP de la API. `routines` es el motor que el programador de main hace correr. */
+export type ApiServer = http.Server & { routines: RoutineEngine | undefined };
+
+export function createApiServer(deps: ApiDependencies): ApiServer {
+  const { handler, ctx } = createApi(deps);
+  return Object.assign(http.createServer(handler), { routines: ctx.routineEngine });
+}
+
+function createApi(deps: ApiDependencies): { handler: http.RequestListener; ctx: ReturnType<typeof createApiContext> } {
   const ctx = createApiContext(deps);
   const { logger } = ctx;
   const open = publicRoutes(ctx);
@@ -37,6 +51,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
     personaRoutes(ctx),
     settingsRoutes(ctx),
     connectorRoutes(ctx),
+    routineRoutes(ctx),
     draftRoutes(ctx),
     actionRoutes(ctx),
     chatRoutes(ctx),
@@ -61,7 +76,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
     throw new HttpError(404, "Not found");
   }
 
-  return (req, res) => {
+  const handler: http.RequestListener = (req, res) => {
     // Cada respuesta lleva su id: un error interno se busca en el registro por ese id.
     const requestId = crypto.randomUUID();
     res.setHeader("X-Request-Id", requestId);
@@ -83,15 +98,12 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       }
     });
   };
+  return { handler, ctx };
 }
 
 function logError(logger: Logger, requestId: string, req: http.IncomingMessage, error: unknown): void {
   const path = (req.url ?? "/").split("?")[0];
   logger.error("unexpected error", { requestId, method: req.method, path, error });
-}
-
-export function createApiServer(deps: ApiDependencies): http.Server {
-  return http.createServer(createApiHandler(deps));
 }
 
 export * from "./cv.js";
