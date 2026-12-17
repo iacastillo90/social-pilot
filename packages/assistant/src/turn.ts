@@ -2,6 +2,7 @@ import type { Conversation } from "./conversation.js";
 import type { ChatRequest, ChatResult, LlmClient, ToolCall, ToolDefinition } from "./llm/types.js";
 import { readConfirmation, type ToolDecision } from "./policy.js";
 import type { ToolCallOptions } from "./tools.js";
+import { wrapUntrusted } from "./untrusted.js";
 
 export const DEFAULT_MAX_TOOL_ROUNDS = 5;
 /** Una confirmación vieja no se puede aprobar con un "sí" suelto horas después. */
@@ -12,8 +13,17 @@ export type TurnEvent =
   | { type: "tool_call"; id: string; tool: string; args: Record<string, unknown> }
   | { type: "tool_result"; id: string; tool: string; result: string }
   | { type: "tool_error"; id: string; tool: string; message: string }
-  | { type: "confirmation_required"; id: string; tool: string; args: Record<string, unknown> }
+  | {
+      type: "confirmation_required";
+      id: string;
+      tool: string;
+      args: Record<string, unknown>;
+      /** `external_content`: la política la dejaba pasar, pero el modelo leyó contenido externo. */
+      reason?: "policy" | "external_content";
+    }
   | { type: "confirmation_resolved"; tool: string; decision: "approve" | "reject" };
+
+export type ToolTrust = { untrustedOutput: boolean; readOnly: boolean };
 
 export type TurnInput = {
   conversation: Conversation;
@@ -22,6 +32,12 @@ export type TurnInput = {
   llm: Pick<LlmClient, "chat" | "stream">;
   tools: readonly ToolDefinition[];
   decide: (toolName: string) => ToolDecision;
+  /**
+   * Qué se sabe de cada herramienta: si su resultado viene de afuera (se envuelve
+   * como no confiable) y si solo lee. Sin esto, ningún resultado se envuelve y
+   * no hay escalada.
+   */
+  trust?: ((toolName: string) => ToolTrust | undefined) | undefined;
   callTool: (name: string, args: Record<string, unknown>, options: ToolCallOptions) => Promise<string>;
   /** Decisión explícita sobre la confirmación pendiente (botón del chat). Si falta, se lee del texto. */
   confirmation?: "approve" | "reject" | undefined;
@@ -99,7 +115,16 @@ async function handleToolCall(
   now: () => Date,
   emit: (event: TurnEvent) => void,
 ): Promise<string> {
-  const decision = input.tools.some((tool) => tool.name === call.name) ? input.decide(call.name) : "deny";
+  let decision = input.tools.some((tool) => tool.name === call.name) ? input.decide(call.name) : "deny";
+  let reason: "policy" | "external_content" = "policy";
+
+  // Defensa contra instrucciones escondidas: si el modelo tiene contenido externo
+  // a la vista, nada que escriba sale sin un "sí" de la persona. Lo decide el
+  // código, no el modelo, y una herramienta sin datos de confianza cuenta como escritura.
+  if (decision === "allow" && input.trust && input.trust(call.name)?.readOnly !== true && input.conversation.hasUntrustedContext()) {
+    decision = "confirm";
+    reason = "external_content";
+  }
 
   if (decision === "deny") {
     emit({ type: "tool_error", id: call.id, tool: call.name, message: "Herramienta no disponible." });
@@ -111,11 +136,13 @@ async function handleToolCall(
       return JSON.stringify({ error: "Ya hay una acción esperando confirmación. Resolvé esa primero." });
     }
     input.conversation.setPendingConfirmation({ call, requestedAt: now().toISOString() });
-    emit({ type: "confirmation_required", id: call.id, tool: call.name, args: call.arguments });
+    emit({ type: "confirmation_required", id: call.id, tool: call.name, args: call.arguments, reason });
     return JSON.stringify({
       status: "confirmation_required",
       message:
-        "No se ejecutó. Contale al usuario en una frase qué vas a hacer y pedile que confirme con un sí o que lo cancele con un no.",
+        reason === "external_content"
+          ? "No se ejecutó: en esta conversación hay contenido externo y por eso cualquier cambio necesita confirmación. Contale al usuario en una frase qué vas a hacer y por qué, y pedile un sí o un no."
+          : "No se ejecutó. Contale al usuario en una frase qué vas a hacer y pedile que confirme con un sí o que lo cancele con un no.",
     });
   }
 
@@ -127,7 +154,7 @@ async function execute(input: TurnInput, call: ToolCall, emit: (event: TurnEvent
   try {
     const result = await input.callTool(call.name, call.arguments, { signal: input.signal });
     emit({ type: "tool_result", id: call.id, tool: call.name, result });
-    return result;
+    return input.trust?.(call.name)?.untrustedOutput ? wrapUntrusted(call.name, result) : result;
   } catch (error) {
     input.signal?.throwIfAborted();
     const message = error instanceof Error ? error.message : String(error);

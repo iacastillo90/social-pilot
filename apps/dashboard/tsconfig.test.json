@@ -1,0 +1,10 @@
+{
+  // Las pruebas del dashboard con los tipos del navegador. contract.test.ts queda
+  // afuera: importa el backend, que se revisa con tsconfig.typecheck.json en la raíz.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["vite/client", "node"]
+  },
+  "include": ["src", "tests"],
+  "exclude": ["tests/contract.test.ts"]
+}

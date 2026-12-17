@@ -17,16 +17,17 @@ export default defineConfig({
   test: {
     environment: "node",
     testTimeout: 20000,
-    include: ["packages/**/tests/**/*.test.ts", "apps/**/tests/**/*.test.ts", "scripts/**/*.test.ts"],
+    include: ["packages/**/tests/**/*.test.ts", "apps/**/tests/**/*.test.{ts,tsx}", "scripts/**/*.test.ts"],
     // `corepack pnpm test:coverage` (y la CI) mide la lógica: el backend y los módulos .ts del dashboard.
-    // Los puntos de entrada solo arman dependencias y los componentes .tsx se prueban por el contrato y el e2e.
+    // Los puntos de entrada solo arman dependencias. Los componentes .tsx tienen pruebas con happy-dom
+    // (archivos .test.tsx), pero no entran al piso: se cubren de a poco, por flujo crítico.
     coverage: {
       provider: "v8",
       include: ["packages/*/src/**/*.ts", "apps/dashboard/src/**/*.ts"],
-      exclude: ["**/main.ts", "**/http-main.ts", "**/seed-demo.ts", "**/*.d.ts"],
+      exclude: ["**/main.ts", "**/http-main.ts", "**/seed-demo.ts", "**/*.d.ts", "**/*.tsx"],
       reporter: ["text-summary", "json-summary"],
       // Piso que la CI exige; súbelo cuando la cobertura suba, nunca lo bajes.
-      thresholds: { lines: 84, statements: 80, functions: 78, branches: 71 },
+      thresholds: { lines: 85, statements: 82, functions: 80, branches: 72 },
     },
   },
 });

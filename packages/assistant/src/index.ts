@@ -5,5 +5,6 @@ export * from "./prompt.js";
 export * from "./store.js";
 export * from "./tools.js";
 export * from "./turn.js";
+export * from "./untrusted.js";
 export * from "./assistant.js";
 export * from "./mcp-client.js";

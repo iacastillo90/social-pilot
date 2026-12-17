@@ -229,8 +229,10 @@ Las herramientas del organizador editan datos de la propia persona, así que no 
 - **Sin secretos en el repositorio**: tokens se cargan desde variables de entorno o se generan en el volumen de datos.
 - **Autenticación por defecto**: API, MCP por HTTP y WebSocket de voz exigen token (ver *Acceso y tokens*).
 - **Sin simulación de éxito**: errores explícitos cuando faltan permisos, OAuth o implementación.
-- **Sin automatización por navegador**: los adapters de navegador están desactivados por los Términos de Servicio.
+- **Sin automatización por navegador**: no hay adapters de navegador, por los Términos de Servicio de cada red.
 - **Aprobación explícita**: ningún parámetro `confirm` o equivalente.
+- **Contenido externo marcado**: lo que llega de la web u otro servidor MCP entra como no confiable y, mientras el modelo lo tenga a la vista, cualquier cambio pide un "sí" (defensa contra instrucciones escondidas en páginas).
+- **Límite de peticiones**: nginx corta con 429 a quien se pase de peticiones o conexiones por IP.
 
 ## Avisos importantes
 

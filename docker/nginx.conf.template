@@ -1,6 +1,16 @@
 # Plantilla: la imagen oficial de nginx la procesa con envsubst al arrancar
 # (solo reemplaza variables definidas, así que $host y compañía quedan intactas).
 
+# Límite de peticiones por IP (este archivo se incluye dentro de http {}): frena
+# la fuerza bruta contra el token y los clientes que se descontrolan. El dashboard
+# hace ráfagas cortas al cargar; el burst las deja pasar sin demora.
+limit_req_zone $binary_remote_addr zone=api:10m rate=10r/s;
+limit_req_zone $binary_remote_addr zone=voice:1m rate=1r/s;
+limit_req_status 429;
+limit_conn_zone $binary_remote_addr zone=conns:10m;
+limit_conn_status 429;
+server_tokens off;
+
 # Cualquier Host que no sea uno de los nombres del dashboard se corta sin
 # respuesta: protege contra DNS rebinding (una web ajena que resuelve a 127.0.0.1).
 server {
@@ -13,6 +23,16 @@ server {
   listen 80;
   server_name ${DASHBOARD_HOSTNAMES};
   root /usr/share/nginx/html;
+
+  # Detrás de Caddy (u otro proxy en la misma máquina o red privada) todas las
+  # peticiones llegan desde la puerta de enlace de Docker: el límite por IP usa la
+  # IP real que manda ese proxy en X-Forwarded-For, y solo si viene de una red privada.
+  set_real_ip_from 127.0.0.1;
+  set_real_ip_from 10.0.0.0/8;
+  set_real_ip_from 172.16.0.0/12;
+  set_real_ip_from 192.168.0.0/16;
+  real_ip_header X-Forwarded-For;
+  real_ip_recursive on;
 
   add_header X-Content-Type-Options nosniff always;
   add_header X-Frame-Options DENY always;
@@ -29,6 +49,8 @@ server {
   set $backend_upstream http://backend:8787;
 
   location /api/ {
+    limit_req zone=api burst=40 nodelay;
+    limit_conn conns 30;
     proxy_pass $backend_upstream;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -40,6 +62,9 @@ server {
   set $voice_upstream http://voice:8790;
 
   location = /voice {
+    # Abrir sesiones de voz es caro (STT, LLM): pocas por segundo y pocas a la vez.
+    limit_req zone=voice burst=5 nodelay;
+    limit_conn conns 30;
     proxy_pass $voice_upstream;
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
