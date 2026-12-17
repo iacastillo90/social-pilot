@@ -133,7 +133,10 @@ export const linkedinListPendingActionsOutputSchema = z
         .object({
           actionId: actionIdSchema,
           type: z.enum(ACTION_TYPES),
+          /** Red de destino; "conector" en una llamada a un servidor MCP externo. */
           network: z.string(),
+          /** Solo en las llamadas a conectores: herramienta y argumentos. */
+          summary: z.string().optional(),
           status: pendingStatusSchema,
           createdAt: z.string(),
           expiresAt: z.string(),

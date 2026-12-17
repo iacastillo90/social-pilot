@@ -3,6 +3,7 @@ import type { AuditLog, AuditOutcome } from "../audit/index.js";
 import type { DraftLog, MessageReplyDraft, ProfileUpdateDraft } from "../drafts/index.js";
 import type { QuotaStore } from "../quota/index.js";
 import { ActionNotFoundError, ActionStateError, PublishError } from "../errors.js";
+import { summarizeConnectorCall, type ConnectorCallPayload } from "../connectors/index.js";
 import { networkOf, postQuotaFor, type PostNetwork, type QuotaAction, type SocialNetwork } from "../types.js";
 
 export type PostVisibility = "PUBLIC" | "CONNECTIONS";
@@ -142,7 +143,15 @@ export type ActionServiceDeps = {
   resolvePublisher?: (() => Promise<PostPublisher | undefined>) | undefined;
   /** Publicadores de las demás redes; undefined si la red no está conectada. */
   resolveNetworkPublisher?: ((network: Exclude<SocialNetwork, "linkedin">) => Promise<NetworkPublisher | undefined>) | undefined;
+  /**
+   * Ejecuta una llamada aprobada a la herramienta de un conector MCP. Sin esto
+   * las llamadas quedan aprobadas pero no se pueden ejecutar desde este proceso.
+   */
+  executeConnectorCall?: ((payload: ConnectorCallPayload) => Promise<{ text: string }>) | undefined;
 };
+
+/** Tope del resultado de un conector que queda guardado en la acción. */
+export const CONNECTOR_RESULT_MAX_CHARS = 4000;
 
 export class QuotaExceededError extends Error {
   constructor(action: string) {
@@ -206,6 +215,23 @@ export class ActionService {
     }
     const action = await this.deps.approvalsStore.create({ type: "send_message", payload });
     await this.audit(action, "pending");
+    return action;
+  }
+
+  /**
+   * Llamada a la herramienta de un conector que escribe: queda pendiente hasta
+   * que un humano la apruebe. El resumen lo arma el código, no el modelo.
+   */
+  async queueConnectorCall(input: Omit<ConnectorCallPayload, "summary">): Promise<PendingAction> {
+    const payload: ConnectorCallPayload = {
+      connector: input.connector,
+      connectorName: input.connectorName,
+      tool: input.tool,
+      args: input.args,
+      summary: summarizeConnectorCall(input.connectorName, input.tool, input.args),
+    };
+    const action = await this.deps.approvalsStore.create({ type: "connector_call", payload });
+    await this.audit(action, "pending", `${input.connector}/${input.tool}`);
     return action;
   }
 
@@ -323,6 +349,16 @@ export class ActionService {
     const result = { executed: [] as string[], failed: [] as { id: string; error: string }[] };
     const connected = new Map<SocialNetwork, boolean>();
     for (const action of due) {
+      if (action.type === "connector_call") {
+        if (!this.deps.executeConnectorCall) continue;
+        try {
+          await this.execute(action.id, "programada");
+          result.executed.push(action.id);
+        } catch (error) {
+          result.failed.push({ id: action.id, error: error instanceof Error ? error.message : String(error) });
+        }
+        continue;
+      }
       const network = networkOf(action);
       if (!connected.has(network)) connected.set(network, Boolean(await this.publisherFor(network).catch(() => undefined)));
       if (!connected.get(network)) continue; // sin la red conectada queda aprobada, a la espera
@@ -367,6 +403,7 @@ export class ActionService {
     if (existing.status === "pending") {
       throw new ActionStateError(`Cannot execute action: action is in "pending" status. A human must approve it first.`);
     }
+    if (existing.type === "connector_call") return this.executeConnector(existing, source);
     if (existing.type !== "publish_post" && existing.type !== "send_message") {
       throw new ActionStateError(`Cannot execute action of type "${existing.type}": it is a draft the human applies manually`);
     }
@@ -409,6 +446,28 @@ export class ActionService {
     const executed = await this.deps.approvalsStore.completeExecution(id, result);
     const ref = "postUrn" in result ? result.postUrn : `${network}:${result.externalId}`;
     await this.audit(executed, "executed", `Published ${ref} via ${source}`);
+    return executed;
+  }
+
+  /** Igual que una publicación, sin cupo: reservar → llamar al conector → cerrar y auditar. */
+  private async executeConnector(existing: PendingAction, source: string): Promise<PendingAction> {
+    const run = this.deps.executeConnectorCall;
+    if (!run) throw new PublishError("Los conectores no están disponibles en este proceso.");
+    const action = await this.deps.approvalsStore.claimForExecution(existing.id);
+    const payload = action.payload as ConnectorCallPayload;
+    await this.audit(action, "executing", `Execution started via ${source}`);
+    let text: string;
+    try {
+      ({ text } = await run(payload));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await this.deps.approvalsStore.failExecution(existing.id, message);
+      await this.audit(action, "error", message);
+      throw error instanceof PublishError ? error : new PublishError(message, { cause: error });
+    }
+    const resultText = text.length > CONNECTOR_RESULT_MAX_CHARS ? `${text.slice(0, CONNECTOR_RESULT_MAX_CHARS)}…` : text;
+    const executed = await this.deps.approvalsStore.completeExecution(existing.id, { externalId: `${payload.connector}/${payload.tool}`, text: resultText });
+    await this.audit(executed, "executed", `Ran ${payload.connector}/${payload.tool} via ${source}`);
     return executed;
   }
 }

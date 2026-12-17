@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import {
   ConflictError,
+  ConnectorInputError,
   DeviceInputError,
   NotFoundError,
   PlannerInputError,
@@ -153,6 +154,7 @@ export function statusOf(error: unknown): number | undefined {
     error instanceof ResearchError ||
     error instanceof WebError ||
     error instanceof PlannerInputError ||
+    error instanceof ConnectorInputError ||
     error instanceof DeviceInputError
   ) {
     return 400;

@@ -7,11 +7,12 @@ export const SECTION_LABEL: Record<string, string> = { headline: "Titular", abou
 export const TONE_LABEL: Record<string, string> = { warm: "Cálido", direct: "Directo", neutral: "Neutral" };
 export const REJECT_REASONS = ["Muy largo", "No es mi tono", "Tema equivocado", "Tiene errores"];
 
-export type Filter = "todo" | "posts" | "replies" | "profile";
+export type Filter = "todo" | "posts" | "connectors" | "replies" | "profile";
 export type Decision = "approve" | "reject" | "publish" | "schedule";
 
 export type Item =
   | { key: string; kind: "post"; at: string; action: Action }
+  | { key: string; kind: "connector"; at: string; action: Action }
   | { key: string; kind: "reply"; at: string; draft: Extract<Draft, { kind: "message_reply" }> }
   | { key: string; kind: "profile"; at: string; draft: Extract<Draft, { kind: "profile_update" }> };
 

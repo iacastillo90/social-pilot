@@ -3,6 +3,7 @@ import { ErrorNote, Loading, PageHeader, ThemeToggle, useTheme } from "./ui";
 import { ActivityPanel, LimitsPanel } from "./views";
 import { getName, setName, settingsApi, type Settings } from "./api";
 import { ConnectionsTab, LlmSection } from "./settings/Connections";
+import { ConnectorsTab } from "./settings/Connectors";
 import { DevicesTab } from "./settings/Devices";
 import { ToolPolicySection } from "./settings/ToolPolicy";
 
@@ -43,6 +44,7 @@ function GeneralTab({ toast }: { toast: (t: string) => void }) {
 const TABS = [
   ["conexiones", "Conexiones"],
   ["asistente", "Asistente"],
+  ["conectores", "Conectores"],
   ["dispositivos", "Dispositivos"],
   ["general", "General"],
   ["actividad", "Actividad"],
@@ -87,6 +89,7 @@ export function SettingsView({ tab, toast, onSaved }: { tab: string; toast: (t: 
       {current === "conexiones" && settings && <ConnectionsTab settings={settings} update={update} toast={toast} oauthResult={oauthResult} />}
       {current === "asistente" && settings && <LlmSection settings={settings} onChange={update} toast={toast} />}
       {current === "asistente" && settings && <ToolPolicySection toast={toast} />}
+      {current === "conectores" && <ConnectorsTab toast={toast} />}
       {current === "dispositivos" && <DevicesTab toast={toast} />}
       {current === "general" && <GeneralTab toast={toast} />}
       {current === "actividad" && <ActivityPanel />}

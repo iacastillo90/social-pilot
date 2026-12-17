@@ -90,6 +90,19 @@ Estado: **hecha**. El asistente deja de ser solo de redes: organiza el día de l
 - Vista **Organizador** en el dashboard y tabla de permisos por herramienta en **Ajustes > Asistente**.
 - Calendario externo (Google, Outlook) queda para después: la agenda local cubre el caso y no exige OAuth.
 
+## Conectores MCP externos
+
+Estado: **hecha**. El asistente suma las herramientas de servidores MCP de terceros (Gmail, Calendar,
+Notion, GitHub o cualquier otro que hable Streamable HTTP), con ideas de Goose (extensiones con permiso por
+herramienta) y de Muse (lo que escribe en tu nombre lo apruebas tú).
+
+- **Ajustes > Conectores**: URL, token cifrado, encender o apagar, probar y un permiso por herramienta
+  (*La usa sola*, *Pasa por tu aprobación*, *No la usa*). Lo que solo lee se usa directo por defecto.
+- Lo que escribe crea una acción `connector_call` en la misma cola de siempre: aparece en **Hoy** con cada
+  argumento completo, en Telegram y en el dispositivo, y se ejecuta al aprobarla (o a la hora programada).
+- Todo resultado de un conector entra como contenido no confiable.
+- Un servidor que solo habla por stdio se conecta con un puente HTTP en su propio contenedor.
+
 ## Fase 5: asistente físico con ESP32-S3
 
 Estado: **hecha en código, falta probarla en el equipo**. El firmware vive en `firmware/esp32`

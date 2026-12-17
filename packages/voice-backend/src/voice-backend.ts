@@ -1,14 +1,21 @@
 import {
   Assistant,
+  ConnectorHub,
   ConversationRepository,
   createLlmClient,
   createMCPClient,
   type LlmClient,
   type ToolProvider,
   type TurnEvent,
+  withConnectors,
 } from '@social-pilot/assistant';
 import {
+  ActionService,
+  createApprovalsStore,
+  createAuditLog,
+  createConnectorStore,
   createCredentialsStore,
+  createQuotaStore,
   createLogger,
   createPlanner,
   loadConfig as loadCoreConfig,
@@ -54,6 +61,11 @@ export type VoiceBackendDeps = {
   tts?: TextToSpeech;
   /** Registros JSON; por defecto uno propio con el nivel de la configuración. */
   logger?: Logger;
+  /**
+   * Conectores MCP externos de Ajustes; por defecto, los del almacén compartido.
+   * Lo que escribe queda en la misma cola que aprueba el dashboard. null los apaga.
+   */
+  connectors?: ConnectorHub | null;
 };
 
 /**
@@ -68,6 +80,7 @@ export class VoiceBackend {
   private stt: SpeechToText | null = null;
   private tts: TextToSpeech | null = null;
   private mcp: McpConnection | null = null;
+  private connectors: ConnectorHub | null = null;
   private assistant: Assistant | null = null;
   private eventCallbacks: EventCallback[] = [];
 
@@ -127,9 +140,22 @@ export class VoiceBackend {
     const credentials = this.deps.credentials ?? createCredentialsStore();
     const storageDir = this.deps.storageDir ?? core.storageDir;
     const timeZone = this.deps.timeZone ?? core.timezone;
+    this.connectors =
+      this.deps.connectors === undefined
+        ? new ConnectorHub({
+            store: createConnectorStore({ storageDir }),
+            credentials,
+            queue: (input) =>
+              new ActionService({
+                approvalsStore: createApprovalsStore(storageDir),
+                auditLog: createAuditLog(storageDir),
+                quotaStore: createQuotaStore(storageDir),
+              }).queueConnectorCall(input),
+          })
+        : this.deps.connectors;
     this.assistant = new Assistant({
       llm: this.deps.llm ?? createLlmClient({ credentials }),
-      tools: mcp,
+      tools: this.connectors ? withConnectors(mcp, this.connectors) : mcp,
       repository: this.deps.repository ?? new ConversationRepository({ storageDir }),
       planner: this.deps.planner ?? createPlanner({ storageDir, timeZone }),
       timeZone,
@@ -211,6 +237,8 @@ export class VoiceBackend {
     await this.stt?.cleanup();
     await this.tts?.cleanup();
     await this.mcp?.disconnect();
+    await this.connectors?.close();
+    this.connectors = null;
     this.stt = null;
     this.tts = null;
     this.mcp = null;

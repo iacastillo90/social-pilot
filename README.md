@@ -128,7 +128,8 @@ En **Ajustes** puedes cargar:
 - **Contexto**: las respuestas muestran el mensaje recibido y a quién van (`receivedMessage`, `contactName`), y los cambios de perfil comparan el texto actual con el propuesto (`currentText`). LinkedIn no deja leer el perfil por API, así que esos campos los entrega el agente o la persona.
 - **Perfil**: subí tu CV (PDF/DOCX/texto), fotos de perfil e imágenes para posts. El CV se extrae a un perfil con fuente y fecha por dato, que podés corregir. Compará tu perfil actual contra el que querés proyectar y aplicá las sugerencias (titular, about, habilidades) que elijas. Los materiales se guardan en disco o en MinIO (`MINIO_ENDPOINT` en `.env`).
 - **Primeros pasos**: una guía de cuatro pasos (nombre, LinkedIn, asistente, primera decisión) que se oculta sola al completarse o con *Ocultar*.
-- **Ajustes**: Conexiones, Asistente (LLM y permisos de cada herramienta: sin preguntar, pedir confirmación o no usar), General (tu nombre y el tema), Actividad (auditoría) y Límites (cupos).
+- **Conectores**: en **Ajustes > Conectores** se suman servidores MCP externos (calendario, correo, Notion, GitHub…) con su URL y un token opcional, que se guarda cifrado. Cada herramienta tiene su permiso: *La usa sola* (lo recomendado para lo que solo lee), *Pasa por tu aprobación* (lo recomendado para lo que crea, envía o borra: aparece en **Hoy** con cada dato completo y **Aprobar y ejecutar**) o *No la usa*. Lo mismo vale en el chat y en la voz.
+- **Ajustes**: Conexiones, Asistente (LLM y permisos de cada herramienta: sin preguntar, pedir confirmación o no usar), Conectores, General (tu nombre y el tema), Actividad (auditoría) y Límites (cupos).
 
 API usada por estas vistas, además de las existentes: `PUT /api/actions/:id` (editar una acción pendiente, con el hash que viste), `reason` opcional en `POST /api/actions/:id/reject`, y `POST /api/drafts/:id/done` o `/undone`. La auditoría registra `actor` (quién decidió), `reason` y el resultado `edited`. Para programar: `scheduledFor` opcional (ISO 8601 con zona) en `POST /api/actions/:id/approve`, y `POST /api/actions/:id/unschedule` para quitarle la hora a una programada (sigue aprobada y vuelve a Hoy). `GET /api/config` agrega `assistantConfigured`. La API revisa las programadas cada 30 segundos; cámbialo con `SOCIAL_PILOT_SCHEDULER_MS`.
 
@@ -228,6 +229,8 @@ corepack pnpm run approve reject <actionId>
 
 Las herramientas del organizador editan datos de la propia persona, así que no pasan por la cola; borrar pide confirmación. Lo que publica o envía a otras personas sigue creando una acción pendiente.
 
+Además, cada conector de **Ajustes > Conectores** suma sus herramientas como `<conector>__<herramienta>` (por ejemplo `cal__create_event`). Las que escriben crean una acción `connector_call` en la cola en vez de ejecutarse.
+
 ## Seguridad
 
 - **Sin secretos en el repositorio**: tokens se cargan desde variables de entorno o se generan en el volumen de datos.
@@ -235,6 +238,7 @@ Las herramientas del organizador editan datos de la propia persona, así que no 
 - **Sin simulación de éxito**: errores explícitos cuando faltan permisos, OAuth o implementación.
 - **Sin automatización por navegador**: no hay adapters de navegador, por los Términos de Servicio de cada red.
 - **Aprobación explícita**: ningún parámetro `confirm` o equivalente.
+- **Conectores con permiso por herramienta**: lo que un conector escribe espera tu aprobación con los argumentos exactos (el hash los cubre); su token se guarda cifrado y nunca se devuelve entero. Un servidor podría marcar como "solo lectura" algo que no lo es: revisá la tabla de permisos al agregarlo.
 - **Contenido externo marcado**: lo que llega de la web u otro servidor MCP entra como no confiable y, mientras el modelo lo tenga a la vista, cualquier cambio pide un "sí" (defensa contra instrucciones escondidas en páginas).
 - **Límite de peticiones**: nginx corta con 429 a quien se pase de peticiones o conexiones por IP.
 

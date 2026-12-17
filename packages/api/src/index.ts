@@ -8,6 +8,7 @@ import { bearerToken, safeTokenEqual, type Logger } from "@social-pilot/core";
 import { HttpError, send, statusOf, type Route, type RouteRequest } from "./http.js";
 import { actionRoutes, draftRoutes } from "./routes/actions.js";
 import { chatRoutes } from "./routes/chat.js";
+import { connectorRoutes } from "./routes/connectors.js";
 import { createApiContext, type ApiDependencies } from "./routes/context.js";
 import { mediaRoutes } from "./routes/media.js";
 import { organizerRoutes } from "./routes/organizer.js";
@@ -35,6 +36,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
     profileRoutes(ctx),
     personaRoutes(ctx),
     settingsRoutes(ctx),
+    connectorRoutes(ctx),
     draftRoutes(ctx),
     actionRoutes(ctx),
     chatRoutes(ctx),

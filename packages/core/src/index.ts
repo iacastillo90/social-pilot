@@ -17,3 +17,4 @@ export * from "./storage/index.js";
 export * from "./types.js";
 export * from "./web/index.js";
 export * from "./memory/index.js";
+export * from "./connectors/index.js";

@@ -3,6 +3,7 @@ import { PenLine } from "lucide-react";
 import { api, getName, type Action, type AppConfig, type Draft, type SocialNetwork } from "./api";
 import { NETWORK_LABEL, networkOf } from "./networks";
 import { Empty, ErrorNote, Loading, formatWhen, useLoad, type ToastFn } from "./ui";
+import { ConnectorItem } from "./hoy/ConnectorItem";
 import { ProfileItem, ReplyItem } from "./hoy/DraftItems";
 import { GUIDE_KEY, Guide, guideSteps, readGuideHidden } from "./hoy/Guide";
 import { NewDraft } from "./hoy/NewDraft";
@@ -49,10 +50,10 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
   const items = useMemo<Item[]>(() => {
     const list: Item[] = [];
     for (const a of actions.data ?? []) {
-      const queued = a.type === "publish_post" || a.type === "send_message";
-      if (queued && (a.status === "pending" || (a.status === "approved" && !a.scheduledFor))) {
-        list.push({ key: `a:${a.id}`, kind: "post", at: a.createdAt, action: a });
-      }
+      const waiting = a.status === "pending" || (a.status === "approved" && !a.scheduledFor);
+      if (!waiting) continue;
+      if (a.type === "publish_post" || a.type === "send_message") list.push({ key: `a:${a.id}`, kind: "post", at: a.createdAt, action: a });
+      if (a.type === "connector_call") list.push({ key: `a:${a.id}`, kind: "connector", at: a.createdAt, action: a });
     }
     for (const d of drafts.data ?? []) {
       if (d.doneAt) continue;
@@ -63,8 +64,8 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
     return list
       .filter((i) => !hidden.has(i.key))
       .sort((x, y) => {
-        const ex = x.kind === "post" ? x.action.expiresAt : "9";
-        const ey = y.kind === "post" ? y.action.expiresAt : "9";
+        const ex = x.kind === "post" || x.kind === "connector" ? x.action.expiresAt : "9";
+        const ey = y.kind === "post" || y.kind === "connector" ? y.action.expiresAt : "9";
         return ex.localeCompare(ey) || x.at.localeCompare(y.at);
       });
   }, [actions.data, drafts.data, hidden]);
@@ -72,6 +73,7 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
   const counts = {
     todo: items.length,
     posts: items.filter((i) => i.kind === "post").length,
+    connectors: items.filter((i) => i.kind === "connector").length,
     replies: items.filter((i) => i.kind === "reply").length,
     profile: items.filter((i) => i.kind === "profile").length,
   };
@@ -81,7 +83,7 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
     .filter((x) => x.count > 0);
   const shown = items.filter(
     (i) =>
-      (filter === "todo" || (filter === "posts" && i.kind === "post") || (filter === "replies" && i.kind === "reply") || (filter === "profile" && i.kind === "profile")) &&
+      (filter === "todo" || (filter === "posts" && i.kind === "post") || (filter === "connectors" && i.kind === "connector") || (filter === "replies" && i.kind === "reply") || (filter === "profile" && i.kind === "profile")) &&
       (network === "todas" || (i.kind === "post" && networkOf(i.action) === network)),
   );
 
@@ -145,6 +147,13 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
       later(`a:${a.id}`, "Aprobada.", async () => {
         await api.approve(a, who);
       });
+    } else if (a.type === "connector_call") {
+      const label = a.payload.connectorName ?? "el conector";
+      later(`a:${a.id}`, `Se ejecutará en ${label} en 5 segundos.`, async () => {
+        const approved = a.status === "approved" ? a : await api.approve(a, who);
+        await api.execute(approved);
+        toast(`Hecho en ${label}`);
+      });
     } else {
       const label = NETWORK_LABEL[networkOf(a)];
       const isMessage = a.type === "send_message";
@@ -181,7 +190,7 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
               ? "Revisando lo que preparó el asistente…"
               : counts.todo === 0
                 ? "No tienes nada pendiente."
-                : `Te ${counts.todo === 1 ? "espera" : "esperan"} ${plural(counts.todo, "cosa", "cosas")}. Nada se publica sin tu aprobación.`}
+                : `Te ${counts.todo === 1 ? "espera" : "esperan"} ${plural(counts.todo, "cosa", "cosas")}. Nada sale sin tu aprobación.`}
             {publishedThisWeek > 0 && ` Esta semana publicaste ${plural(publishedThisWeek, "vez", "veces")}.`}
           </p>
         </div>
@@ -227,6 +236,7 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
             [
               ["todo", "Todo"],
               ["posts", "Publicaciones"],
+              ["connectors", "Conectores"],
               ["replies", "Respuestas"],
               ["profile", "Perfil"],
             ] as [Filter, string][]
@@ -263,7 +273,7 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
               </button>
             }
           >
-            Cuando el asistente prepare una publicación, una respuesta o un cambio de perfil, aparecerá aquí.
+            Cuando el asistente prepare una publicación, una respuesta, un cambio de perfil o una acción en un conector, aparecerá aquí.
           </Empty>
         </div>
       )}
@@ -281,6 +291,8 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
               onEdited={reload}
               toast={toast}
             />
+          ) : i.kind === "connector" ? (
+            <ConnectorItem key={i.key} action={i.action} onDecide={decide(i.action)} />
           ) : i.kind === "reply" ? (
             <ReplyItem key={i.key} draft={i.draft} onDone={finish(i.draft, "Marcada como enviada.")} toast={toast} />
           ) : (

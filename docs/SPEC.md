@@ -57,7 +57,7 @@ El servidor MCP se expone por stdio (`dist/main.js`) y por Streamable HTTP en mo
 | `whatsapp_draft_message` | `to` (número internacional) y `text` (1–4096) o `template` (`name`, `language`, `params`) | `actionId`, `to` normalizado, `preview`, `payloadHash`, `expiresAt`, `status: "pending"` | Crea acción pendiente de tipo `send_message` |
 | `linkedin_draft_message_reply` | `threadId`, `message`, `tone` opcional | `draft`, aviso de aplicación manual | Ninguno; devuelve texto |
 | `linkedin_draft_profile_update` | `section`, `proposedText`, `rationale` opcional | `draft`, aviso de aplicación manual | Ninguno; devuelve texto |
-| `linkedin_list_pending_actions` | `status` opcional | lista de acciones con id, tipo, red, estado y fechas | Ninguno; solo lectura |
+| `linkedin_list_pending_actions` | `status` opcional | lista de acciones con id, tipo, red (`conector` en una `connector_call`, que además trae `summary`), estado y fechas | Ninguno; solo lectura |
 | `linkedin_execute_approved` | `actionId` | `actionId`, `status: "executed"`, resultado | Publica o envía, en su red, solo si la acción está `approved`. Fuera de la API (stdio o HTTP) no hay almacén de medios: lo que lleva imagen o video falla con un error visible y se ejecuta desde el dashboard |
 
 Herramientas generales (`packages/mcp-server/src/tools/assistant.ts`, sobre `packages/core/src/planner` y
@@ -277,6 +277,23 @@ voz. Nunca ve el token de los dispositivos.
   respuestas, nunca resultados de herramientas. El orden mezcla BM25 con lo reciente (vida media de 30
   días) y el tipo de dato (recuerdo > registro > nota > conversación). Es búsqueda léxica: no usa
   embeddings ni red.
+- **Conectores MCP externos** (`ConnectorHub`, `packages/assistant/src/connectors.ts`): servidores MCP de
+  terceros (calendario, correo, Notion, GitHub…) que se agregan en **Ajustes > Conectores**. Cada uno se
+  guarda en `<storageDir>/connectors.json` (`id` en minúsculas de 2 a 24 caracteres, nombre, URL, encendido y
+  permiso por herramienta) y su token, cifrado, en `credentials.enc.json`; la API nunca lo devuelve entero.
+  Se habla con el SDK oficial por Streamable HTTP, con el token como `Authorization: Bearer`, sin seguir
+  redirecciones y con 30 s por pedido. La URL va por `https`, o por `http` solo a localhost, IP privada,
+  nombre sin dominio (un contenedor) o `.local`, `.lan`, `.internal`, `.home.arpa`; nunca con usuario y clave
+  ni a direcciones link-local o de metadatos. Las herramientas se publican como `<id>__<herramienta>` (las que
+  pasan de 64 caracteres se omiten) con la descripción precedida por `[Nombre]`, y siempre con
+  `openWorldHint: true`: su resultado entra como contenido no confiable. Permiso por herramienta: `allow`
+  (por defecto si el servidor la marca `readOnlyHint`) la llama directo; `approve` (por defecto para el resto)
+  no la llama: crea una acción `connector_call` en la cola con `{connector, connectorName, tool, args,
+  summary}`, donde `summary` lo arma el código (`Nombre · herramienta` y una línea por argumento, cortada a 300
+  caracteres) y el hash cubre los argumentos completos; `deny` la oculta. Al ejecutar lo aprobado el hub
+  vuelve a revisar que el conector siga encendido y la herramienta no se haya prohibido. Un servidor caído no
+  deja al asistente sin sus herramientas propias. Los servidores que solo hablan por stdio se conectan con un
+  puente HTTP en su propio contenedor (ver `docs/DEPLOY.md`); el panel no lanza procesos.
 - **Herramientas en proceso**: la API usa las mismas herramientas del servidor MCP sin red
   (`createInProcessToolProvider`, cliente y servidor MCP unidos en memoria), con los mismos almacenes. Las
   anotaciones MCP (`readOnlyHint`, `destructiveHint`) alimentan la política.
@@ -291,6 +308,7 @@ voz. Nunca ve el token de los dispositivos.
 | `GET /api/conversations/:id`, `DELETE /api/conversations/:id` | Historial para mostrar y borrado |
 | `GET /api/assistant/tools` | Herramientas con su decisión efectiva (`decision`) y la recomendada (`defaultDecision`) |
 | `GET\|PUT /api/assistant/policy` | `{decisions: {herramienta: allow\|confirm\|deny}}`: lo que la persona cambió en Ajustes; se aplica en el turno siguiente (chat y voz) |
+| `GET\|POST /api/connectors`, `PATCH\|DELETE /api/connectors/:id`, `POST /api/connectors/:id/test` | Conectores MCP: listar con estado (`ok`, `error`, `off`), herramientas, permiso efectivo y recomendado y el token enmascarado; crear (`{id, name, url, token?}`); cambiar `name`, `url`, `enabled`, `tools` (`{herramienta: allow\|approve\|deny}`) y `token` (string o `null` para borrarlo); borrar (también su token) y volver a probar. 501 sin almacén de conectores o sin credenciales |
 | `GET\|POST /api/devices`, `PATCH\|DELETE /api/devices/:id` | Dispositivos de voz: listar (sin el hash del token), crear (`{name}`, devuelve `{device, token}` una sola vez), renombrar y borrar |
 
 #### Organizador (`packages/api/src/planner-routes.ts`)

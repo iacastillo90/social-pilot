@@ -14,7 +14,7 @@ export const QUOTA_ACTIONS = [
 
 export type QuotaAction = (typeof QUOTA_ACTIONS)[number];
 
-export const ACTION_TYPES = ["publish_post", "message_reply", "profile_update", "send_message"] as const;
+export const ACTION_TYPES = ["publish_post", "message_reply", "profile_update", "send_message", "connector_call"] as const;
 
 export type ActionType = (typeof ACTION_TYPES)[number];
 
@@ -52,7 +52,10 @@ export function postQuotaFor(network: PostNetwork): QuotaAction {
   return POST_QUOTA[network];
 }
 
-/** Red de una acción de la cola (las publicaciones viejas, sin red, son de LinkedIn). */
+/**
+ * Red de una acción de la cola (las publicaciones viejas, sin red, son de LinkedIn).
+ * Una llamada a un conector no es de ninguna red: quien la muestre pregunta antes por `type`.
+ */
 export function networkOf(action: { type: ActionType; payload: unknown }): SocialNetwork {
   const network = (action.payload as { network?: unknown } | null)?.network;
   if (action.type === "send_message") return "whatsapp";

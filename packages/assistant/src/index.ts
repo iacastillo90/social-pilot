@@ -8,3 +8,4 @@ export * from "./turn.js";
 export * from "./untrusted.js";
 export * from "./assistant.js";
 export * from "./mcp-client.js";
+export * from "./connectors.js";

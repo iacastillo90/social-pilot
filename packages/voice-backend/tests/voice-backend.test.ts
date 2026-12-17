@@ -4,8 +4,17 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ConversationRepository, type ChatRequest, type ChatResult, type ChatStreamEvent, type LlmClient } from "@social-pilot/assistant";
-import { createLogger, createPlanner } from "@social-pilot/core";
+import { ConnectorHub, ConversationRepository, type ChatRequest, type ChatResult, type ChatStreamEvent, type LlmClient } from "@social-pilot/assistant";
+import {
+  ActionService,
+  createApprovalsStore,
+  createAuditLog,
+  createConnectorStore,
+  createCredentialsStore,
+  createLogger,
+  createPlanner,
+  FileQuotaStore,
+} from "@social-pilot/core";
 
 import { VoiceBackend, type McpConnection, type VoiceBackendEvent } from "../src/index.js";
 
@@ -59,9 +68,10 @@ describe("VoiceBackend", () => {
     await fs.rm(dir, { recursive: true, force: true });
   });
 
-  function build(llm: Pick<LlmClient, "chat" | "stream">, overrides: { mcp?: McpConnection } = {}) {
+  function build(llm: Pick<LlmClient, "chat" | "stream">, overrides: { mcp?: McpConnection; connectors?: ConnectorHub | null } = {}) {
     const mcp = overrides.mcp ?? fakeMcp();
     const deps = {
+      connectors: overrides.connectors === undefined ? null : overrides.connectors,
       llm: llm as LlmClient,
       mcp,
       stt: stt(),
@@ -77,6 +87,35 @@ describe("VoiceBackend", () => {
     backend.onEvent((event) => events.push(event));
     return { backend, deps, mcp, events };
   }
+
+  it("offers the connector tools and leaves their writes in the approval queue", async () => {
+    const store = createConnectorStore({ storageDir: dir });
+    await store.create({ id: "cal", name: "Calendario", url: "https://cal.example.com/mcp" });
+    const remoteCall = vi.fn(async () => ({ text: "no debería llamarse", isError: false }));
+    const service = new ActionService({ approvalsStore: createApprovalsStore(dir), auditLog: createAuditLog(dir), quotaStore: new FileQuotaStore(dir, {}, "America/Santiago") });
+    const hub = new ConnectorHub({
+      store,
+      credentials: createCredentialsStore(dir, undefined),
+      queue: (input) => service.queueConnectorCall(input),
+      connect: async () => ({
+        listTools: async () => [{ name: "create_event", description: "Crea un evento", inputSchema: { type: "object" } }],
+        callTool: remoteCall,
+        close: async () => undefined,
+      }),
+    });
+    const llm = scriptedLlm([
+      { toolCalls: [{ id: "c1", name: "cal__create_event", arguments: { title: "Dentista" } }] },
+      { content: "Lo dejé en la cola para que lo apruebes." },
+    ]);
+    const { backend } = build(llm, { connectors: hub });
+    await backend.initialize();
+    expect(await backend.respond("agenda el dentista", { conversationId: "voz-conversacion-1" })).toBe("Lo dejé en la cola para que lo apruebes.");
+    expect(remoteCall).not.toHaveBeenCalled();
+    const pending = await createApprovalsStore(dir).list("pending");
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({ type: "connector_call", payload: { connector: "cal", tool: "create_event", args: { title: "Dentista" } } });
+    await backend.shutdown();
+  });
 
   it("refuses to work before initialize and connects once", async () => {
     const { backend, mcp } = build(scriptedLlm([]));

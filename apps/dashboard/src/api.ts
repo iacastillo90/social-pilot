@@ -1,7 +1,7 @@
 import { readSseStream, type SseEvent } from "./sse";
 
 export type ActionStatus = "pending" | "approved" | "rejected" | "executing" | "executed" | "failed" | "expired";
-export type ActionType = "publish_post" | "send_message" | "message_reply" | "profile_update";
+export type ActionType = "publish_post" | "send_message" | "message_reply" | "profile_update" | "connector_call";
 export type SocialNetwork = "linkedin" | "facebook" | "instagram" | "tiktok" | "whatsapp";
 
 export type PostPayload = {
@@ -17,12 +17,23 @@ export type PostPayload = {
   to?: string;
 };
 
+/** Llamada a la herramienta de un conector MCP que espera aprobación. */
+export type ConnectorCallPayload = {
+  connector: string;
+  connectorName: string;
+  tool: string;
+  args: Record<string, unknown>;
+  /** Herramienta y argumentos tal como se aprueban; lo arma el servidor. */
+  summary: string;
+};
+
 export type Action = {
   id: string;
   type: ActionType;
-  /** Red de destino (la API la deduce del payload). */
-  network?: SocialNetwork;
-  payload: PostPayload;
+  /** Red de destino (la API la deduce del payload); null en una llamada a un conector. */
+  network?: SocialNetwork | null;
+  /** En `connector_call` además trae los campos de ConnectorCallPayload. */
+  payload: PostPayload & Partial<ConnectorCallPayload>;
   payloadHash: string;
   status: ActionStatus;
   createdAt: string;
@@ -36,8 +47,23 @@ export type Action = {
   editedBy?: string;
   scheduledFor?: string;
   executedAt?: string;
-  result?: { postUrn?: string; externalId?: string; url?: string } | null;
+  result?: { postUrn?: string; externalId?: string; url?: string; text?: string } | null;
   error?: string;
+};
+
+/** Permiso de una herramienta de un conector: la usa sola, pasa por la cola o no la ve. */
+export type ConnectorDecision = "allow" | "approve" | "deny";
+
+export type ConnectorStatus = {
+  id: string;
+  name: string;
+  url: string;
+  enabled: boolean;
+  /** ok: respondió; error: no se pudo conectar; off: apagado. */
+  state: "ok" | "error" | "off";
+  error?: string;
+  token: { set: boolean; masked?: string };
+  tools: { name: string; description: string; decision: ConnectorDecision; defaultDecision: ConnectorDecision; readOnly: boolean }[];
 };
 
 export type AuditEvent = {
@@ -172,6 +198,7 @@ const ERRORS: [RegExp, string][] = [
   [/hash does not match|integrity check failed/i, "El texto cambió después de que lo revisaste. Vuelve a leerlo antes de decidir."],
   [/not in "pending" status/i, "Esta publicación ya se decidió en otra pestaña. Actualiza la página."],
   [/A human must approve it first/i, "Primero tienes que aprobarla."],
+  [/Connectors not configured/i, "Los conectores no están activos en este servidor."],
   [/Only "approved" actions can be executed|not in "approved" status/i, "Solo se pueden publicar publicaciones aprobadas."],
   [/No adapter configured|Missing or empty OAuth access token/i, "LinkedIn no está conectado. Conéctalo en Configuración para publicar."],
   [/LinkedIn API error \(401\)|token refresh failed/i, "LinkedIn rechazó la conexión. Vuelve a conectar tu cuenta en Configuración."],
@@ -339,6 +366,17 @@ export const api = {
     rename: (id: string, name: string) =>
       request<VoiceDevice>(`/devices/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ name }) }),
     remove: (id: string) => request<{ ok: boolean }>(`/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  },
+  connectors: {
+    list: () => request<{ connectors: ConnectorStatus[] }>("/connectors").then((r) => r.connectors),
+    create: (input: { id: string; name: string; url: string; token?: string }) =>
+      request<ConnectorStatus>("/connectors", { method: "POST", body: JSON.stringify(input) }),
+    update: (
+      id: string,
+      patch: { name?: string; url?: string; enabled?: boolean; tools?: Record<string, ConnectorDecision>; token?: string | null },
+    ) => request<ConnectorStatus>(`/connectors/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
+    remove: (id: string) => request<{ deleted: string }>(`/connectors/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    test: (id: string) => request<ConnectorStatus>(`/connectors/${encodeURIComponent(id)}/test`, { method: "POST", body: "{}" }),
   },
   policy: {
     get: () => request<{ decisions: Record<string, ToolDecision> }>("/assistant/policy").then((r) => r.decisions),

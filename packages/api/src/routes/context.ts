@@ -1,5 +1,8 @@
 import {
   Assistant,
+  ConnectorHub,
+  withConnectors,
+  type ConnectRemote,
   type ConversationRepository,
   type ToolProvider,
 } from "@social-pilot/assistant";
@@ -8,6 +11,7 @@ import {
   createLogger,
   type ApprovalsStore,
   type AuditLog,
+  type ConnectorStore,
   type CredentialsStore,
   type DeviceRegistry,
   type DraftLog,
@@ -81,6 +85,15 @@ export type ApiDependencies = {
   devices?: DeviceRegistry | undefined;
   /** Emite pases para el WebSocket de voz. Sin esto, POST /api/voice/session responde 501. */
   voiceSessions?: VoiceSessionIssuer | undefined;
+  /**
+   * Servidores MCP externos (Ajustes > Conectores). Necesita `credentials` para
+   * los tokens. Sin esto, /api/connectors responde 501 y el asistente no los ve.
+   */
+  connectors?: ConnectorStore | undefined;
+  /** Hub ya armado (el que comparte con el programador de main); si falta, se arma uno. */
+  connectorHub?: ConnectorHub | undefined;
+  /** Solo para tests: cómo abrir la sesión con un conector. */
+  connectorConnect?: ConnectRemote | undefined;
 };
 
 /** MIME aceptados por la Images API de LinkedIn (no acepta webp). */
@@ -117,7 +130,12 @@ export function createApiContext(deps: ApiDependencies) {
   const wrapPublisher = (publisher: PostPublisher | undefined): PostPublisher | undefined =>
     publisher && deps.mediaStore ? withMediaImages(publisher, deps.mediaStore) : publisher;
 
+  // El hub y el servicio se necesitan entre sí: el hub encola y el servicio ejecuta lo aprobado.
+  let connectorHub: ConnectorHub | undefined = deps.connectorHub;
   const service = new ActionService({
+    ...(deps.connectorHub || (deps.connectors && deps.credentials)
+      ? { executeConnectorCall: (payload: Parameters<ConnectorHub["execute"]>[0]) => requireConnectors().hub.execute(payload) }
+      : {}),
     approvalsStore: deps.approvalsStore,
     auditLog: deps.auditLog,
     quotaStore: deps.quotaStore,
@@ -133,6 +151,20 @@ export function createApiContext(deps: ApiDependencies) {
       : {}),
     ...(deps.resolveNetworkPublisher ? { resolveNetworkPublisher: deps.resolveNetworkPublisher } : {}),
   });
+
+  if (!connectorHub && deps.connectors && deps.credentials) {
+    connectorHub = new ConnectorHub({
+      store: deps.connectors,
+      credentials: deps.credentials,
+      queue: (input) => service.queueConnectorCall(input),
+      ...(deps.connectorConnect ? { connect: deps.connectorConnect } : {}),
+    });
+  }
+
+  function requireConnectors(): { hub: ConnectorHub; store: ConnectorStore; credentials: CredentialsStore } {
+    if (!connectorHub || !deps.connectors || !deps.credentials) throw new HttpError(501, "Connectors not configured");
+    return { hub: connectorHub, store: deps.connectors, credentials: deps.credentials };
+  }
 
   const settings = deps.credentials
     ? createSettings({
@@ -160,12 +192,14 @@ export function createApiContext(deps: ApiDependencies) {
         })
       : undefined;
 
+  const withHub = (tools: ToolProvider): ToolProvider => (connectorHub ? withConnectors(tools, connectorHub) : tools);
+
   const assistant =
     llm && deps.conversations
       ? new Assistant({
           llm,
           repository: deps.conversations,
-          tools:
+          tools: withHub(
             deps.assistantTools ??
             (createInProcessToolProvider({
               approvalsStore: deps.approvalsStore,
@@ -177,6 +211,7 @@ export function createApiContext(deps: ApiDependencies) {
               resolvePublisher: () => service.getPublisher(),
               resolveNetworkPublisher: deps.resolveNetworkPublisher,
             }) as ToolProvider),
+          ),
           ...(deps.planner ? { planner: deps.planner } : {}),
           ...(deps.timeZone ? { timeZone: deps.timeZone } : {}),
         })
@@ -233,6 +268,7 @@ export function createApiContext(deps: ApiDependencies) {
     researcher,
     personaService,
     requireChat,
+    requireConnectors,
     assertPostImage,
     assertPostVideo,
     connectedNetworks,
