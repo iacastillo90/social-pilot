@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { createApprovalsStore } from "@social-pilot/core";
+import { createApprovalsStore, createAuditLog } from "@social-pilot/core";
 
 type CliError = {
   stdout: string;
@@ -180,13 +180,11 @@ describe("approve CLI", () => {
 
     await runCli(["approve", created.id]);
 
-    const auditPath = path.join(tempDir, "audit.json");
-    const auditData = await fs.readFile(auditPath, "utf-8");
-    const audit = JSON.parse(auditData);
+    const audit = await createAuditLog(tempDir).readAll();
     expect(Array.isArray(audit)).toBe(true);
-    expect(audit[0].actionId).toBe(created.id);
-    expect(audit[0].actionType).toBe("publish_post");
-    expect(audit[0].outcome).toBe("approved");
+    expect(audit[0]?.actionId).toBe(created.id);
+    expect(audit[0]?.actionType).toBe("publish_post");
+    expect(audit[0]?.outcome).toBe("approved");
   });
 
   it("writes audit log when rejecting action", async () => {
@@ -198,14 +196,12 @@ describe("approve CLI", () => {
 
     await runCli(["reject", created.id]);
 
-    const auditPath = path.join(tempDir, "audit.json");
-    const auditData = await fs.readFile(auditPath, "utf-8");
-    const audit = JSON.parse(auditData);
+    const audit = await createAuditLog(tempDir).readAll();
     expect(Array.isArray(audit)).toBe(true);
-    expect(audit[0].actionId).toBe(created.id);
-    expect(audit[0].actionType).toBe("message_reply");
-    expect(audit[0].outcome).toBe("rejected");
-    expect(audit[0].detail).toContain("reject");
+    expect(audit[0]?.actionId).toBe(created.id);
+    expect(audit[0]?.actionType).toBe("message_reply");
+    expect(audit[0]?.outcome).toBe("rejected");
+    expect(audit[0]?.detail).toContain("reject");
   });
 
   it("records the system user in audit detail", async () => {
@@ -223,11 +219,9 @@ describe("approve CLI", () => {
       encoding: "utf-8",
     });
 
-    const auditPath = path.join(tempDir, "audit.json");
-    const auditData = await fs.readFile(auditPath, "utf-8");
-    const audit = JSON.parse(auditData);
-    expect(audit[0].detail).toContain("testuser");
-    expect(audit[0].detail).toContain("approve");
+    const audit = await createAuditLog(tempDir).readAll();
+    expect(audit[0]?.detail).toContain("testuser");
+    expect(audit[0]?.detail).toContain("approve");
   });
 
   it("returns exit code 2 for unknown command", async () => {

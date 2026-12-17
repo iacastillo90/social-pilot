@@ -24,6 +24,8 @@ export type PendingAction = {
   editedBy?: string;
   /** Hora en que el humano pidió publicarla. La ejecuta el programador de la API. */
   scheduledFor?: string;
+  /** Cuándo empezó a publicarse. Sirve para detectar una publicación interrumpida. */
+  executingSince?: string;
   executedAt?: string;
   result?: unknown;
   error?: string;
@@ -86,7 +88,20 @@ export interface ApprovalsStore {
   failExecution(id: string, error: string): Promise<PendingAction>;
   /** Atajo: reserva y marca ejecutada sin resultado (compatibilidad). */
   markExecuted(id: string): Promise<PendingAction>;
+  /**
+   * Cierra como fallidas las acciones que siguen "executing" desde antes de
+   * `olderThanMs`: el proceso que publicaba se cayó. No se reintentan solas porque
+   * no se sabe si la red alcanzó a publicar; el humano revisa y decide.
+   */
+  recoverInterrupted(olderThanMs: number, now?: Date): Promise<PendingAction[]>;
 }
+
+/** Texto que ve el humano en una publicación interrumpida. */
+export const INTERRUPTED_ERROR =
+  "La publicación se interrumpió porque el servidor se detuvo. Revisá la red antes de reintentar: puede que haya salido.";
+
+/** Tras este tiempo en "executing" una acción se da por interrumpida. */
+export const EXECUTING_TIMEOUT_MS = 15 * 60 * 1000;
 
 function isExpired(action: PendingAction, now: Date): boolean {
   return new Date(action.expiresAt).getTime() < now.getTime();
@@ -252,7 +267,7 @@ class FileApprovalsStore implements ApprovalsStore {
       if (computePayloadHash(action.payload) !== action.payloadHash) {
         throw new ActionStateError(`Cannot execute action: payload hash does not match the approved hash`);
       }
-      return { ...action, status: "executing" };
+      return { ...action, status: "executing", executingSince: now.toISOString() };
     });
   }
 
@@ -261,7 +276,8 @@ class FileApprovalsStore implements ApprovalsStore {
       if (action.status !== "executing") {
         throw new ActionStateError(`Cannot complete action: action is in "${action.status}" status`);
       }
-      return { ...action, status: "executed", executedAt: now.toISOString(), result };
+      const { executingSince: _started, ...rest } = action;
+      return { ...rest, status: "executed", executedAt: now.toISOString(), result };
     });
   }
 
@@ -270,7 +286,8 @@ class FileApprovalsStore implements ApprovalsStore {
       if (action.status !== "executing") {
         throw new ActionStateError(`Cannot fail action: action is in "${action.status}" status`);
       }
-      return { ...action, status: "failed", error };
+      const { executingSince: _started, ...rest } = action;
+      return { ...rest, status: "failed", error };
     });
   }
 
@@ -281,6 +298,25 @@ class FileApprovalsStore implements ApprovalsStore {
     }
     await this.claimForExecution(id);
     return this.completeExecution(id, null);
+  }
+  async recoverInterrupted(olderThanMs: number, now: Date = new Date()): Promise<PendingAction[]> {
+    const cutoff = now.getTime() - olderThanMs;
+    return withFileLock(this.filePath, async () => {
+      const actions = await this.read();
+      const recovered: PendingAction[] = [];
+      const next = actions.map((action) => {
+        if (action.status !== "executing") return action;
+        // Acciones de antes de executingSince: se toma la aprobación como inicio.
+        const started = Date.parse(action.executingSince ?? action.approvedAt ?? action.createdAt);
+        if (Number.isNaN(started) || started > cutoff) return action;
+        const { executingSince: _started, ...rest } = action;
+        const failed: PendingAction = { ...rest, status: "failed", error: INTERRUPTED_ERROR };
+        recovered.push(failed);
+        return failed;
+      });
+      if (recovered.length > 0) await writeJsonFile(this.filePath, next);
+      return recovered;
+    });
   }
 }
 

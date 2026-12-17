@@ -1,4 +1,4 @@
-import type { ApprovalsStore, DecisionOptions, EditOptions, PendingAction } from "../approvals/index.js";
+import { EXECUTING_TIMEOUT_MS, type ApprovalsStore, type DecisionOptions, type EditOptions, type PendingAction } from "../approvals/index.js";
 import type { AuditLog, AuditOutcome } from "../audit/index.js";
 import type { DraftLog, MessageReplyDraft, ProfileUpdateDraft } from "../drafts/index.js";
 import type { QuotaStore } from "../quota/index.js";
@@ -293,6 +293,18 @@ export class ActionService {
       }
     }
     return result;
+  }
+
+  /**
+   * Cierra como fallidas las publicaciones que quedaron a medias por una caída y
+   * lo deja en la auditoría. No reintenta: el humano revisa la red y decide.
+   */
+  async recoverInterrupted(olderThanMs = EXECUTING_TIMEOUT_MS, now = new Date()): Promise<PendingAction[]> {
+    const recovered = await this.deps.approvalsStore.recoverInterrupted(olderThanMs, now);
+    for (const action of recovered) {
+      await this.audit(action, "error", action.error ?? "interrupted");
+    }
+    return recovered;
   }
 
   private async publisherFor(network: SocialNetwork): Promise<PostPublisher | NetworkPublisher | undefined> {

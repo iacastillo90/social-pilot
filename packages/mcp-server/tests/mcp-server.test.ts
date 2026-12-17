@@ -284,12 +284,7 @@ describe("MCP Server", () => {
 
       await handlers.linkedin_get_quota_status({});
 
-      const audits = await fs.readFile(
-        path.join(tempDir, "audit.json"),
-        "utf-8",
-      ).catch(() => "[]");
-      const auditEntries = JSON.parse(audits);
-      expect(auditEntries).toHaveLength(0);
+      expect(await createAuditLog(tempDir).readAll()).toHaveLength(0);
     });
 
     it("linkedin_list_pending_actions does not write status changes", async () => {

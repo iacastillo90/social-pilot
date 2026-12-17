@@ -4,9 +4,16 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { createApprovalsStore, createAuditLog, createDraftLog, FileQuotaStore, type ApprovalsStore } from "@social-pilot/core";
+import {
+  createApprovalsStore,
+  createAuditLog,
+  createDraftLog,
+  createLogger,
+  FileQuotaStore,
+  type ApprovalsStore,
+} from "@social-pilot/core";
 
 import { createApiServer } from "@social-pilot/api";
 
@@ -14,6 +21,7 @@ describe("API error handling", () => {
   let dir: string;
   let base: string;
   let close: (() => Promise<void>) | undefined;
+  let logged: string[] = [];
 
   async function start(approvalsStore: ApprovalsStore = createApprovalsStore(dir)) {
     const server = createApiServer({
@@ -22,6 +30,7 @@ describe("API error handling", () => {
       quotaStore: new FileQuotaStore(dir, { publish_post: 5, message_reply: 5, profile_update: 5 }, "America/Santiago"),
       draftLog: createDraftLog(dir),
       resolvePublisher: () => Promise.resolve(undefined),
+      logger: createLogger({ service: "api", write: (line) => logged.push(line) }),
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
@@ -33,12 +42,12 @@ describe("API error handling", () => {
 
   beforeEach(async () => {
     dir = await fs.mkdtemp(path.join(os.tmpdir(), "api-errors-"));
+    logged = [];
   });
 
   afterEach(async () => {
     await close?.();
     close = undefined;
-    vi.restoreAllMocks();
     await fs.rm(dir, { recursive: true, force: true });
   });
 
@@ -54,10 +63,6 @@ describe("API error handling", () => {
     const broken: ApprovalsStore = Object.assign(Object.create(real) as ApprovalsStore, {
       list: () => Promise.reject(new Error("disk path /secret/leak exploded")),
     });
-    const logged: string[] = [];
-    vi.spyOn(console, "error").mockImplementation((line: unknown) => {
-      logged.push(String(line));
-    });
     await start(broken);
 
     const res = await fetch(`${base}/actions`);
@@ -68,7 +73,7 @@ describe("API error handling", () => {
     expect(body.requestId).toBe(res.headers.get("x-request-id"));
 
     const entry = JSON.parse(logged.find((l) => l.includes(body.requestId)) ?? "{}");
-    expect(entry).toMatchObject({ level: "error", requestId: body.requestId, method: "GET", path: "/api/actions" });
+    expect(entry).toMatchObject({ level: "error", service: "api", requestId: body.requestId, method: "GET", path: "/api/actions" });
     expect(entry.error.message).toContain("/secret/leak");
   });
 
@@ -82,5 +87,49 @@ describe("API error handling", () => {
     const executed = await post(`${base}/actions/${created.id}/execute`, {});
     expect(executed.status).toBe(502);
     expect(((await executed.json()) as any).error).toMatch(/No adapter configured/);
+  });
+});
+
+describe("readiness endpoint", () => {
+  let dir: string;
+  let close: (() => Promise<void>) | undefined;
+
+  afterEach(async () => {
+    await close?.();
+    close = undefined;
+    await fs.chmod(dir, 0o700).catch(() => undefined);
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  async function start(withToken: boolean) {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), "api-ready-"));
+    const server = createApiServer({
+      approvalsStore: createApprovalsStore(dir),
+      auditLog: createAuditLog(dir),
+      quotaStore: new FileQuotaStore(dir, { publish_post: 5, message_reply: 5, profile_update: 5 }, "America/Santiago"),
+      draftLog: createDraftLog(dir),
+      storageDir: dir,
+      authToken: withToken ? "secret-token" : undefined,
+      logger: createLogger({ service: "api", write: () => undefined }),
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    close = () => new Promise((resolve) => server.close(() => resolve()));
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+  }
+
+  it("answers without the dashboard token when storage works", async () => {
+    const base = await start(true);
+    const res = await fetch(`${base}/ready`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, checks: { actions: "ok", storage: "ok" } });
+  });
+
+  it("answers 503 when the storage folder cannot be written", async () => {
+    if (process.getuid?.() === 0) return; // root escribe igual: la prueba no aplica
+    const base = await start(false);
+    await fs.chmod(dir, 0o500);
+    const res = await fetch(`${base}/ready`);
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { checks: { storage: string } }).checks.storage).toBe("fail");
   });
 });

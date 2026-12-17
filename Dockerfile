@@ -77,7 +77,7 @@ USER node
 VOLUME ["/data"]
 EXPOSE 8787
 HEALTHCHECK --interval=15s --timeout=3s --start-period=5s \
-  CMD wget -qO- http://127.0.0.1:8787/api/health || exit 1
+  CMD wget -qO- http://127.0.0.1:8787/api/ready || exit 1
 CMD ["node", "packages/api/dist/main.js"]
 
 FROM nginx:1.29-alpine AS web

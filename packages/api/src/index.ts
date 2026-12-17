@@ -63,12 +63,20 @@ import {
   type Planner,
   type DeviceRegistry,
   DeviceInputError,
+  checkReadiness,
+  createLogger,
+  probeStorage,
+  type Logger,
 } from "@social-pilot/core";
 
 import { plannerRoute } from "./planner-routes.js";
 import { verifyPublicMediaSignature } from "./public-media.js";
 
 export type ApiDependencies = {
+  /** Registro en JSON; por defecto uno nuevo con servicio "api". */
+  logger?: Logger | undefined;
+  /** Carpeta de datos que /api/ready prueba con una escritura. Sin ella se prueba la lectura de acciones. */
+  storageDir?: string | undefined;
   approvalsStore: ApprovalsStore;
   auditLog: AuditLog;
   quotaStore: QuotaStore;
@@ -96,7 +104,7 @@ export type ApiDependencies = {
   /** Solo para tests: fetch hacia proveedores externos. */
   fetchFn?: typeof fetch | undefined;
   linkedinUrls?: { auth?: string; token?: string; api?: string } | undefined;
-  /** Si se define, todas las rutas /api (salvo /api/health) exigen `Authorization: Bearer <token>`. */
+  /** Si se define, todas las rutas /api (salvo /api/health y /api/ready) exigen `Authorization: Bearer <token>`. */
   authToken?: string | undefined;
   /** Conversaciones del chat (y de la voz). Sin esto, las rutas del chat responden 501. */
   conversations?: ConversationRepository | undefined;
@@ -244,6 +252,8 @@ const generateDraftsSchema = z
 const statusSchema = z.enum(PENDING_ACTION_STATUSES).optional();
 const deviceNameSchema = z.object({ name: z.string().trim().min(1).max(80) }).strict();
 const draftKindSchema = z.enum(["message_reply", "profile_update"]).optional();
+/** Eventos del registro que devuelve GET /api/audit (los más nuevos). */
+const auditLimitSchema = z.coerce.number().int().min(1).max(5000).default(500);
 
 async function readJson(req: http.IncomingMessage): Promise<unknown> {
   const type = req.headers["content-type"] ?? "";
@@ -409,6 +419,7 @@ export function withMediaImages(publisher: PostPublisher, mediaStore: MediaStore
  * (aprobar, rechazar, ejecutar) sobre las mismas reglas que el servidor MCP.
  */
 export function createApiHandler(deps: ApiDependencies): http.RequestListener {
+  const logger = deps.logger ?? createLogger({ service: "api" });
   const wrapPublisher = (publisher: PostPublisher | undefined): PostPublisher | undefined =>
     publisher && deps.mediaStore ? withMediaImages(publisher, deps.mediaStore) : publisher;
 
@@ -534,6 +545,20 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       return;
     }
 
+    // Listo para recibir tráfico: el almacenamiento lee y escribe. Sin token, como /health.
+    if (url.pathname === "/api/ready") {
+      const storageDir = deps.storageDir;
+      const result = await checkReadiness(
+        [
+          { name: "actions", check: async () => void (await deps.approvalsStore.list()) },
+          ...(storageDir ? [{ name: "storage", check: () => probeStorage(storageDir) }] : []),
+        ],
+        logger,
+      );
+      send(res, result.ok ? 200 : 503, result);
+      return;
+    }
+
     // Vuelta desde LinkedIn: es una navegación del navegador, sin cabecera de
     // autorización. La protege el parámetro state de un solo uso.
     if (method === "GET" && url.pathname === "/api/oauth/linkedin/callback") {
@@ -589,7 +614,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       const [actions, quota, audit, drafts] = await Promise.all([
         deps.approvalsStore.list(),
         deps.quotaStore.status(),
-        deps.auditLog.readAll(),
+        deps.auditLog.readRecent(8),
         deps.draftLog.list(),
       ]);
       const counts: Record<string, number> = {};
@@ -604,7 +629,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
         conversations: drafts.filter((d) => d.kind === "message_reply").length,
         profileChanges: drafts.filter((d) => d.kind === "profile_update").length,
         openDrafts: drafts.filter((d) => !d.doneAt).length,
-        recentAudit: audit.slice(-8).reverse(),
+        recentAudit: [...audit].reverse(),
       });
       return;
     }
@@ -818,7 +843,8 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
     }
 
     if (method === "GET" && path === "audit") {
-      const events = await deps.auditLog.readAll();
+      const limit = auditLimitSchema.parse(url.searchParams.get("limit") ?? undefined);
+      const events = await deps.auditLog.readRecent(limit);
       send(res, 200, { events: [...events].reverse() });
       return;
     }
@@ -1013,7 +1039,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
       const status = statusOf(error);
       if (status === undefined) {
         // Un error que nadie previó: el detalle queda en el registro, no en la respuesta.
-        logError(requestId, req, error);
+        logError(logger, requestId, req, error);
         send(res, 500, { error: "Error interno del servidor", requestId });
       } else if (error instanceof z.ZodError) {
         send(res, 400, { error: "Invalid request", issues: error.issues });
@@ -1047,17 +1073,9 @@ function statusOf(error: unknown): number | undefined {
   return undefined;
 }
 
-function logError(requestId: string, req: http.IncomingMessage, error: unknown): void {
+function logError(logger: Logger, requestId: string, req: http.IncomingMessage, error: unknown): void {
   const path = (req.url ?? "/").split("?")[0];
-  console.error(
-    JSON.stringify({
-      level: "error",
-      requestId,
-      method: req.method,
-      path,
-      error: error instanceof Error ? { name: error.name, message: error.message, stack: error.stack } : String(error),
-    }),
-  );
+  logger.error("unexpected error", { requestId, method: req.method, path, error });
 }
 
 export function createApiServer(deps: ApiDependencies): http.Server {
