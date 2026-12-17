@@ -2,6 +2,7 @@
 #include <stdbool.h>
 
 #include "esp_err.h"
+#include "reminders.h"
 
 /* Configuración que carga la persona desde el portal y vive en NVS. */
 typedef struct {
@@ -17,3 +18,12 @@ esp_err_t sp_config_save(const sp_config_t *cfg);
 esp_err_t sp_config_erase(void);
 /* Tiene lo mínimo para conectarse (red, servidor y token válidos). */
 bool sp_config_complete(const sp_config_t *cfg);
+
+/* Volumen y brillo que eligió la persona (o el asistente). Sobreviven a un reinicio
+ * y a volver al portal. Si no hay nada guardado, quedan los valores de Kconfig. */
+esp_err_t sp_prefs_load(int *volume, int *brightness);
+esp_err_t sp_prefs_save(int volume, int brightness);
+
+/* Recordatorios para avisar sin conexión y los que ya sonaron sin informar. */
+esp_err_t sp_reminders_load(sp_reminders_t *r);
+esp_err_t sp_reminders_save(const sp_reminders_t *r);

@@ -59,6 +59,9 @@ export const reminderSchema = z.object({
 });
 export type Reminder = z.infer<typeof reminderSchema>;
 
+/** Una vez que va a sonar un recordatorio: `id` es `<recordatorio>@<hora ISO>`. */
+export type UpcomingReminder = { id: string; reminderId: string; text: string; at: string };
+
 export const eventSchema = z.object({
   id: z.string(),
   title: z.string().min(1).max(300),
@@ -420,6 +423,29 @@ export class Planner {
     cancel: (id: string) => this.reminderItems.update(id, (r) => ({ ...r, status: "cancelled" as const })),
     remove: (id: string) => this.reminderItems.remove(id),
     /**
+     * Las próximas veces que van a sonar los recordatorios (con las repeticiones
+     * expandidas), en orden. Es lo que el equipo de voz guarda para avisar aunque
+     * se quede sin conexión.
+     */
+    upcoming: async (options: { withinMs?: number; max?: number } = {}): Promise<UpcomingReminder[]> => {
+      const now = this.now();
+      const stamp = now.toISOString();
+      const until = new Date(now.getTime() + (options.withinMs ?? 48 * 3_600_000)).toISOString();
+      const max = Math.max(0, Math.min(options.max ?? 16, 100));
+      const items: UpcomingReminder[] = [];
+      for (const r of await this.reminders.list({ status: "scheduled" })) {
+        let at = new Date(r.at);
+        // Un recordatorio atrasado lo dispara el servidor; el equipo solo guarda los que vienen.
+        while (at.toISOString() <= stamp && r.repeat !== "none") at = nextOccurrence(at, r.repeat, this.timeZone);
+        for (let guard = 0; guard < 400 && at.toISOString() > stamp && at.toISOString() <= until; guard++) {
+          items.push({ id: `${r.id}@${at.toISOString()}`, reminderId: r.id, text: r.text, at: at.toISOString() });
+          if (r.repeat === "none") break;
+          at = nextOccurrence(at, r.repeat, this.timeZone);
+        }
+      }
+      return items.sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)).slice(0, max);
+    },
+    /**
      * Dispara los recordatorios vencidos: deja un aviso por cada uno y agenda la
      * próxima vez de los que se repiten. Un recordatorio atrasado (el servidor
      * estuvo apagado) suena una sola vez y salta a la próxima fecha futura.
@@ -645,6 +671,30 @@ export class Planner {
           (n) => ({ ...n, seenAt: this.stamp() }),
         )
       ).length,
+    /**
+     * Un equipo dijo recordatorios por su cuenta mientras estaba sin conexión:
+     * los avisos de esas veces quedan entregados en ese canal y no se repiten al
+     * volver. Cuenta solo avisos creados desde un minuto antes de cada hora hasta un día después.
+     */
+    markDelivered: async (
+      channel: NotificationChannel,
+      fired: ReadonlyArray<{ reminderId: string; at: string }>,
+    ): Promise<number> => {
+      const windows = fired
+        .map((f) => ({ reminderId: f.reminderId, at: Date.parse(f.at) }))
+        .filter((f) => f.reminderId && Number.isFinite(f.at));
+      if (windows.length === 0) return 0;
+      const matches = (n: PlannerNotification): boolean => {
+        const created = Date.parse(n.createdAt);
+        return windows.some((w) => w.reminderId === n.refId && created >= w.at - 60_000 && created <= w.at + 86_400_000);
+      };
+      return (
+        await this.notificationItems.updateWhere(
+          (n) => n.kind === "reminder" && !n.delivered.includes(channel) && matches(n),
+          (n) => ({ ...n, delivered: [...n.delivered, channel] }),
+        )
+      ).length;
+    },
     /**
      * Toma los avisos recientes que este canal todavía no entregó y los marca como
      * entregados en la misma escritura: dos procesos no dicen el mismo aviso dos veces.

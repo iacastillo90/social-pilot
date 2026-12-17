@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { spokenNotice } from "../src/announce.js";
+import { offlineNotice, spokenNotice } from "../src/announce.js";
 
 describe("spokenNotice", () => {
   it("lee un recordatorio con su título", () => {
@@ -25,5 +25,18 @@ describe("spokenNotice", () => {
       "Resumen de la mañana: Lo urgente es pagar la luz. El resultado completo está en el panel.",
     );
     expect(spokenNotice({ kind: "routine", title: "Informe: tres opciones…" })).toBe("Informe: tres opciones. El resultado completo está en el panel.");
+  });
+});
+
+describe("offlineNotice", () => {
+  it("dice qué sonó mientras el equipo no tenía conexión", () => {
+    expect(offlineNotice([])).toBeNull();
+    expect(offlineNotice(["Tomar agua."])).toBe("Mientras no tenía conexión sonó un recordatorio: Tomar agua.");
+    expect(offlineNotice(["Tomar agua", "Sacar la basura"])).toBe(
+      "Mientras no tenía conexión sonaron 2 recordatorios: Tomar agua y Sacar la basura.",
+    );
+    expect(offlineNotice(["a", "b", "c", "d", "e", "f", "g"])).toBe(
+      "Mientras no tenía conexión sonaron 7 recordatorios: a; b; c; d; e y 2 más.",
+    );
   });
 });

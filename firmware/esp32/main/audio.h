@@ -27,3 +27,8 @@ void sp_audio_play_stop(void);
 bool sp_audio_playing(void);
 /* Última vez (esp_timer, µs) que el detector local oyó voz cerca. */
 int64_t sp_audio_last_speech_us(void);
+/* Volumen del parlante por software, de 0 (silencio) a 100. */
+void sp_audio_set_volume(int level);
+int sp_audio_volume(void);
+/* Campana de un recordatorio que sonó sin conexión (no bloquea). */
+void sp_audio_chime(void);

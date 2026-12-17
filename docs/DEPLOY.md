@@ -163,7 +163,7 @@ declara (`readOnlyHint`), y un servidor mal hecho puede marcar como lectura algo
 - [ ] Cada conector MCP probado con **Probar** y con su tabla de permisos revisada.
 - [ ] Horas de silencio de **Organizador > Rutinas** ajustadas a tu horario (por defecto de 22:00 a 08:00
       en `SOCIAL_PILOT_TIMEZONE`) y una rutina corrida con **Correr ahora**.
-- [ ] ESP32-S3 conectado por `wss://` y probado: "Hi ESP", conversación y botón Aprobar.
+- [ ] ESP32-S3 conectado por `wss://` y probado: "Hi ESP", conversación, botón Aprobar y un recordatorio con el Wi-Fi cortado.
 
 ## 8. Riesgos conocidos
 

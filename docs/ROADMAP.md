@@ -118,7 +118,10 @@ Lo que quedó:
 - Portal de configuración por Wi-Fi, OTA por https con vuelta atrás automática.
 - Token por dispositivo y registro en **Ajustes > Dispositivos**; aprobación de la cola con el botón
   después de oír la acción (T7) y aviso de pendientes al equipo (T8), sobre el mismo WebSocket.
-- LEDs WS2812 y tres botones. **Pendiente:** la pantalla con la cara y la cámara.
+- LEDs WS2812, tres botones y una OLED opcional con la cara (fase 10).
+- Herramientas del equipo para el asistente (volumen, brillo, estado) y recordatorios que suenan sin red,
+  con aviso al reconectar (fase 10).
+- **Pendiente:** la cámara, y una pantalla TFT redonda para expresiones más ricas.
 
 Objetivo original: un dispositivo de escritorio que escucha, habla, ve y gesticula.
 

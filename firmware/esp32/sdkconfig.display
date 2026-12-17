@@ -1,0 +1,3 @@
+# Con pantalla OLED SSD1306 de 128x64 por I2C (SDA 8, SCL 9): muestra la cara.
+# idf.py -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.display" build
+CONFIG_SP_DISPLAY_SSD1306=y

@@ -12,12 +12,15 @@ import {
 } from '@social-pilot/core';
 import { VoiceBackend } from '@social-pilot/voice-backend';
 
-import { spokenNotice } from './announce.js';
+import { offlineNotice, spokenNotice } from './announce.js';
 import { createDeviceApprovals } from './approvals.js';
 import { loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets, VOICE_TICKET_SUBJECT } from './runtime.js';
 import { createVoiceServer } from './server.js';
 
 const PENDING_POLL_MS = 10_000;
+const REMINDERS_POLL_MS = 30_000;
+/** Cuánto adelante guarda el equipo: alcanza para una noche o un fin de semana corto sin red. */
+const REMINDERS_AHEAD_MS = 48 * 3_600_000;
 
 
 const logger = createLogger({ service: 'voice', level: parseLogLevel(process.env.LOG_LEVEL) });
@@ -48,6 +51,7 @@ async function main(): Promise<void> {
     service: new ActionService({ approvalsStore, auditLog: createAuditLog(), quotaStore: createQuotaStore() }),
     devices,
   });
+  const planner = createPlanner();
   const server = createVoiceServer({
     approvals,
     verifyDeviceToken: async (token, firmware) => {
@@ -74,8 +78,19 @@ async function main(): Promise<void> {
       return result.text;
     },
     // Una conversación por conexión (el dashboard puede seguir la del chat abierto).
-    respond: async (text, session, { signal, onText, onEvent, confirmation }) =>
-      backend.respond(text, { conversationId: session.conversationId, signal, onText, onEvent, confirmation }),
+    respond: async (text, session, { signal, onText, onEvent, confirmation, tools }) =>
+      backend.respond(text, { conversationId: session.conversationId, signal, onText, onEvent, confirmation, tools }),
+    // El equipo guarda los próximos recordatorios y, sin conexión, suena una campana a la hora.
+    reminders: () => planner.reminders.upcoming({ withinMs: REMINDERS_AHEAD_MS, max: 16 }),
+    onRemindersFired: async (fired) => {
+      await planner.notifications.markDelivered('voice', fired);
+      const texts = new Set<string>();
+      for (const item of fired) {
+        const reminder = await planner.reminders.get(item.reminderId).catch(() => null);
+        if (reminder) texts.add(reminder.text);
+      }
+      return offlineNotice([...texts]);
+    },
     speak: async (text, _session, options) => {
       await backend.synthesize(text, options);
     },
@@ -98,7 +113,6 @@ async function main(): Promise<void> {
 
   // Los recordatorios que vencen (los dispara el scheduler de la API) se dicen en
   // voz alta en los dispositivos conectados. Solo se reclaman si hay a quién decírselos.
-  const planner = createPlanner();
   const announcer = setInterval(() => {
     if (!server.canAnnounce()) return;
     planner.notifications
@@ -111,6 +125,8 @@ async function main(): Promise<void> {
   announcer.unref();
   const pendingWatcher = setInterval(() => void server.refreshPending(), PENDING_POLL_MS);
   pendingWatcher.unref();
+  const remindersWatcher = setInterval(() => void server.refreshReminders(), REMINDERS_POLL_MS);
+  remindersWatcher.unref();
 
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
@@ -119,6 +135,7 @@ async function main(): Promise<void> {
     logger.info('shutting down', { signal });
     clearInterval(announcer);
     clearInterval(pendingWatcher);
+    clearInterval(remindersWatcher);
     try {
       await server.stop();
       await backend.shutdown();
