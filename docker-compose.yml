@@ -29,8 +29,23 @@
 #   docker compose --profile minio up --build -d
 # MinIO ya no publica imágenes en Docker Hub; se usa quay.io/minio/minio.
 
+# Endurecimiento común: ningún proceso gana privilegios nuevos (setuid) y hay
+# un tope de procesos. Los servicios Node corren como usuario `node` y además
+# descartan todas las capacidades de Linux.
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  pids_limit: 256
+
+x-node-hardening: &node-hardening
+  <<: *hardening
+  cap_drop:
+    - ALL
+
 services:
   minio:
+    <<: *hardening
+    mem_limit: 1g
     image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
     profiles: ["minio"]
     command: server /data --console-address ":9001"
@@ -48,6 +63,8 @@ services:
     restart: unless-stopped
 
   freellmapi:
+    <<: *hardening
+    mem_limit: 512m
     # Versión fija (tag y digest): se actualiza a mano, revisando sus cambios.
     image: ghcr.io/tashfeenahmed/freellmapi:v0.16.75@sha256:49839d113a61fa987d7d7cf8a85a9baaacb23d0405fbe600183c8a33c1cb7158
     profiles: ["llm", "voice"]
@@ -73,6 +90,8 @@ services:
     restart: unless-stopped
 
   backend:
+    <<: *node-hardening
+    mem_limit: 512m
     build:
       context: .
       target: backend
@@ -103,6 +122,18 @@ services:
     restart: unless-stopped
 
   web:
+    <<: *hardening
+    mem_limit: 128m
+    # nginx arranca como root para preparar la config y luego baja a su usuario:
+    # solo esas capacidades.
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+      - NET_BIND_SERVICE
     build:
       context: .
       target: web
@@ -117,6 +148,8 @@ services:
     restart: unless-stopped
 
   mcp:
+    <<: *node-hardening
+    mem_limit: 384m
     build:
       context: .
       target: backend
@@ -136,6 +169,8 @@ services:
       disable: true
 
   mcp-http:
+    <<: *node-hardening
+    mem_limit: 384m
     build:
       context: .
       target: backend
@@ -169,6 +204,10 @@ services:
     restart: unless-stopped
 
   voice:
+    <<: *node-hardening
+    # whisper.cpp con el modelo base usa unos 400 MB por transcripción
+    # (VOICE_STT_CONCURRENCY=2 por defecto).
+    mem_limit: 2g
     build:
       context: .
       target: voice
@@ -189,6 +228,8 @@ services:
       PIPER_BIN: /opt/piper/piper
       PIPER_MODELS_DIR: /opt/piper/models
       PIPER_VOICE: ${PIPER_VOICE:-es_AR-daniela-high}
+      VOICE_MAX_SESSIONS: ${VOICE_MAX_SESSIONS:-16}
+      VOICE_STT_CONCURRENCY: ${VOICE_STT_CONCURRENCY:-2}
     ports:
       # Por defecto solo esta máquina. Para que el ESP32 entre por la red local:
       # VOICE_BIND=0.0.0.0 (mejor aún: wss:// por el proxy con TLS, ver docs/DEPLOY.md).

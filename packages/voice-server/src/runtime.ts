@@ -15,6 +15,10 @@ export type VoiceServerRuntimeConfig = {
   sttChunkMs: number;
   /** Cada cuánto se buscan recordatorios vencidos para decir en voz alta. */
   announceIntervalMs: number;
+  /** Conexiones simultáneas aceptadas. */
+  maxSessions: number;
+  /** Transcripciones a la vez (whisper.cpp usa toda la CPU disponible). */
+  maxConcurrentTranscriptions: number;
 };
 
 export type VoiceServerSecrets = {
@@ -42,6 +46,13 @@ function parseMs(raw: string | undefined, fallback: number, name: string): numbe
   return value;
 }
 
+function parseCount(raw: string | undefined, fallback: number, name: string, max: number): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > max) throw new Error(`${name} inválido: ${raw}`);
+  return value;
+}
+
 export function loadVoiceServerRuntimeConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): VoiceServerRuntimeConfig {
@@ -52,6 +63,8 @@ export function loadVoiceServerRuntimeConfig(
     allowedOrigins: parseList(env.VOICE_ALLOWED_ORIGINS),
     sttChunkMs: parseMs(env.VOICE_STT_CHUNK_MS, 2000, 'VOICE_STT_CHUNK_MS'),
     announceIntervalMs: parseMs(env.VOICE_ANNOUNCE_MS, 15000, 'VOICE_ANNOUNCE_MS'),
+    maxSessions: parseCount(env.VOICE_MAX_SESSIONS, 16, 'VOICE_MAX_SESSIONS', 256),
+    maxConcurrentTranscriptions: parseCount(env.VOICE_STT_CONCURRENCY, 2, 'VOICE_STT_CONCURRENCY', 32),
   };
 }
 

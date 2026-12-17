@@ -23,6 +23,8 @@ jobs:
           node-version: 24
       - run: corepack enable
       - run: corepack pnpm install --frozen-lockfile
+      - name: Auditoría de dependencias (excepciones en pnpm-workspace.yaml)
+        run: corepack pnpm audit --audit-level moderate
       - run: corepack pnpm verify
       - run: corepack pnpm build
       - run: corepack pnpm --filter @social-pilot/dashboard build
@@ -69,8 +71,18 @@ jobs:
           context: .
           target: backend
           push: false
+          load: true
+          tags: social-pilot-backend:ci
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
+      - name: Probar backend sin capacidades ni privilegios nuevos
+        run: |
+          docker run -d --name backend-ci -p 127.0.0.1:8098:8787 \
+            --security-opt no-new-privileges:true --cap-drop ALL --pids-limit 256 --memory 512m \
+            social-pilot-backend:ci
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8098/api/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8098/api/health
+          docker rm -f backend-ci
       - name: Construir web
         uses: docker/build-push-action@v6
         with:
@@ -83,7 +95,11 @@ jobs:
           cache-to: type=gha,mode=max,scope=web
       - name: Probar nginx (sirve el dashboard y corta Host ajenos)
         run: |
-          docker run -d --name web-ci -p 127.0.0.1:8099:80 social-pilot-web:ci
+          # Mismas restricciones que docker-compose.yml.
+          docker run -d --name web-ci -p 127.0.0.1:8099:80 \
+            --security-opt no-new-privileges:true --cap-drop ALL \
+            --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID --cap-add NET_BIND_SERVICE \
+            social-pilot-web:ci
           for i in $(seq 1 20); do curl -fsS -o /dev/null http://localhost:8099/ && break; sleep 1; done
           curl -fsS http://localhost:8099/ | grep -q '<div id="root">'
           curl -fsSI http://localhost:8099/ | grep -qi "^content-security-policy: default-src 'self'"

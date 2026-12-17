@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 
 import { loadConfig } from "../config/index.js";
+import { NotFoundError, ValidationError } from "../errors.js";
 import { readJsonFile, withFileLock, writeJsonFile } from "../storage/index.js";
 
 /**
@@ -104,7 +105,7 @@ export interface PersonaStore {
   setPlan(patch: PlanPatch, now?: Date): Promise<Persona>;
 }
 
-export class PersonaNotFoundError extends Error {
+export class PersonaNotFoundError extends NotFoundError {
   constructor(what: string, id: string) {
     super(`${what} not found: ${id}`);
     this.name = "PersonaNotFoundError";
@@ -349,7 +350,7 @@ class FilePersonaStore implements PersonaStore {
   addFinding(finding: Omit<Finding, "id" | "fetchedAt">, now = new Date()): Promise<Persona> {
     return this.mutate((persona, at) => {
       if (persona.findings.length >= PERSONA_LIMITS.findings) {
-        throw new Error(`Too many findings (max ${PERSONA_LIMITS.findings}). Delete some first.`);
+        throw new ValidationError(`Too many findings (max ${PERSONA_LIMITS.findings}). Delete some first.`);
       }
       persona.findings.push({
         id: newId("f"),
@@ -411,9 +412,9 @@ class FilePersonaStore implements PersonaStore {
   addInsight(input: { kind: InsightKind; text: string }, now = new Date()): Promise<Persona> {
     return this.mutate((persona, at) => {
       const text = input.text.trim();
-      if (text === "") throw new Error("Insight text is empty");
-      if (text.length > PERSONA_LIMITS.insightText) throw new Error(`Insight is too long (max ${PERSONA_LIMITS.insightText})`);
-      if (persona.insights.length >= PERSONA_LIMITS.insights) throw new Error("Too many profile items");
+      if (text === "") throw new ValidationError("Insight text is empty");
+      if (text.length > PERSONA_LIMITS.insightText) throw new ValidationError(`Insight is too long (max ${PERSONA_LIMITS.insightText})`);
+      if (persona.insights.length >= PERSONA_LIMITS.insights) throw new ValidationError("Too many profile items");
       persona.insights.push({
         id: newId("i"),
         kind: input.kind,
@@ -431,8 +432,8 @@ class FilePersonaStore implements PersonaStore {
       const insight = persona.insights.find((i) => i.id === id);
       if (!insight) throw new PersonaNotFoundError("Insight", id);
       const clean = text.trim();
-      if (clean === "") throw new Error("Insight text is empty");
-      if (clean.length > PERSONA_LIMITS.insightText) throw new Error(`Insight is too long (max ${PERSONA_LIMITS.insightText})`);
+      if (clean === "") throw new ValidationError("Insight text is empty");
+      if (clean.length > PERSONA_LIMITS.insightText) throw new ValidationError(`Insight is too long (max ${PERSONA_LIMITS.insightText})`);
       insight.text = clean;
       insight.origin = "manual";
       insight.updatedAt = at;

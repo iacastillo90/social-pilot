@@ -365,7 +365,7 @@ describe("OfficialApiAdapterImpl with missing token", () => {
         text: "Hello world",
         visibility: "PUBLIC",
       }),
-    ).rejects.toThrow("Missing or empty OAuth access token. Set ACCESS_TOKEN environment variable.");
+    ).rejects.toThrow("Missing or empty OAuth access token. Set LINKEDIN_ACCESS_TOKEN environment variable.");
   });
 
   it("throws explicit error when token is whitespace only", async () => {
@@ -379,7 +379,7 @@ describe("OfficialApiAdapterImpl with missing token", () => {
         text: "Hello world",
         visibility: "PUBLIC",
       }),
-    ).rejects.toThrow("Missing or empty OAuth access token. Set ACCESS_TOKEN environment variable.");
+    ).rejects.toThrow("Missing or empty OAuth access token. Set LINKEDIN_ACCESS_TOKEN environment variable.");
   });
 });
 describe("OfficialApiAdapterImpl author URN", () => {

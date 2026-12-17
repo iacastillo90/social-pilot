@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import http from "node:http";
 
 import { z } from "zod";
@@ -27,10 +28,13 @@ import {
 import {
   ActionService,
   bearerToken,
+  ConflictError,
+  NotFoundError,
+  PublishError,
+  ValidationError,
   compareProfile,
   FINDING_SOURCES,
   INSIGHT_KINDS,
-  PersonaNotFoundError,
   PlannerInputError,
   PlannerNotFoundError,
   POST_NETWORKS,
@@ -633,6 +637,9 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
         "Content-Length": body.length,
         "Content-Disposition": `inline; filename="${safeFilename}"`,
         "Cache-Control": "private, max-age=300",
+        // Un archivo subido nunca se interpreta como página ni como script del panel.
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "sandbox; default-src 'none'",
       });
       res.end(body);
       return;
@@ -825,12 +832,7 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
 
     if (method === "POST" && parts[1] === "drafts" && parts[2] && (parts[3] === "done" || parts[3] === "undone") && parts.length === 4) {
       await readJson(req);
-      try {
-        send(res, 200, await deps.draftLog.setDone(parts[2], parts[3] === "done"));
-      } catch (error) {
-        if (error instanceof Error && error.message.startsWith("Draft not found")) throw new HttpError(404, error.message);
-        throw error;
-      }
+      send(res, 200, await deps.draftLog.setDone(parts[2], parts[3] === "done"));
       return;
     }
 
@@ -999,40 +1001,63 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
   }
 
   return (req, res) => {
+    // Cada respuesta lleva su id: un error interno se busca en el registro por ese id.
+    const requestId = crypto.randomUUID();
+    res.setHeader("X-Request-Id", requestId);
     route(req, res).catch((error: unknown) => {
       // Una respuesta en streaming ya mandó sus cabeceras: solo queda cerrarla.
       if (res.headersSent) {
         res.end();
         return;
       }
-      if (error instanceof HttpError || error instanceof SettingsError) {
-        send(res, error.status, { error: error.message });
-      } else if (error instanceof MediaError) {
-        send(res, error.status, { error: error.message });
-      } else if (error instanceof LlmError || error instanceof PersonaError) {
-        send(res, error.status, { error: error.message });
-      } else if (error instanceof PostRuleError) {
-        send(res, 400, { error: error.message });
-      } else if (error instanceof ResearchError || error instanceof WebError || error instanceof PlannerInputError || error instanceof DeviceInputError) {
-        send(res, 400, { error: error.message });
-      } else if (error instanceof PersonaNotFoundError || error instanceof ConversationNotFoundError || error instanceof PlannerNotFoundError) {
-        send(res, 404, { error: error.message });
-      } else if (error instanceof CvExtractionError) {
-        send(res, 422, { error: error.message });
+      const status = statusOf(error);
+      if (status === undefined) {
+        // Un error que nadie previó: el detalle queda en el registro, no en la respuesta.
+        logError(requestId, req, error);
+        send(res, 500, { error: "Error interno del servidor", requestId });
       } else if (error instanceof z.ZodError) {
         send(res, 400, { error: "Invalid request", issues: error.issues });
-      } else if (error instanceof QuotaExceededError) {
-        send(res, 429, { error: error.message });
-      } else if (error instanceof Error && /^Action not found/.test(error.message)) {
-        send(res, 404, { error: error.message });
-      } else if (error instanceof Error && /^Cannot /.test(error.message)) {
-        send(res, 409, { error: error.message });
       } else {
-        const message = error instanceof Error ? error.message : String(error);
-        send(res, 502, { error: message });
+        send(res, status, { error: (error as Error).message });
       }
     });
   };
+}
+
+/** Código HTTP de un error conocido; undefined si no se esperaba. */
+function statusOf(error: unknown): number | undefined {
+  if (error instanceof HttpError || error instanceof SettingsError || error instanceof MediaError) return error.status;
+  if (error instanceof LlmError || error instanceof PersonaError) return error.status;
+  if (error instanceof z.ZodError) return 400;
+  if (
+    error instanceof PostRuleError ||
+    error instanceof ValidationError ||
+    error instanceof ResearchError ||
+    error instanceof WebError ||
+    error instanceof PlannerInputError ||
+    error instanceof DeviceInputError
+  ) {
+    return 400;
+  }
+  if (error instanceof NotFoundError || error instanceof ConversationNotFoundError || error instanceof PlannerNotFoundError) return 404;
+  if (error instanceof ConflictError) return 409;
+  if (error instanceof CvExtractionError) return 422;
+  if (error instanceof QuotaExceededError) return 429;
+  if (error instanceof PublishError) return 502;
+  return undefined;
+}
+
+function logError(requestId: string, req: http.IncomingMessage, error: unknown): void {
+  const path = (req.url ?? "/").split("?")[0];
+  console.error(
+    JSON.stringify({
+      level: "error",
+      requestId,
+      method: req.method,
+      path,
+      error: error instanceof Error ? { name: error.name, message: error.message, stack: error.stack } : String(error),
+    }),
+  );
 }
 
 export function createApiServer(deps: ApiDependencies): http.Server {

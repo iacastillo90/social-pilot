@@ -15,6 +15,8 @@ describe("loadVoiceServerRuntimeConfig", () => {
       allowedOrigins: [],
       sttChunkMs: 2000,
       announceIntervalMs: 15000,
+      maxSessions: 16,
+      maxConcurrentTranscriptions: 2,
     });
   });
 
@@ -26,6 +28,8 @@ describe("loadVoiceServerRuntimeConfig", () => {
         MCP_HTTP_URL: "http://mcp-http:8788/mcp",
         VOICE_ALLOWED_ORIGINS: "http://localhost:8090, https://panel.example.com",
         VOICE_STT_CHUNK_MS: "0",
+        VOICE_MAX_SESSIONS: "4",
+        VOICE_STT_CONCURRENCY: "1",
       }),
     ).toEqual({
       port: 9000,
@@ -34,6 +38,8 @@ describe("loadVoiceServerRuntimeConfig", () => {
       allowedOrigins: ["http://localhost:8090", "https://panel.example.com"],
       sttChunkMs: 0,
       announceIntervalMs: 15000,
+      maxSessions: 4,
+      maxConcurrentTranscriptions: 1,
     });
   });
 
@@ -41,6 +47,8 @@ describe("loadVoiceServerRuntimeConfig", () => {
     expect(() => loadVoiceServerRuntimeConfig({ VOICE_PORT: "0" })).toThrow(/VOICE_PORT/);
     expect(() => loadVoiceServerRuntimeConfig({ VOICE_PORT: "abc" })).toThrow(/VOICE_PORT/);
     expect(() => loadVoiceServerRuntimeConfig({ VOICE_STT_CHUNK_MS: "-5" })).toThrow(/VOICE_STT_CHUNK_MS/);
+    expect(() => loadVoiceServerRuntimeConfig({ VOICE_MAX_SESSIONS: "0" })).toThrow(/VOICE_MAX_SESSIONS/);
+    expect(() => loadVoiceServerRuntimeConfig({ VOICE_STT_CONCURRENCY: "1.5" })).toThrow(/VOICE_STT_CONCURRENCY/);
   });
 });
 

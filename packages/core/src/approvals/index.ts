@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 
 import { loadConfig } from "../config/index.js";
+import { ActionNotFoundError, ActionStateError } from "../errors.js";
 import { computePayloadHash, readJsonFile, withFileLock, writeJsonFile } from "../storage/index.js";
 import type { ActionType, PendingActionStatus } from "../types.js";
 
@@ -108,7 +109,7 @@ class FileApprovalsStore implements ApprovalsStore {
       const index = actions.findIndex((a) => a.id === id);
       const action = index >= 0 ? actions[index] : undefined;
       if (!action) {
-        throw new Error(`Action not found: ${id}`);
+        throw new ActionNotFoundError(id);
       }
       const updated = fn(action, new Date());
       actions[index] = updated;
@@ -160,13 +161,13 @@ class FileApprovalsStore implements ApprovalsStore {
 
   private checkDecision(action: PendingAction, verb: string, now: Date, options: DecisionOptions): void {
     if (action.status !== "pending") {
-      throw new Error(`Cannot ${verb} action: action is not in "pending" status`);
+      throw new ActionStateError(`Cannot ${verb} action: action is not in "pending" status`);
     }
     if (verb === "approve" && isExpired(action, now)) {
-      throw new Error(`Cannot approve action: action has expired`);
+      throw new ActionStateError(`Cannot approve action: action has expired`);
     }
     if (options.expectedHash !== undefined && options.expectedHash !== action.payloadHash) {
-      throw new Error(`Cannot ${verb} action: payload hash does not match what was reviewed`);
+      throw new ActionStateError(`Cannot ${verb} action: payload hash does not match what was reviewed`);
     }
   }
 
@@ -174,13 +175,13 @@ class FileApprovalsStore implements ApprovalsStore {
     return this.mutate(id, (action, now) => {
       this.checkDecision(action, "approve", now, options);
       if (computePayloadHash(action.payload) !== action.payloadHash) {
-        throw new Error(`Cannot approve action: payload integrity check failed`);
+        throw new ActionStateError(`Cannot approve action: payload integrity check failed`);
       }
       let schedule: Partial<PendingAction> = {};
       if (options.scheduledFor !== undefined) {
         const at = new Date(options.scheduledFor);
         if (Number.isNaN(at.getTime()) || at.getTime() <= now.getTime()) {
-          throw new Error(`Cannot approve action: scheduled time must be in the future`);
+          throw new ActionStateError(`Cannot approve action: scheduled time must be in the future`);
         }
         const until = new Date(Math.max(new Date(action.expiresAt).getTime(), at.getTime() + SCHEDULE_GRACE_MS));
         schedule = { scheduledFor: at.toISOString(), expiresAt: until.toISOString() };
@@ -211,13 +212,13 @@ class FileApprovalsStore implements ApprovalsStore {
   async edit(id: string, payload: unknown, options: EditOptions = {}): Promise<PendingAction> {
     return this.mutate(id, (action, now) => {
       if (action.status !== "pending") {
-        throw new Error(`Cannot edit action: action is not in "pending" status`);
+        throw new ActionStateError(`Cannot edit action: action is not in "pending" status`);
       }
       if (isExpired(action, now)) {
-        throw new Error(`Cannot edit action: action has expired`);
+        throw new ActionStateError(`Cannot edit action: action has expired`);
       }
       if (options.expectedHash !== undefined && options.expectedHash !== action.payloadHash) {
-        throw new Error(`Cannot edit action: payload hash does not match what was reviewed`);
+        throw new ActionStateError(`Cannot edit action: payload hash does not match what was reviewed`);
       }
       return {
         ...action,
@@ -232,7 +233,7 @@ class FileApprovalsStore implements ApprovalsStore {
   async unschedule(id: string): Promise<PendingAction> {
     return this.mutate(id, (action) => {
       if (action.status !== "approved" || !action.scheduledFor) {
-        throw new Error(`Cannot unschedule action: action is not scheduled`);
+        throw new ActionStateError(`Cannot unschedule action: action is not scheduled`);
       }
       const { scheduledFor: _removed, ...rest } = action;
       void _removed;
@@ -243,13 +244,13 @@ class FileApprovalsStore implements ApprovalsStore {
   async claimForExecution(id: string): Promise<PendingAction> {
     return this.mutate(id, (action, now) => {
       if (action.status !== "approved") {
-        throw new Error(`Cannot execute action: action is in "${action.status}" status. Only "approved" actions can be executed.`);
+        throw new ActionStateError(`Cannot execute action: action is in "${action.status}" status. Only "approved" actions can be executed.`);
       }
       if (isExpired(action, now)) {
-        throw new Error(`Cannot execute action: action has expired`);
+        throw new ActionStateError(`Cannot execute action: action has expired`);
       }
       if (computePayloadHash(action.payload) !== action.payloadHash) {
-        throw new Error(`Cannot execute action: payload hash does not match the approved hash`);
+        throw new ActionStateError(`Cannot execute action: payload hash does not match the approved hash`);
       }
       return { ...action, status: "executing" };
     });
@@ -258,7 +259,7 @@ class FileApprovalsStore implements ApprovalsStore {
   async completeExecution(id: string, result: unknown): Promise<PendingAction> {
     return this.mutate(id, (action, now) => {
       if (action.status !== "executing") {
-        throw new Error(`Cannot complete action: action is in "${action.status}" status`);
+        throw new ActionStateError(`Cannot complete action: action is in "${action.status}" status`);
       }
       return { ...action, status: "executed", executedAt: now.toISOString(), result };
     });
@@ -267,7 +268,7 @@ class FileApprovalsStore implements ApprovalsStore {
   async failExecution(id: string, error: string): Promise<PendingAction> {
     return this.mutate(id, (action) => {
       if (action.status !== "executing") {
-        throw new Error(`Cannot fail action: action is in "${action.status}" status`);
+        throw new ActionStateError(`Cannot fail action: action is in "${action.status}" status`);
       }
       return { ...action, status: "failed", error };
     });
@@ -276,7 +277,7 @@ class FileApprovalsStore implements ApprovalsStore {
   async markExecuted(id: string): Promise<PendingAction> {
     const current = await this.get(id);
     if (current && current.status !== "approved") {
-      throw new Error(`Cannot execute action: action is not in "approved" status`);
+      throw new ActionStateError(`Cannot execute action: action is not in "approved" status`);
     }
     await this.claimForExecution(id);
     return this.completeExecution(id, null);

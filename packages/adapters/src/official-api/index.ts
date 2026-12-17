@@ -30,16 +30,16 @@ export class OfficialApiAdapterImpl implements OfficialApiAdapter {
 
   constructor(private readonly config: OfficialApiConfig) {
     this.accessToken = config.accessToken;
-    const refreshToken = config.refreshToken ?? process.env.LINKEDIN_REFRESH_TOKEN ?? process.env.REFRESH_TOKEN;
+    const refreshToken = config.refreshToken ?? process.env.LINKEDIN_REFRESH_TOKEN;
     if (refreshToken) {
       this.refreshToken = refreshToken;
     }
   }
 
   private validateConfig(): void {
-    const token = this.accessToken || process.env.LINKEDIN_ACCESS_TOKEN || process.env.ACCESS_TOKEN;
+    const token = this.accessToken || process.env.LINKEDIN_ACCESS_TOKEN;
     if (!token || token.trim() === "") {
-      throw new Error("Missing or empty OAuth access token. Set ACCESS_TOKEN environment variable.");
+      throw new Error("Missing or empty OAuth access token. Set LINKEDIN_ACCESS_TOKEN environment variable.");
     }
   }
 
@@ -54,8 +54,8 @@ export class OfficialApiAdapterImpl implements OfficialApiAdapter {
 
   private async refreshAccessToken(fetchImpl: typeof fetch): Promise<string> {
     const refreshToken = this.refreshToken;
-    const clientId = this.config.clientId ?? process.env.LINKEDIN_CLIENT_ID ?? process.env.CLIENT_ID;
-    const clientSecret = this.config.clientSecret ?? process.env.LINKEDIN_CLIENT_SECRET ?? process.env.CLIENT_SECRET;
+    const clientId = this.config.clientId ?? process.env.LINKEDIN_CLIENT_ID;
+    const clientSecret = this.config.clientSecret ?? process.env.LINKEDIN_CLIENT_SECRET;
     const tokenUrl = this.config.tokenUrl ?? "https://www.linkedin.com/oauth/v2/accessToken";
 
     if (!refreshToken || !clientId || !clientSecret) {

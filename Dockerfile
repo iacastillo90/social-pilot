@@ -29,6 +29,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 ARG WHISPER_CPP_REF=v1.9.6
 ARG WHISPER_MODEL=base
+# SHA-1 que publica whisper.cpp en models/README.md para cada modelo. Si cambiás
+# WHISPER_MODEL, pasá también el suyo (--build-arg WHISPER_MODEL_SHA1=...).
+ARG WHISPER_MODEL_SHA1=465707469ff3a37a2b9b8d8f89f2f99de7299dac
 RUN git clone --depth 1 --branch ${WHISPER_CPP_REF} https://github.com/ggml-org/whisper.cpp.git /opt/whisper.cpp
 RUN cmake -S /opt/whisper.cpp -B /opt/whisper.cpp/build \
       -DCMAKE_BUILD_TYPE=Release \
@@ -39,7 +42,8 @@ RUN cmake -S /opt/whisper.cpp -B /opt/whisper.cpp/build \
  && cmake --build /opt/whisper.cpp/build --config Release -j"$(nproc)"
 RUN mkdir -p /opt/models \
  && curl -fsSL -o "/opt/models/ggml-${WHISPER_MODEL}.bin" \
-      "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${WHISPER_MODEL}.bin"
+      "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${WHISPER_MODEL}.bin" \
+ && echo "${WHISPER_MODEL_SHA1}  /opt/models/ggml-${WHISPER_MODEL}.bin" | sha1sum -c -
 
 # Solo dependencias de producción para el backend.
 FROM node:24-alpine AS prod-deps
@@ -90,6 +94,8 @@ EXPOSE 80
 FROM node:24-bookworm-slim AS voice
 ARG WHISPER_MODEL=base
 ARG PIPER_VERSION=2023.11.14-2
+# SHA-256 del binario de Piper de esa versión; cambia junto con PIPER_VERSION.
+ARG PIPER_SHA256=a50cb45f355b7af1f6d758c1b360717877ba0a398cc8cbe6d2a7a3a26e225992
 ARG PIPER_VOICE=es_AR-daniela-high
 ENV NODE_ENV=production \
     VOICE_PORT=8790 \
@@ -108,6 +114,7 @@ RUN apt-get update \
 RUN mkdir -p /opt/piper/models \
  && curl -fsSL -o /tmp/piper.tar.gz \
       "https://github.com/rhasspy/piper/releases/download/${PIPER_VERSION}/piper_linux_x86_64.tar.gz" \
+ && echo "${PIPER_SHA256}  /tmp/piper.tar.gz" | sha256sum -c - \
  && tar -xzf /tmp/piper.tar.gz -C /opt \
  && rm /tmp/piper.tar.gz \
  && curl -fsSL -o "/opt/piper/models/${PIPER_VOICE}.onnx" \

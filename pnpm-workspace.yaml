@@ -5,3 +5,14 @@ allowBuilds:
   esbuild: true
   protobufjs: true
   sharp: true
+
+# Avisos aceptados de dependencias de minio (cliente S3 opcional). Solo procesan
+# respuestas de nuestro propio servidor MinIO y no tienen versión compatible:
+# las correcciones son ESM o cambian de versión mayor. Ver "Riesgos conocidos" en docs/DEPLOY.md.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-qr28-fpjm-wq7f
+    - GHSA-vcc3-ghjq-m6fr
+    - GHSA-528h-pc64-c93x
+    - GHSA-hqr4-qq8f-hg3x
+    - GHSA-mjw6-4jj6-33hc
