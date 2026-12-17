@@ -464,6 +464,10 @@ a.insight-source:hover { color: var(--ink); border-color: var(--line-2) }
 .org-check { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--surface); color: var(--ok); cursor: pointer }
 .org-ico { color: var(--info); flex: none }
 .org-time { flex: none; min-width: 7.5em; font-size: var(--fs-sm); color: var(--ink-2); font-variant-numeric: tabular-nums }
+.org-block { align-items: stretch }
+.org-block-title { flex-basis: 100%; display: flex; justify-content: space-between; font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2) }
+.org-excerpt { overflow-wrap: anywhere; white-space: pre-wrap }
+.org-excerpt mark { background: var(--warn-bg); color: inherit; border-radius: 3px; padding: 0 2px }
 .org-past summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); margin-bottom: 8px }
 .btn.icon { padding: 0; width: 34px; justify-content: center }
 .table.policy td { vertical-align: top }

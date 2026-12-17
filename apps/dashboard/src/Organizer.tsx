@@ -3,6 +3,8 @@ import { BellRing, Check, Circle, Pencil, Trash2, X } from "lucide-react";
 
 import {
   api,
+  type MemoryBlockId,
+  type MemoryHit,
   type PlannerEvent,
   type PlannerMemory,
   type PlannerNote,
@@ -10,7 +12,7 @@ import {
   type PlannerTask,
 } from "./api";
 import { formatDay, formatWhen } from "./format";
-import { eventTime, groupEventsByDay, groupTasks, PRIORITY_LABEL, REPEAT_LABEL } from "./organizer";
+import { BLOCK_LABEL, eventTime, groupEventsByDay, groupJournal, groupTasks, highlightParts, hitSource, MEMORY_BLOCK_MAX, PRIORITY_LABEL, REPEAT_LABEL } from "./organizer";
 import { Empty, ErrorNote, Loading, PageHeader, Pill, useLoad, type ToastFn } from "./ui";
 
 /*
@@ -405,19 +407,124 @@ function NotesTab({ toast }: { toast: ToastFn }) {
 /* ---------- Memoria ---------- */
 
 function MemoryTab({ toast }: { toast: ToastFn }) {
+  return (
+    <section className="org">
+      <p className="fine muted">
+        Lo que el asistente sabe de vos y usa en cada respuesta, por chat y por voz. Nunca guarda claves ni datos de tarjetas.
+      </p>
+      <MemorySearch />
+      <CoreBlocks toast={toast} />
+      <FactsList toast={toast} />
+      <JournalList toast={toast} />
+    </section>
+  );
+}
+
+function MemorySearch() {
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<MemoryHit[] | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const search = async () => {
+    if (!query.trim()) return setHits(null);
+    try {
+      setHits(await api.memory.search(query.trim()));
+      setError(null);
+    } catch (e) {
+      setError(e as Error);
+    }
+  };
+  return (
+    <div className="org-group">
+      <input
+        className="org-search"
+        type="search"
+        aria-label="Buscar en todo lo que recuerda"
+        placeholder="Buscar en recuerdos, notas, registro y conversaciones"
+        value={query}
+        maxLength={300}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && void search()}
+      />
+      <ErrorNote error={error} onRetry={() => void search()} />
+      {hits && hits.length === 0 && <Empty title="Nada coincide">Probá con otras palabras.</Empty>}
+      {hits && hits.length > 0 && (
+        <ul className="org-list">
+          {hits.map((hit) => (
+            <li key={`${hit.kind}:${hit.ref}`}>
+              <div className="org-main">
+                <span className="org-excerpt">
+                  {highlightParts(hit.excerpt).map((part, i) => (part.match ? <mark key={i}>{part.text}</mark> : <span key={i}>{part.text}</span>))}
+                </span>
+                <span className="muted">{hitSource(hit)}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function CoreBlocks({ toast }: { toast: ToastFn }) {
+  const { data, error, loading, reload } = useLoad(() => api.memory.blocks(), 60000);
+  const { busy, run } = useRun(toast, reload);
+  const [drafts, setDrafts] = useState<Partial<Record<MemoryBlockId, string>>>({});
+
+  if (loading && !data) return <Loading label="Cargando la memoria central" />;
+  return (
+    <div className="org-group">
+      <h3>Memoria central</h3>
+      <p className="fine muted">Siempre a mano para el asistente. Él suma líneas cuando aprende algo; podés corregirlo acá.</p>
+      <ErrorNote error={error} onRetry={() => void reload()} />
+      {(data ?? []).map((block) => {
+        const draft = drafts[block.id];
+        const value = draft ?? block.text;
+        return (
+          <form
+            key={block.id}
+            className="panel org-form org-block"
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              void run(() => api.memory.setBlock(block.id, value), "Memoria central guardada").then((ok) => {
+                if (ok) setDrafts((d) => ({ ...d, [block.id]: undefined }));
+              });
+            }}
+          >
+            <label className="org-block-title" htmlFor={`block-${block.id}`}>
+              {BLOCK_LABEL[block.id].title}
+              <span className="muted">
+                {value.length}/{MEMORY_BLOCK_MAX}
+              </span>
+            </label>
+            <textarea
+              id={`block-${block.id}`}
+              rows={3}
+              placeholder={BLOCK_LABEL[block.id].hint}
+              value={value}
+              maxLength={MEMORY_BLOCK_MAX}
+              onChange={(e) => setDrafts((d) => ({ ...d, [block.id]: e.target.value }))}
+            />
+            <button className="btn primary" disabled={busy || draft === undefined || draft === block.text}>
+              Guardar
+            </button>
+          </form>
+        );
+      })}
+    </div>
+  );
+}
+
+function FactsList({ toast }: { toast: ToastFn }) {
   const { data, error, loading, reload } = useLoad(() => api.planner.list("memory"), 30000);
   const { busy, run } = useRun(toast, reload);
   const [text, setText] = useState("");
   const [editing, setEditing] = useState<PlannerMemory | null>(null);
 
-  if (loading && !data) return <Loading label="Cargando la memoria" />;
+  if (loading && !data) return <Loading label="Cargando los recuerdos" />;
   return (
-    <section className="org">
+    <div className="org-group">
+      <h3>Recuerdos</h3>
       <ErrorNote error={error} onRetry={() => void reload()} />
-      <p className="fine muted">
-        Lo que el asistente sabe de vos y usa en cada respuesta. Se guarda cuando se lo pedís (“acordate de que prefiero reuniones a la tarde”). Nunca guarda claves ni datos
-        de tarjetas.
-      </p>
       <AddForm
         busy={busy}
         label={editing ? "Guardar" : "Agregar"}
@@ -448,14 +555,21 @@ function MemoryTab({ toast }: { toast: ToastFn }) {
           </button>
         )}
       </AddForm>
-      {(data ?? []).length === 0 && <Empty title="Memoria vacía">Todavía no le pediste al asistente que recuerde nada.</Empty>}
+      {(data ?? []).length === 0 && <Empty title="Sin recuerdos">Todavía no le pediste al asistente que recuerde nada.</Empty>}
       <ul className="org-list">
         {(data ?? []).map((m) => (
           <li key={m.id}>
             <div className="org-main">
               <b>{m.text}</b>
-              <span className="muted">{m.source === "assistant" ? "Lo guardó el asistente" : "Lo escribiste vos"}</span>
+              <span className="muted">
+                {m.status === "inferred" ? <Pill tone="warn">Inferido</Pill> : null} {m.source === "assistant" ? "Lo guardó el asistente" : "Lo escribiste vos"}
+              </span>
             </div>
+            {m.status === "inferred" && (
+              <IconButton label="Confirmar recuerdo" onClick={() => void run(() => api.memory.confirm(m.id), "Recuerdo confirmado")}>
+                <Check size={15} />
+              </IconButton>
+            )}
             <IconButton
               label="Editar recuerdo"
               onClick={() => {
@@ -471,6 +585,50 @@ function MemoryTab({ toast }: { toast: ToastFn }) {
           </li>
         ))}
       </ul>
-    </section>
+    </div>
+  );
+}
+
+function JournalList({ toast }: { toast: ToastFn }) {
+  const { data, error, loading, reload } = useLoad(() => api.memory.journal(), 30000);
+  const { busy, run } = useRun(toast, reload);
+  const [text, setText] = useState("");
+
+  if (loading && !data) return <Loading label="Cargando el registro" />;
+  return (
+    <div className="org-group">
+      <h3>Registro de la semana</h3>
+      <ErrorNote error={error} onRetry={() => void reload()} />
+      <AddForm
+        busy={busy}
+        onSubmit={async () => {
+          if (!text.trim()) return false;
+          const ok = await run(() => api.memory.addJournal(text), "Anotado en el registro");
+          if (ok) setText("");
+          return ok;
+        }}
+      >
+        <input aria-label="Algo que pasó hoy" placeholder="Algo que se decidió o se hizo hoy" value={text} maxLength={500} onChange={(e) => setText(e.target.value)} />
+      </AddForm>
+      {(data ?? []).length === 0 && <Empty title="Registro vacío">El asistente anota acá lo que se decide o se hace cada día.</Empty>}
+      {groupJournal(data ?? []).map((group) => (
+        <div key={group.day}>
+          <h3>{formatDay(group.day)}</h3>
+          <ul className="org-list">
+            {group.entries.map((entry) => (
+              <li key={entry.id}>
+                <div className="org-main">
+                  <b>{entry.text}</b>
+                  <span className="muted">{entry.source === "assistant" ? "Lo anotó el asistente" : "Lo anotaste vos"}</span>
+                </div>
+                <IconButton label="Borrar del registro" danger onClick={() => void run(() => api.memory.removeJournal(entry.id), "Borrado del registro")}>
+                  <Trash2 size={15} />
+                </IconButton>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
   );
 }

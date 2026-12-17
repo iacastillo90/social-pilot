@@ -76,6 +76,20 @@ export class JsonCollection<T extends { id: string }> {
     return inserted ? parsed : null;
   }
 
+  /** Reemplaza el registro con ese id, o lo agrega si no existe. */
+  async upsert(item: T): Promise<T> {
+    const parsed = this.schema.parse(item);
+    await this.mutate((items) => {
+      const index = items.findIndex((current) => current.id === parsed.id);
+      if (index >= 0) items[index] = parsed;
+      else {
+        items.push(parsed);
+        if (items.length > this.maxItems) items.splice(0, items.length - this.maxItems);
+      }
+    });
+    return parsed;
+  }
+
   async update(id: string, change: (item: T) => T): Promise<T> {
     let result: T | undefined;
     await this.mutate((items) => {

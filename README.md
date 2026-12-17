@@ -121,7 +121,7 @@ En **Ajustes** puedes cargar:
 ## Cómo se usa el dashboard
 
 - **Asistente**: chat con el asistente. La respuesta aparece mientras se escribe y se ve qué herramientas usa. Puede revisar cupos, leer tu perfil y preparar borradores; cada borrador aparece en el chat con **Aprobar** y **Rechazar**, que usan la misma cola que Hoy. Publicar algo aprobado pide tu permiso con un botón (o respondiendo "sí"). Las conversaciones se guardan y se pueden borrar. Necesita el LLM de **Ajustes > Asistente**.
-- **Organizador**: tareas, recordatorios, agenda, notas y la memoria del asistente. Es lo mismo que el asistente maneja cuando le decís "recordame…", "anotá…" o "¿qué tengo mañana?", y se edita a mano. Cuando vence un recordatorio aparece un aviso (y una notificación del navegador si la pestaña está en segundo plano) y el dispositivo de voz lo dice en voz alta.
+- **Organizador**: tareas, recordatorios, agenda, notas y la memoria del asistente (memoria central, recuerdos confirmados o inferidos, registro diario y un buscador sobre todo eso y las conversaciones). Es lo mismo que el asistente maneja cuando le decís "recordame…", "anotá…" o "¿qué tengo mañana?", y se edita a mano. Cuando vence un recordatorio aparece un aviso (y una notificación del navegador si la pestaña está en segundo plano) y el dispositivo de voz lo dice en voz alta.
 - **Hoy**: una sola bandeja con lo que espera tu decisión. Las publicaciones se ven como en LinkedIn y se pueden **editar** antes de aprobar (el texto editado recibe un hash nuevo y queda pendiente). Con LinkedIn conectado, **Aprobar y publicar** hace las dos cosas. Al crear una publicación podés adjuntar una imagen ya subida en **Perfil** (JPEG o PNG); se sube a la Images API de LinkedIn y se referencia en el post. Rechazar pide un motivo opcional. Toda decisión espera 5 segundos con **Deshacer** antes de enviarse. Las respuestas a mensajes y los cambios de perfil se copian, se aplican a mano en LinkedIn y se marcan como hechos.
 - **Calendario**: los próximos 7 días, las publicaciones **programadas** (con *Cancelar programación* y, con LinkedIn conectado, *Publicar ahora*) y el historial de lo publicado, rechazado, vencido o con error, con enlace a LinkedIn.
 - **Programar**: desde Hoy, una publicación se aprueba para una fecha y hora (sugerencias de hoy 18:00, mañana 9:00 y lunes 9:00, o cualquier hora entre 5 minutos y 30 días). Aprobar sigue siendo la decisión humana; a esa hora la API la publica sola si LinkedIn está conectado. Si no lo está, la publicación espera hasta una hora después y luego vence.
@@ -220,7 +220,10 @@ corepack pnpm run approve reject <actionId>
 | `notes_search`, `note_create`, `note_update`, `note_delete` | Notas |
 | `reminders_list`, `reminder_create`, `reminder_update`, `reminder_cancel` | Recordatorios |
 | `agenda_list`, `event_create`, `event_update`, `event_delete` | Agenda local (avisa superposiciones) |
-| `memory_list`, `memory_save`, `memory_forget` | Memoria de largo plazo (rechaza lo que parezca un secreto) |
+| `memory_list`, `memory_save`, `memory_confirm`, `memory_forget` | Recuerdos confirmados o inferidos (rechaza lo que parezca un secreto) |
+| `memory_block_append`, `memory_block_replace` | Memoria central siempre presente: quién sos, cómo te gustan las cosas y en qué andás |
+| `journal_add`, `journal_list` | Registro diario de lo que se decide o se hace |
+| `memory_search` | Busca en recuerdos, notas, registro y conversaciones de chat y voz, con fecha y canal para citar |
 | `web_search`, `web_read` | Búsqueda (SearXNG o Brave) y lectura segura de páginas públicas |
 
 Las herramientas del organizador editan datos de la propia persona, así que no pasan por la cola; borrar pide confirmación. Lo que publica o envía a otras personas sigue creando una acción pendiente.

@@ -137,6 +137,61 @@ describe("planner", () => {
     expect(await p.memory.list()).toEqual([]);
   });
 
+  it("marks inferred facts and confirms them when the person agrees", async () => {
+    const p = planner();
+    const guess = await p.memory.add("Toma café sin azúcar", "assistant", "inferred");
+    expect(guess.status).toBe("inferred");
+    // Guardarlo de nuevo como inferido no lo confirma; como confirmado, sí.
+    expect((await p.memory.add("toma cafe sin azucar", "assistant", "inferred")).status).toBe("inferred");
+    expect((await p.memory.add("Toma café sin azúcar", "user")).status).toBe("confirmed");
+    const other = await p.memory.add("Vive en Santiago", "assistant", "inferred");
+    expect((await p.memory.confirm(other.id)).status).toBe("confirmed");
+    const third = await p.memory.add("Le gusta el jazz", "assistant", "inferred");
+    expect((await p.memory.update(third.id, "Le gusta el jazz y el blues")).status).toBe("confirmed");
+    await expect(p.memory.confirm("mem_nada")).rejects.toBeInstanceOf(PlannerNotFoundError);
+  });
+
+  it("reads old memory files without a status as confirmed", async () => {
+    const file = path.join(dir, "assistant", "memory.json");
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const at = now.toISOString();
+    await fs.writeFile(file, JSON.stringify({ version: 1, items: [{ id: "mem_viejo", text: "Dato viejo", source: "user", createdAt: at, updatedAt: at }] }));
+    expect((await planner().memory.list())[0]?.status).toBe("confirmed");
+  });
+
+  it("keeps the three core memory blocks in a fixed order", async () => {
+    const p = planner();
+    expect((await p.memoryBlocks.list()).map((b) => [b.id, b.text])).toEqual([
+      ["persona", ""],
+      ["preferencias", ""],
+      ["contexto", ""],
+    ]);
+    await p.memoryBlocks.set("persona", "  Se llama Ivan.  ", "user");
+    await p.memoryBlocks.append("persona", "Trabaja en desarrollo.", "assistant");
+    await p.memoryBlocks.append("contexto", "Está cerrando social-pilot.", "assistant");
+    const blocks = await p.memoryBlocks.list();
+    expect(blocks[0]).toMatchObject({ id: "persona", text: "Se llama Ivan.\nTrabaja en desarrollo.", updatedBy: "assistant" });
+    expect(blocks[2]?.text).toBe("Está cerrando social-pilot.");
+    await expect(p.memoryBlocks.set("persona", "x".repeat(1501), "user")).rejects.toBeInstanceOf(PlannerInputError);
+    await expect(p.memoryBlocks.append("persona", "   ", "user")).rejects.toBeInstanceOf(PlannerInputError);
+  });
+
+  it("writes the daily journal on the person's local day", async () => {
+    const p = planner();
+    now = new Date("2026-12-16T02:30:00Z"); // 23:30 del 15 en Santiago
+    const late = await p.journal.add("Se decidió usar FTS5", "assistant");
+    expect(late.day).toBe("2026-12-15");
+    now = new Date("2026-12-16T13:00:00Z");
+    await p.journal.add("Revisamos la fase 5", "user");
+    now = new Date("2026-12-17T13:00:00Z");
+    await p.journal.add("Se fusionó el PR", "assistant");
+    expect((await p.journal.recent()).map((e) => e.day)).toEqual(["2026-12-16", "2026-12-17"]);
+    expect((await p.journal.list({ from: "2026-12-15", to: "2026-12-15" })).map((e) => e.text)).toEqual(["Se decidió usar FTS5"]);
+    expect(await p.journal.list()).toHaveLength(3);
+    await p.journal.remove(late.id);
+    expect(await p.journal.list()).toHaveLength(2);
+  });
+
   it("ignores a corrupted record instead of failing the whole list", async () => {
     const p = planner();
     await p.tasks.create({ title: "Buena" });

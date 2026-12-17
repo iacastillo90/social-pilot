@@ -85,6 +85,32 @@ describe("planner routes", () => {
     expect((await call("GET", "/api/planner/memory")).json.memory).toHaveLength(1);
   });
 
+  it("confirms inferred facts, edits the core blocks and the journal, and searches all of it", async () => {
+    await start();
+    const guess = await planner.memory.add("Toma mate a la mañana", "assistant", "inferred");
+    expect((await call("PATCH", `/api/planner/memory/${guess.id}`, { status: "confirmed" })).json.status).toBe("confirmed");
+    expect((await call("PATCH", `/api/planner/memory/${guess.id}`, {})).status).toBe(400);
+
+    const block = await call("PUT", "/api/planner/memory-blocks/preferencias", { text: "Respuestas cortas." });
+    expect(block.json).toMatchObject({ id: "preferencias", text: "Respuestas cortas.", updatedBy: "user" });
+    expect((await call("PUT", "/api/planner/memory-blocks/otro", { text: "x" })).status).toBe(404);
+    expect((await call("GET", "/api/planner/memory-blocks")).json.blocks.map((b: { id: string }) => b.id)).toEqual(["persona", "preferencias", "contexto"]);
+
+    const entry = await call("POST", "/api/planner/journal", { text: "Se compró el regalo de Ana" });
+    expect(entry.status).toBe(201);
+    expect((await call("GET", "/api/planner/journal")).json.journal).toHaveLength(1);
+    expect((await call("GET", "/api/planner/journal?from=2026-12-01&to=2026-12-10")).json.journal).toEqual([]);
+    expect((await call("GET", "/api/planner/journal?from=ayer")).status).toBe(400);
+
+    const found = await call("GET", "/api/planner/search?q=regalo%20ana");
+    expect(found.json.results[0]).toMatchObject({ kind: "journal", ref: entry.json.id });
+    expect((await call("GET", "/api/planner/search?q=mate&kinds=fact")).json.results).toHaveLength(1);
+    expect((await call("GET", "/api/planner/search?q=")).status).toBe(400);
+    expect((await call("GET", "/api/planner/search?q=x&kinds=otra")).status).toBe(400);
+
+    expect((await call("DELETE", `/api/planner/journal/${entry.json.id}`)).json.ok).toBe(true);
+  });
+
   it("turns due reminders into notifications the dashboard can mark as seen", async () => {
     await start();
     const reminder = await call("POST", "/api/planner/reminders", { text: "Sacar la basura", at: "2026-12-16T09:30" });

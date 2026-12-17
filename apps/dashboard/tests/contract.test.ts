@@ -134,6 +134,22 @@ describe("contrato dashboard ↔ API", () => {
     expect(Array.isArray(await api.notifications.unseen())).toBe(true);
   });
 
+  it("memoria: bloques, recuerdos inferidos, registro y búsqueda", async () => {
+    const blocks = await api.memory.blocks();
+    expect(blocks.map((b) => b.id)).toEqual(["persona", "preferencias", "contexto"]);
+    expect(await api.memory.setBlock("contexto", "Mudanza en marzo")).toMatchObject({ id: "contexto", text: "Mudanza en marzo" });
+
+    const fact = await api.planner.create("memory", { text: "Le gusta el jazz" });
+    expect(fact.status).toBe("confirmed");
+    expect((await api.memory.confirm(fact.id)).status).toBe("confirmed");
+
+    const entry = await api.memory.addJournal("Se eligió la empresa de mudanzas");
+    expect((await api.memory.journal()).map((e) => e.id)).toContain(entry.id);
+    const hits = await api.memory.search("mudanzas");
+    expect(hits[0]).toMatchObject({ kind: "journal", ref: entry.id });
+    expect(await api.memory.removeJournal(entry.id)).toMatchObject({ ok: true });
+  });
+
   it("dispositivos de voz: el token se entrega una sola vez", async () => {
     const { device, token } = await api.devices.create("Cocina");
     expect(token.length).toBeGreaterThan(20);

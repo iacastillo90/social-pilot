@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { REMINDER_REPEATS, TOOL_DECISIONS, type Planner } from "@social-pilot/core";
+import { MEMORY_BLOCK_MAX_CHARS, MEMORY_BLOCKS, MEMORY_KINDS, MemoryIndex, REMINDER_REPEATS, TOOL_DECISIONS, type Planner } from "@social-pilot/core";
 
 /**
  * Rutas del organizador para el dashboard: `/api/planner/<colección>[/<id>]`,
@@ -54,9 +54,37 @@ const schemas = {
   },
   memory: {
     create: z.object({ text: text(500) }).strict(),
-    update: z.object({ text: text(500) }).strict(),
+    // Editar el texto lo confirma; `status: "confirmed"` solo confirma un recuerdo inferido.
+    update: z
+      .object({ text: text(500).optional(), status: z.literal("confirmed").optional() })
+      .strict()
+      .refine((body) => body.text !== undefined || body.status !== undefined, "Mandá el texto nuevo o status: confirmed."),
   },
+  block: z.object({ text: z.string().max(MEMORY_BLOCK_MAX_CHARS) }).strict(),
+  journal: z.object({ text: text(500) }).strict(),
 };
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Usá AAAA-MM-DD.");
+const searchQuery = z.object({
+  q: z.string().trim().min(1).max(300),
+  limit: z.coerce.number().int().min(1).max(30).optional(),
+  kinds: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v.split(",") : undefined))
+    .pipe(z.array(z.enum(MEMORY_KINDS)).optional()),
+});
+
+/** Un índice por carpeta: abrirlo cuesta, y se reusa entre pedidos. */
+const indexes = new Map<string, MemoryIndex>();
+function memoryIndexFor(planner: Planner): MemoryIndex {
+  let index = indexes.get(planner.storageDir);
+  if (!index) {
+    index = new MemoryIndex({ storageDir: planner.storageDir });
+    indexes.set(planner.storageDir, index);
+  }
+  return index;
+}
 
 const policySchema = z.object({ decisions: z.record(z.string(), z.enum(TOOL_DECISIONS)) }).strict();
 
@@ -146,9 +174,38 @@ export async function plannerRoute(
     case "memory": {
       if (method === "GET" && !id) return { status: 200, body: { memory: await planner.memory.list() } };
       if (method === "POST" && !id) return { status: 201, body: await planner.memory.add(schemas.memory.create.parse(await readBody()).text, "user") };
-      if (method === "PATCH" && id) return { status: 200, body: await planner.memory.update(id, schemas.memory.update.parse(await readBody()).text) };
+      if (method === "PATCH" && id) {
+        const body = schemas.memory.update.parse(await readBody());
+        return { status: 200, body: body.text !== undefined ? await planner.memory.update(id, body.text) : await planner.memory.confirm(id) };
+      }
       if (method === "DELETE" && id) return { status: 200, body: { ok: true, removed: await planner.memory.remove(id) } };
       return undefined;
+    }
+    case "memory-blocks": {
+      if (method === "GET" && !id) return { status: 200, body: { blocks: await planner.memoryBlocks.list() } };
+      if (method === "PUT" && id) {
+        const block = z.enum(MEMORY_BLOCKS).safeParse(id);
+        if (!block.success) return undefined;
+        return { status: 200, body: await planner.memoryBlocks.set(block.data, schemas.block.parse(await readBody()).text, "user") };
+      }
+      return undefined;
+    }
+    case "journal": {
+      if (method === "GET" && !id) {
+        const from = query.get("from");
+        const to = query.get("to");
+        const entries =
+          from || to ? await planner.journal.list({ from: from ? day.parse(from) : undefined, to: to ? day.parse(to) : undefined }) : await planner.journal.recent(7);
+        return { status: 200, body: { journal: entries } };
+      }
+      if (method === "POST" && !id) return { status: 201, body: await planner.journal.add(schemas.journal.parse(await readBody()).text, "user") };
+      if (method === "DELETE" && id) return { status: 200, body: { ok: true, removed: await planner.journal.remove(id) } };
+      return undefined;
+    }
+    case "search": {
+      if (method !== "GET" || id) return undefined;
+      const params = searchQuery.parse({ q: query.get("q") ?? "", limit: query.get("limit") ?? undefined, kinds: query.get("kinds") ?? undefined });
+      return { status: 200, body: { results: await memoryIndexFor(planner).search(params.q, { limit: params.limit, kinds: params.kinds }) } };
     }
     default:
       return undefined;
