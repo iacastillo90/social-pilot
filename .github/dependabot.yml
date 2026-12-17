@@ -1,5 +1,9 @@
 # Avisa cada semana de dependencias nuevas. Los cambios llegan como PR y pasan
 # por la misma CI que cualquier otro.
+#
+# Las versiones mayores de la cadena de herramientas se suben a mano, porque
+# cambian cómo se compila o se corre todo: Node (la imagen y @types/node siguen
+# la versión LTS de `engines`), TypeScript, ESLint y Vitest.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -10,11 +14,30 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@eslint/js"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: typescript-eslint
+        update-types: ["version-update:semver-major"]
+      - dependency-name: vitest
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]

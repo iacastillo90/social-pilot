@@ -8,6 +8,7 @@ export * from "./errors.js";
 export * from "./persona/index.js";
 export * from "./devices/index.js";
 export * from "./planner/index.js";
+export * from "./ops/index.js";
 export * from "./profile/index.js";
 export * from "./quota/index.js";
 export * from "./schemas/tools.js";

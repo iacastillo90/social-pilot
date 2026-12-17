@@ -11,8 +11,11 @@ import {
   createProfileStore,
   createDeviceRegistry,
   createPlanner,
+  createLogger,
   createQuotaStore,
   loadConfig,
+  parseLogLevel,
+  startPeriodic,
 } from "@social-pilot/core";
 
 import { ConversationRepository } from "@social-pilot/assistant";
@@ -31,8 +34,9 @@ import { createVoiceSessionIssuer } from "./voice.js";
 
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.HOST ?? "127.0.0.1";
+const logger = createLogger({ service: "api", level: parseLogLevel(process.env.LOG_LEVEL) });
 const secretKeyWarning = checkSecretKey(process.env.SOCIAL_PILOT_SECRET_KEY);
-if (secretKeyWarning) console.warn(`[social-pilot api] ${secretKeyWarning}`);
+if (secretKeyWarning) logger.warn(secretKeyWarning);
 const credentials = createCredentialsStore();
 const publicUrl = process.env.PUBLIC_URL?.trim() || "http://localhost:5173";
 const dashboardAuth = await resolveDashboardAuth(process.env, loadConfig().storageDir);
@@ -77,6 +81,8 @@ const server = createApiServer({
   planner,
   devices: createDeviceRegistry({ storageDir: config.storageDir }),
   voiceSessions: createVoiceSessionIssuer(process.env, config.storageDir),
+  logger,
+  storageDir: config.storageDir,
 });
 
 server.listen(port, host, () => {
@@ -85,15 +91,16 @@ server.listen(port, host, () => {
 
 async function logStartup(): Promise<void> {
   const publisher = await resolvePublisher().catch(() => undefined);
-  console.log(
-    `[social-pilot api] listening on http://${host}:${port} · storage ${config.storageDir} · ` +
-      `media ${mediaStore.mode} · ` +
-      `publishing ${publisher ? "enabled" : "disabled (no LinkedIn token)"} · ` +
-      describeDashboardAuth(dashboardAuth),
-  );
+  logger.info("listening", {
+    url: `http://${host}:${port}`,
+    storage: config.storageDir,
+    media: mediaStore.mode,
+    publishing: publisher ? "enabled" : "disabled (no LinkedIn token)",
+    auth: describeDashboardAuth(dashboardAuth),
+  });
 }
 
-// Publica lo que el humano aprobó con hora programada. Revisa cada 30 s.
+// Publica lo que el humano aprobó con hora programada y dispara recordatorios.
 // Mismo publisher que la API: resuelve las imágenes del almacén de materiales.
 const scheduler = new ActionService({
   ...stores,
@@ -103,30 +110,44 @@ const scheduler = new ActionService({
   },
   resolveNetworkPublisher,
 });
+
+const recoverInterrupted = async () => {
+  const recovered = await scheduler.recoverInterrupted();
+  for (const action of recovered) logger.warn("publication interrupted, marked as failed", { actionId: action.id });
+};
+
 const SCHEDULER_MS = Number(process.env.SOCIAL_PILOT_SCHEDULER_MS ?? 30000);
-const schedulerTimer = setInterval(() => {
-  scheduler
-    .executeDue()
-    .then((r) => {
-      if (r.executed.length) console.log(`[social-pilot api] published ${r.executed.length} scheduled post(s)`);
-      for (const f of r.failed) console.error(`[social-pilot api] scheduled post ${f.id} failed: ${f.error}`);
-    })
-    .catch((error: unknown) => console.error("[social-pilot api] scheduler error:", error));
-  // Recordatorios vencidos: dejan un aviso para el dashboard y la voz.
-  planner.reminders
-    .fireDue()
-    .then((fired) => {
-      if (fired.length) console.log(`[social-pilot api] fired ${fired.length} reminder(s)`);
-    })
-    .catch((error: unknown) => console.error("[social-pilot api] reminders error:", error));
-}, SCHEDULER_MS);
-schedulerTimer.unref();
+const periodic = startPeriodic(
+  [
+    {
+      name: "scheduled-posts",
+      run: async () => {
+        const r = await scheduler.executeDue();
+        if (r.executed.length) logger.info("scheduled posts published", { count: r.executed.length, ids: r.executed });
+        for (const f of r.failed) logger.error("scheduled post failed", { actionId: f.id, error: f.error });
+      },
+    },
+    {
+      // Recordatorios vencidos: dejan un aviso para el dashboard y la voz.
+      name: "reminders",
+      run: async () => {
+        const fired = await planner.reminders.fireDue();
+        if (fired.length) logger.info("reminders fired", { count: fired.length });
+      },
+    },
+    { name: "interrupted-posts", run: recoverInterrupted },
+  ],
+  SCHEDULER_MS,
+  logger,
+);
+// Una publicación que quedó a medias por un reinicio se marca fallida al arrancar.
+recoverInterrupted().catch((error: unknown) => logger.error("recovery failed", { error }));
 
 // Aprobaciones por Telegram: solo con token y listas de chats y usuarios permitidos.
 const telegramConfig = telegramConfigFromEnv(process.env);
 let stopTelegram: (() => void) | undefined;
 if (telegramConfig && "error" in telegramConfig) {
-  console.error(`[social-pilot api] Telegram desactivado: ${telegramConfig.error}`);
+  logger.error("Telegram desactivado", { reason: telegramConfig.error });
 } else if (telegramConfig) {
   stopTelegram = createTelegramApprovals({
     config: telegramConfig,
@@ -135,18 +156,25 @@ if (telegramConfig && "error" in telegramConfig) {
     storageDir: config.storageDir,
     timeZone: config.timezone,
   }).start();
-  console.log(`[social-pilot api] Telegram approvals enabled for ${telegramConfig.allowedChatIds.length} chat(s)`);
+  logger.info("Telegram approvals enabled", { chats: telegramConfig.allowedChatIds.length });
 }
 
-function shutdown(): void {
-  clearInterval(schedulerTimer);
+/** Deja de aceptar pedidos, termina los que están en curso y sale; a los 10 s sale igual. */
+function shutdown(signal: string): void {
+  logger.info("shutting down", { signal });
+  periodic.stop();
   stopTelegram?.();
   server.close(() => process.exit(0));
+  server.closeIdleConnections();
+  setTimeout(() => {
+    logger.warn("forced exit after timeout");
+    process.exit(1);
+  }, 10_000).unref();
 }
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
 
 // Un error inesperado se registra con contexto en vez de tumbar el contenedor en silencio.
 process.on("unhandledRejection", (reason) => {
-  console.error("[social-pilot api] unhandled rejection:", reason);
+  logger.error("unhandled rejection", { error: reason });
 });

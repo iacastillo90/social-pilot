@@ -37,12 +37,39 @@ export async function readJsonFile<T>(filePath: string, fallback: T): Promise<T>
   }
 }
 
-/** Escritura atómica: archivo temporal único + rename. */
+/**
+ * Escritura atómica y durable: archivo temporal único, fsync, rename y fsync de la
+ * carpeta. Un corte de luz deja el archivo viejo o el nuevo, nunca uno vacío.
+ */
 export async function writeJsonFile(filePath: string, value: unknown): Promise<void> {
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  const dir = path.dirname(filePath);
+  await fs.mkdir(dir, { recursive: true });
   const tempPath = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
-  await fs.writeFile(tempPath, JSON.stringify(value, null, 2), "utf-8");
+  const handle = await fs.open(tempPath, "w", 0o600);
+  try {
+    await handle.writeFile(JSON.stringify(value, null, 2), "utf-8");
+    await handle.sync();
+  } catch (error) {
+    await handle.close();
+    await fs.rm(tempPath, { force: true });
+    throw error;
+  }
+  await handle.close();
   await fs.rename(tempPath, filePath);
+  await syncDir(dir);
+}
+
+/** fsync de una carpeta para que el rename sobreviva a un corte. Windows no lo permite. */
+async function syncDir(dir: string): Promise<void> {
+  let handle: fs.FileHandle | undefined;
+  try {
+    handle = await fs.open(dir, "r");
+    await handle.sync();
+  } catch {
+    // Sin soporte para abrir carpetas (Windows): el rename ya es atómico.
+  } finally {
+    await handle?.close();
+  }
 }
 
 const LOCK_STALE_MS = 30_000;
@@ -86,4 +113,11 @@ export async function withFileLock<T>(filePath: string, fn: () => Promise<T>): P
   } finally {
     await fs.rm(lockPath, { force: true });
   }
+}
+
+/** Comprueba que la carpeta de datos acepta escrituras durables (para /api/ready). */
+export async function probeStorage(storageDir: string): Promise<void> {
+  const probe = path.join(storageDir, `.ready-probe.${process.pid}.json`);
+  await writeJsonFile(probe, { at: new Date().toISOString() });
+  await fs.rm(probe, { force: true });
 }

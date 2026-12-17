@@ -80,8 +80,8 @@ jobs:
           docker run -d --name backend-ci -p 127.0.0.1:8098:8787 \
             --security-opt no-new-privileges:true --cap-drop ALL --pids-limit 256 --memory 512m \
             social-pilot-backend:ci
-          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8098/api/health && break; sleep 1; done
-          curl -fsS http://127.0.0.1:8098/api/health
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8098/api/ready && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8098/api/ready
           docker rm -f backend-ci
       - name: Construir web
         uses: docker/build-push-action@v6
