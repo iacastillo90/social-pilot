@@ -1,0 +1,242 @@
+import {
+  Assistant,
+  type ConversationRepository,
+  type ToolProvider,
+} from "@social-pilot/assistant";
+import {
+  ActionService,
+  createLogger,
+  type ApprovalsStore,
+  type AuditLog,
+  type CredentialsStore,
+  type DeviceRegistry,
+  type DraftLog,
+  type Logger,
+  type NetworkPublisher,
+  type PersonaStore,
+  type Planner,
+  type PostPublisher,
+  type ProfileStore,
+  type QuotaStore,
+  type SocialNetwork,
+} from "@social-pilot/core";
+import { createInProcessToolProvider } from "@social-pilot/mcp-server";
+
+import type { CvExtractors } from "../cv.js";
+import { HttpError } from "../http.js";
+import { createLlmClient, type LlmClient } from "../llm.js";
+import type { MediaStore } from "../media.js";
+import { createPersonaService } from "../persona.js";
+import { createResearcher, type ResearchDeps } from "../research.js";
+import { createSettings } from "../settings.js";
+import type { VoiceSessionIssuer } from "../voice.js";
+
+export type ApiDependencies = {
+  /** Registro en JSON; por defecto uno nuevo con servicio "api". */
+  logger?: Logger | undefined;
+  /** Carpeta de datos que /api/ready prueba con una escritura. Sin ella se prueba la lectura de acciones. */
+  storageDir?: string | undefined;
+  approvalsStore: ApprovalsStore;
+  auditLog: AuditLog;
+  quotaStore: QuotaStore;
+  draftLog: DraftLog;
+  mediaStore?: MediaStore | undefined;
+  profileStore?: ProfileStore | undefined;
+  cvExtractors?: CvExtractors | undefined;
+  /** Perfil formal (Fase 2): CV, información pública, síntesis y plan editorial. */
+  personaStore?: PersonaStore | undefined;
+  /** LLM a usar; por defecto el configurado en Ajustes > Asistente. */
+  llm?: LlmClient | undefined;
+  /** Solo para tests: URLs de las APIs públicas y hosts locales permitidos. */
+  research?: Omit<ResearchDeps, "fetchFn"> | undefined;
+  publisher?: PostPublisher | undefined;
+  /** Arma el adapter en cada ejecución (credenciales guardadas o variables de entorno). */
+  resolvePublisher?: (() => Promise<PostPublisher | undefined>) | undefined;
+  /** Publicadores de Facebook, Instagram, TikTok y WhatsApp (credenciales guardadas o variables de entorno). */
+  resolveNetworkPublisher?: ((network: Exclude<SocialNetwork, "linkedin">) => Promise<NetworkPublisher | undefined>) | undefined;
+  /** Clave que firma los enlaces temporales de imágenes para Instagram. Sin ella, /api/public-media responde 404. */
+  publicMediaSecret?: Buffer | undefined;
+  /** Credenciales cifradas editables desde el dashboard. */
+  credentials?: CredentialsStore | undefined;
+  /** URL pública del dashboard (redirect de OAuth). */
+  publicUrl?: string | undefined;
+  /** Solo para tests: fetch hacia proveedores externos. */
+  fetchFn?: typeof fetch | undefined;
+  linkedinUrls?: { auth?: string; token?: string; api?: string } | undefined;
+  /** Si se define, todas las rutas /api (salvo /api/health y /api/ready) exigen `Authorization: Bearer <token>`. */
+  authToken?: string | undefined;
+  /** Conversaciones del chat (y de la voz). Sin esto, las rutas del chat responden 501. */
+  conversations?: ConversationRepository | undefined;
+  /** Herramientas del asistente; por defecto las del servidor MCP, en el mismo proceso. */
+  assistantTools?: ToolProvider | undefined;
+  /** Zona horaria del prompt del asistente. */
+  timeZone?: string | undefined;
+  /**
+   * Organizador personal (tareas, notas, recordatorios, agenda, memoria y la
+   * política de herramientas de Ajustes). Lo comparten la API, el MCP y la voz.
+   * Sin esto, las rutas /api/planner, /api/notifications y /api/assistant/policy responden 501.
+   */
+  planner?: Planner | undefined;
+  /** Dispositivos de voz con token propio. Sin esto, /api/devices responde 501. */
+  devices?: DeviceRegistry | undefined;
+  /** Emite pases para el WebSocket de voz. Sin esto, POST /api/voice/session responde 501. */
+  voiceSessions?: VoiceSessionIssuer | undefined;
+};
+
+/** MIME aceptados por la Images API de LinkedIn (no acepta webp). */
+export const PUBLISHABLE_IMAGE_TYPES = ["image/jpeg", "image/png"];
+
+/**
+ * Envuelve un publisher para que resuelva `imageMediaId` contra el almacén de
+ * medios antes de publicar. Así el payload aprobado solo guarda una referencia
+ * opaca y los bytes se leen en el momento de ejecutar.
+ */
+export function withMediaImages(publisher: PostPublisher, mediaStore: MediaStore): PostPublisher {
+  return {
+    async publishPost(payload) {
+      if (!payload.imageMediaId) {
+        return publisher.publishPost(payload);
+      }
+      const { asset, body } = await mediaStore.read(payload.imageMediaId);
+      if (asset.kind !== "post_image") {
+        throw new Error("The referenced media is not a post_image and cannot be published");
+      }
+      if (!PUBLISHABLE_IMAGE_TYPES.includes(asset.contentType)) {
+        throw new Error(`LinkedIn only publishes JPEG or PNG images, not ${asset.contentType}`);
+      }
+      return publisher.publishPost({ ...payload, image: { bytes: body, contentType: asset.contentType } });
+    },
+  };
+}
+
+/** Lo que comparten las áreas de la API: dependencias y servicios armados una sola vez. */
+export type ApiContext = ReturnType<typeof createApiContext>;
+
+export function createApiContext(deps: ApiDependencies) {
+  const logger = deps.logger ?? createLogger({ service: "api" });
+  const wrapPublisher = (publisher: PostPublisher | undefined): PostPublisher | undefined =>
+    publisher && deps.mediaStore ? withMediaImages(publisher, deps.mediaStore) : publisher;
+
+  const service = new ActionService({
+    approvalsStore: deps.approvalsStore,
+    auditLog: deps.auditLog,
+    quotaStore: deps.quotaStore,
+    draftLog: deps.draftLog,
+    ...(deps.publisher ? { publisher: wrapPublisher(deps.publisher) } : {}),
+    ...(deps.resolvePublisher
+      ? {
+          resolvePublisher: async () => {
+            const publisher = await deps.resolvePublisher?.();
+            return publisher ? wrapPublisher(publisher) : undefined;
+          },
+        }
+      : {}),
+    ...(deps.resolveNetworkPublisher ? { resolveNetworkPublisher: deps.resolveNetworkPublisher } : {}),
+  });
+
+  const settings = deps.credentials
+    ? createSettings({
+        credentials: deps.credentials,
+        publicUrl: deps.publicUrl ?? "http://localhost:8090",
+        ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}),
+        ...(deps.linkedinUrls?.auth ? { linkedinAuthUrl: deps.linkedinUrls.auth } : {}),
+        ...(deps.linkedinUrls?.token ? { linkedinTokenUrl: deps.linkedinUrls.token } : {}),
+        ...(deps.linkedinUrls?.api ? { linkedinApiUrl: deps.linkedinUrls.api } : {}),
+      })
+    : undefined;
+
+  const llm: LlmClient | undefined =
+    deps.llm ?? (deps.credentials ? createLlmClient({ credentials: deps.credentials, ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}) }) : undefined);
+  const researcher = createResearcher({ ...(deps.research ?? {}), ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}) });
+  const personaService =
+    deps.personaStore && llm
+      ? createPersonaService({
+          personaStore: deps.personaStore,
+          profileStore: deps.profileStore,
+          llm,
+          service,
+          approvalsStore: deps.approvalsStore,
+          quotaStore: deps.quotaStore,
+        })
+      : undefined;
+
+  const assistant =
+    llm && deps.conversations
+      ? new Assistant({
+          llm,
+          repository: deps.conversations,
+          tools:
+            deps.assistantTools ??
+            (createInProcessToolProvider({
+              approvalsStore: deps.approvalsStore,
+              auditLog: deps.auditLog,
+              quotaStore: deps.quotaStore,
+              draftLog: deps.draftLog,
+              personaStore: deps.personaStore,
+              planner: deps.planner,
+              resolvePublisher: () => service.getPublisher(),
+              resolveNetworkPublisher: deps.resolveNetworkPublisher,
+            }) as ToolProvider),
+          ...(deps.planner ? { planner: deps.planner } : {}),
+          ...(deps.timeZone ? { timeZone: deps.timeZone } : {}),
+        })
+      : undefined;
+
+  function requireChat(): { assistant: Assistant; conversations: ConversationRepository } {
+    if (!assistant || !deps.conversations) throw new HttpError(501, "Chat not configured");
+    return { assistant, conversations: deps.conversations };
+  }
+
+  /** Una publicación solo puede referenciar un `post_image` ya subido y de tipo publicable. */
+  async function assertPostImage(imageMediaId: string | null | undefined): Promise<void> {
+    if (typeof imageMediaId !== "string") return;
+    if (!deps.mediaStore) throw new HttpError(501, "Media store not configured");
+    const asset = await deps.mediaStore.get(imageMediaId);
+    if (!asset) throw new HttpError(400, `Unknown imageMediaId: ${imageMediaId}`);
+    if (asset.kind !== "post_image") throw new HttpError(400, "imageMediaId must reference a post_image asset");
+    if (!PUBLISHABLE_IMAGE_TYPES.includes(asset.contentType)) {
+      throw new HttpError(415, "LinkedIn only publishes JPEG or PNG images");
+    }
+  }
+
+  /** Un video de publicación tiene que ser un `post_video` ya subido. */
+  async function assertPostVideo(videoMediaId: string | undefined): Promise<void> {
+    if (!videoMediaId) return;
+    if (!deps.mediaStore) throw new HttpError(501, "Media store not configured");
+    const asset = await deps.mediaStore.get(videoMediaId);
+    if (!asset) throw new HttpError(400, `Unknown videoMediaId: ${videoMediaId}`);
+    if (asset.kind !== "post_video") throw new HttpError(400, "videoMediaId must reference a post_video asset");
+  }
+
+  /** Qué redes, además de LinkedIn, tienen credenciales para ejecutar. */
+  async function connectedNetworks(): Promise<Record<Exclude<SocialNetwork, "linkedin">, boolean>> {
+    const check = async (network: Exclude<SocialNetwork, "linkedin">) =>
+      Boolean(await deps.resolveNetworkPublisher?.(network).catch(() => undefined));
+    const [facebook, instagram, tiktok, whatsapp] = await Promise.all([
+      check("facebook"),
+      check("instagram"),
+      check("tiktok"),
+      check("whatsapp"),
+    ]);
+    return { facebook, instagram, tiktok, whatsapp };
+  }
+
+  const publishingEnabled = async () => Boolean(await service.getPublisher().catch(() => undefined));
+  const assistantConfigured = async () =>
+    Boolean((await deps.credentials?.readMasked().catch(() => undefined))?.llm.provider?.set);
+
+  return {
+    deps,
+    logger,
+    service,
+    settings,
+    researcher,
+    personaService,
+    requireChat,
+    assertPostImage,
+    assertPostVideo,
+    connectedNetworks,
+    publishingEnabled,
+    assistantConfigured,
+  };
+}
