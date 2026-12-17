@@ -183,6 +183,24 @@ class FileCredentialsStore implements CredentialsStore {
   }
 }
 
+/** Largo mínimo recomendado para SOCIAL_PILOT_SECRET_KEY (p. ej. `openssl rand -base64 32` da 44). */
+export const MIN_SECRET_KEY_LENGTH = 32;
+
+/**
+ * Revisa la clave del entorno. En producción una clave corta se adivina por
+ * fuerza bruta (la sal de scrypt es fija), así que se rechaza al arrancar.
+ * Fuera de producción solo devuelve un aviso. Sin clave se usa secret.key.
+ */
+export function checkSecretKey(envKey: string | undefined, nodeEnv: string | undefined = process.env.NODE_ENV): string | undefined {
+  if (envKey === undefined || envKey.trim() === "") return undefined;
+  if (envKey.trim().length >= MIN_SECRET_KEY_LENGTH) return undefined;
+  const message =
+    `SOCIAL_PILOT_SECRET_KEY must be at least ${MIN_SECRET_KEY_LENGTH} characters ` +
+    "(generate one with: openssl rand -base64 32).";
+  if (nodeEnv === "production") throw new Error(message);
+  return message;
+}
+
 export function createCredentialsStore(storageDir?: string, envKey: string | undefined = process.env.SOCIAL_PILOT_SECRET_KEY): CredentialsStore {
   return new FileCredentialsStore(storageDir ?? loadConfig().storageDir, envKey);
 }

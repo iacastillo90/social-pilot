@@ -2,6 +2,7 @@ import type { ApprovalsStore, DecisionOptions, EditOptions, PendingAction } from
 import type { AuditLog, AuditOutcome } from "../audit/index.js";
 import type { DraftLog, MessageReplyDraft, ProfileUpdateDraft } from "../drafts/index.js";
 import type { QuotaStore } from "../quota/index.js";
+import { ActionNotFoundError, ActionStateError, PublishError } from "../errors.js";
 import { networkOf, postQuotaFor, type PostNetwork, type QuotaAction, type SocialNetwork } from "../types.js";
 
 export type PostVisibility = "PUBLIC" | "CONNECTIONS";
@@ -255,7 +256,7 @@ export class ActionService {
   async editPost(id: string, payload: PostPayload, options: EditOptions & { by: string }): Promise<PendingAction> {
     const existing = await this.deps.approvalsStore.get(id);
     if (existing && existing.type !== "publish_post") {
-      throw new Error(`Cannot edit action of type "${existing.type}": only publish_post can be edited`);
+      throw new ActionStateError(`Cannot edit action of type "${existing.type}": only publish_post can be edited`);
     }
     // La red y el video no se cambian al editar: se corrige el texto o la imagen.
     const current = (existing?.payload ?? {}) as Partial<StoredPostPayload>;
@@ -308,18 +309,18 @@ export class ActionService {
   async execute(id: string, source: string): Promise<PendingAction> {
     const existing = await this.deps.approvalsStore.get(id);
     if (!existing) {
-      throw new Error(`Action not found: ${id}`);
+      throw new ActionNotFoundError(id);
     }
     if (existing.status === "pending") {
-      throw new Error(`Cannot execute action: action is in "pending" status. A human must approve it first.`);
+      throw new ActionStateError(`Cannot execute action: action is in "pending" status. A human must approve it first.`);
     }
     if (existing.type !== "publish_post" && existing.type !== "send_message") {
-      throw new Error(`Cannot execute action of type "${existing.type}": it is a draft the human applies manually`);
+      throw new ActionStateError(`Cannot execute action of type "${existing.type}": it is a draft the human applies manually`);
     }
     const network = networkOf(existing);
     const publisher = await this.publisherFor(network);
     if (!publisher) {
-      throw new Error(
+      throw new PublishError(
         network === "linkedin"
           ? "No adapter configured for execution. Connect LinkedIn in the dashboard settings or set LINKEDIN_ACCESS_TOKEN."
           : `No adapter configured for ${network}. Add its credentials in the dashboard settings.`,
@@ -349,7 +350,7 @@ export class ActionService {
       await this.deps.quotaStore.release(quota);
       await this.deps.approvalsStore.failExecution(id, message);
       await this.audit(action, "error", message);
-      throw error;
+      throw error instanceof PublishError ? error : new PublishError(message, { cause: error });
     }
 
     const executed = await this.deps.approvalsStore.completeExecution(id, result);

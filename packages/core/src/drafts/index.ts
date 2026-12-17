@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 
 import { loadConfig } from "../config/index.js";
+import { DraftNotFoundError } from "../errors.js";
 import { readJsonFile, withFileLock, writeJsonFile } from "../storage/index.js";
 
 /**
@@ -79,7 +80,7 @@ class FileDraftLog implements DraftLog {
       const drafts = await readJsonFile<DraftRecord[]>(this.filePath, []);
       const index = drafts.findIndex((d) => d.id === id);
       const current = drafts[index];
-      if (!current) throw new Error(`Draft not found: ${id}`);
+      if (!current) throw new DraftNotFoundError(id);
       const { doneAt: _previous, ...rest } = current;
       void _previous;
       const updated = (done ? { ...rest, doneAt: new Date().toISOString() } : rest) as DraftRecord;

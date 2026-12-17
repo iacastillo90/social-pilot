@@ -122,6 +122,17 @@ Perfil (`packages/core/src/profile`):
 - `POST /api/profile/cv/:mediaId` extrae texto (mammoth para DOCX, unpdf para PDF) y completa
   solo datos vacíos o venidos de un CV; nunca pisa un dato cargado a mano.
 
+Errores de la API:
+
+- Toda respuesta lleva `X-Request-Id`. El cuerpo de un error es `{ "error": "<mensaje>" }`.
+- 400 datos inválidos (Zod agrega `issues`), 401 token del panel, 404 recurso inexistente, 409 estado
+  que no permite la operación (aprobar algo ya ejecutado, hash distinto), 413/415 archivo, 422 CV ilegible,
+  429 cupo diario, 502 la red o el adaptador fallaron al publicar.
+- Un error no previsto responde 500 `{ "error": "Error interno del servidor", "requestId" }` sin
+  detalles internos, y se registra en stderr como una línea JSON con el mismo `requestId`.
+- `GET /api/media/:id` responde con `X-Content-Type-Options: nosniff` y `Content-Security-Policy:
+  sandbox`, para que un archivo subido no se ejecute como página.
+
 Publicación con imagen:
 
 - El payload aprobado guarda `imageMediaId` (referencia opaca al medio), no los bytes.
@@ -152,6 +163,10 @@ Publicación con imagen:
   `sampleRate` entre 8000 y 48000; si no, responde `UNSUPPORTED_FORMAT` o `INVALID_SAMPLE_RATE`.
   Un `audio_start` nuevo o el cierre de la conexión cancelan el turno en curso (LLM, herramientas y
   síntesis). Cada conexión es una conversación guardada (canal `voice`) que se ve en el dashboard.
+- Límites del WebSocket de voz: un mensaje de más de 256 KiB cierra la conexión (1009); sin `auth` en
+  10 s responde `auth_error` y cierra con 4008 `auth_timeout`; un ping cada 30 s corta al cliente que no
+  responde; con `VOICE_MAX_SESSIONS` conexiones abiertas (16) el handshake recibe 503; como mucho
+  `VOICE_STT_CONCURRENCY` transcripciones de whisper a la vez (2), las demás esperan su turno.
 
 #### Protocolo de voz v1 (`packages/voice-server/src/protocol.ts`)
 

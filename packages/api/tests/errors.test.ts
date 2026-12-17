@@ -1,0 +1,86 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- respuestas JSON en tests */
+import fs from "node:fs/promises";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createApprovalsStore, createAuditLog, createDraftLog, FileQuotaStore, type ApprovalsStore } from "@social-pilot/core";
+
+import { createApiServer } from "@social-pilot/api";
+
+describe("API error handling", () => {
+  let dir: string;
+  let base: string;
+  let close: (() => Promise<void>) | undefined;
+
+  async function start(approvalsStore: ApprovalsStore = createApprovalsStore(dir)) {
+    const server = createApiServer({
+      approvalsStore,
+      auditLog: createAuditLog(dir),
+      quotaStore: new FileQuotaStore(dir, { publish_post: 5, message_reply: 5, profile_update: 5 }, "America/Santiago"),
+      draftLog: createDraftLog(dir),
+      resolvePublisher: () => Promise.resolve(undefined),
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
+    close = () => new Promise((resolve) => server.close(() => resolve()));
+  }
+
+  const post = (url: string, body: unknown) =>
+    fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+  beforeEach(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), "api-errors-"));
+  });
+
+  afterEach(async () => {
+    await close?.();
+    close = undefined;
+    vi.restoreAllMocks();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it("tags every response with a request id", async () => {
+    await start();
+    const res = await fetch(`${base}/actions`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-request-id")).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("hides unexpected errors behind a generic 500 and logs them with the request id", async () => {
+    const real = createApprovalsStore(dir);
+    const broken: ApprovalsStore = Object.assign(Object.create(real) as ApprovalsStore, {
+      list: () => Promise.reject(new Error("disk path /secret/leak exploded")),
+    });
+    const logged: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((line: unknown) => {
+      logged.push(String(line));
+    });
+    await start(broken);
+
+    const res = await fetch(`${base}/actions`);
+    expect(res.status).toBe(500);
+    const body: any = await res.json();
+    expect(body.error).toBe("Error interno del servidor");
+    expect(JSON.stringify(body)).not.toContain("/secret/leak");
+    expect(body.requestId).toBe(res.headers.get("x-request-id"));
+
+    const entry = JSON.parse(logged.find((l) => l.includes(body.requestId)) ?? "{}");
+    expect(entry).toMatchObject({ level: "error", requestId: body.requestId, method: "GET", path: "/api/actions" });
+    expect(entry.error.message).toContain("/secret/leak");
+  });
+
+  it("maps a missing action to 404 and a publish without adapter to 502", async () => {
+    await start();
+    const missing = await post(`${base}/actions/does-not-exist/execute`, {});
+    expect(missing.status).toBe(404);
+
+    const created: any = await (await post(`${base}/posts`, { text: "Hola", visibility: "PUBLIC" })).json();
+    await post(`${base}/actions/${created.id}/approve`, { payloadHash: created.payloadHash, reviewer: "ivan" });
+    const executed = await post(`${base}/actions/${created.id}/execute`, {});
+    expect(executed.status).toBe(502);
+    expect(((await executed.json()) as any).error).toMatch(/No adapter configured/);
+  });
+});

@@ -2,6 +2,7 @@
 import { createNetworkPublisherResolver, createPublisherResolver } from "@social-pilot/adapters";
 import {
   ActionService,
+  checkSecretKey,
   createApprovalsStore,
   createAuditLog,
   createCredentialsStore,
@@ -30,6 +31,8 @@ import { createVoiceSessionIssuer } from "./voice.js";
 
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.HOST ?? "127.0.0.1";
+const secretKeyWarning = checkSecretKey(process.env.SOCIAL_PILOT_SECRET_KEY);
+if (secretKeyWarning) console.warn(`[social-pilot api] ${secretKeyWarning}`);
 const credentials = createCredentialsStore();
 const publicUrl = process.env.PUBLIC_URL?.trim() || "http://localhost:5173";
 const dashboardAuth = await resolveDashboardAuth(process.env, loadConfig().storageDir);
@@ -76,7 +79,11 @@ const server = createApiServer({
   voiceSessions: createVoiceSessionIssuer(process.env, config.storageDir),
 });
 
-server.listen(port, host, async () => {
+server.listen(port, host, () => {
+  void logStartup();
+});
+
+async function logStartup(): Promise<void> {
   const publisher = await resolvePublisher().catch(() => undefined);
   console.log(
     `[social-pilot api] listening on http://${host}:${port} · storage ${config.storageDir} · ` +
@@ -84,7 +91,7 @@ server.listen(port, host, async () => {
       `publishing ${publisher ? "enabled" : "disabled (no LinkedIn token)"} · ` +
       describeDashboardAuth(dashboardAuth),
   );
-});
+}
 
 // Publica lo que el humano aprobó con hora programada. Revisa cada 30 s.
 // Mismo publisher que la API: resuelve las imágenes del almacén de materiales.

@@ -16,6 +16,7 @@ import { SpeechQueue } from './speech.js';
 import { ChunkedTranscriber } from './transcriber.js';
 import type { DeviceApprovals } from './approvals.js';
 import { EnergyVad, type VadOptions } from './vad.js';
+import { Semaphore } from './limit.js';
 
 /** Formatos de audio que el servidor sabe decodificar hoy. */
 const SUPPORTED_FORMATS = ['pcm16'] as const;
@@ -81,7 +82,26 @@ export interface VoiceServerConfig {
    * lo aprueban o rechazan con el botón. Nunca crea ni cambia acciones.
    */
   approvals?: DeviceApprovals;
+  /** Tamaño máximo de un mensaje del WebSocket (default 256 KB; el audio llega en trozos chicos). */
+  maxMessageBytes?: number;
+  /** Tiempo para mandar `auth` después de conectar (default 10 s); pasado eso se cierra. */
+  authTimeoutMs?: number;
+  /** Cada cuánto se manda un ping; quien no responde al siguiente se desconecta (default 30 s, 0 lo apaga). */
+  heartbeatMs?: number;
+  /** Conexiones simultáneas aceptadas (default 16). */
+  maxSessions?: number;
+  /** Transcripciones a la vez en todo el servidor (default 2): whisper.cpp usa toda la CPU. */
+  maxConcurrentTranscriptions?: number;
 }
+
+/** Límites por defecto del servidor. */
+export const VOICE_LIMITS = {
+  maxMessageBytes: 256 * 1024,
+  authTimeoutMs: 10_000,
+  heartbeatMs: 30_000,
+  maxSessions: 16,
+  maxConcurrentTranscriptions: 2,
+} as const;
 
 type Utterance = {
   /** Corta las transcripciones parciales si la frase se descarta. */
@@ -122,6 +142,10 @@ type SocketSession = {
   pendingKey?: string;
   /** Acciones que ya se le dijeron en voz alta. */
   pendingSpoken?: Set<string>;
+  /** Respondió al último ping. */
+  alive: boolean;
+  /** Corta la conexión si no se autentica a tiempo. */
+  authTimer?: ReturnType<typeof setTimeout> | undefined;
 };
 
 function now(): number {
@@ -132,19 +156,34 @@ export class VoiceServer {
   private wss: WebSocketServer | null = null;
   private sessions = new Map<WebSocket, SocketSession>();
   private config: VoiceServerConfig;
+  private readonly sttLimit: Semaphore;
+  private heartbeat: ReturnType<typeof setInterval> | undefined;
 
   constructor(config: VoiceServerConfig) {
     this.config = config;
+    this.sttLimit = new Semaphore(config.maxConcurrentTranscriptions ?? VOICE_LIMITS.maxConcurrentTranscriptions);
   }
 
   async start(): Promise<void> {
     const allowedOrigins = this.config.allowedOrigins ?? [];
+    const maxSessions = this.config.maxSessions ?? VOICE_LIMITS.maxSessions;
     this.wss = new WebSocketServer({
       port: this.config.port,
       host: this.config.host ?? '0.0.0.0',
+      maxPayload: this.config.maxMessageBytes ?? VOICE_LIMITS.maxMessageBytes,
       // Una página web ajena no puede abrir el socket: el navegador siempre manda Origin.
-      verifyClient: (info: { origin?: string }) => isOriginAllowed(info.origin || undefined, allowedOrigins),
+      verifyClient: (info: { origin?: string }, done: (ok: boolean, code?: number, message?: string) => void) => {
+        if (!isOriginAllowed(info.origin || undefined, allowedOrigins)) return done(false, 401, 'Origin not allowed');
+        if (this.sessions.size >= maxSessions) return done(false, 503, 'Too many connections');
+        done(true);
+      },
     });
+
+    const heartbeatMs = this.config.heartbeatMs ?? VOICE_LIMITS.heartbeatMs;
+    if (heartbeatMs > 0) {
+      this.heartbeat = setInterval(() => this.checkAlive(), heartbeatMs);
+      this.heartbeat.unref();
+    }
 
     this.wss.on('connection', (ws: WebSocket) => {
       this.handleConnection(ws);
@@ -186,6 +225,19 @@ export class VoiceServer {
       turnSpoke: false,
       turnText: '',
       carryText: '',
+      alive: true,
+      authTimer: setTimeout(() => {
+        const entry = this.sessions.get(ws);
+        if (entry && !entry.session.authenticated) {
+          this.send(ws, { type: 'auth_error', reason: 'No se autenticó a tiempo' });
+          ws.close(4008, 'auth_timeout');
+        }
+      }, this.config.authTimeoutMs ?? VOICE_LIMITS.authTimeoutMs),
+    });
+
+    ws.on('pong', () => {
+      const entry = this.sessions.get(ws);
+      if (entry) entry.alive = true;
     });
 
     ws.on('message', (data: RawData, isBinary: boolean) => {
@@ -290,6 +342,8 @@ export class VoiceServer {
     }
 
     const { session } = entry;
+    clearTimeout(entry.authTimer);
+    entry.authTimer = undefined;
     session.authenticated = true;
     session.client = dashboard ? 'dashboard' : 'device';
     session.deviceId = dashboard ? 'dashboard' : (registered?.id ?? String(msg.deviceId ?? '').slice(0, 64));
@@ -529,8 +583,22 @@ export class VoiceServer {
   }
 
   private transcribe(pcm: Buffer, session: DeviceSession, signal: AbortSignal): Promise<string> {
-    if (!this.config.processAudio) return Promise.reject(new Error('El reconocimiento de voz no está configurado.'));
-    return this.config.processAudio(pcm, session, { signal });
+    const processAudio = this.config.processAudio;
+    if (!processAudio) return Promise.reject(new Error('El reconocimiento de voz no está configurado.'));
+    return this.sttLimit.run(() => processAudio(pcm, session, { signal }), signal);
+  }
+
+  /** Corta las conexiones que no respondieron al ping anterior y vuelve a sondear las demás. */
+  private checkAlive(): void {
+    for (const [ws, entry] of this.sessions) {
+      if (!entry.alive) {
+        ws.terminate();
+        this.endSession(ws);
+        continue;
+      }
+      entry.alive = false;
+      if (ws.readyState === WebSocket.OPEN) ws.ping();
+    }
   }
 
   /**
@@ -731,6 +799,7 @@ export class VoiceServer {
   private endSession(ws: WebSocket): void {
     const entry = this.sessions.get(ws);
     if (!entry) return;
+    clearTimeout(entry.authTimer);
     this.cancelTurn(entry);
     this.dropUtterance(entry);
     this.sessions.delete(ws);
@@ -812,6 +881,8 @@ export class VoiceServer {
 
   async stop(): Promise<void> {
     if (!this.wss) return;
+    clearInterval(this.heartbeat);
+    this.heartbeat = undefined;
     for (const ws of [...this.sessions.keys()]) {
       this.endSession(ws);
       ws.close(1001, 'server_shutdown');

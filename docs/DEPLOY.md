@@ -28,9 +28,10 @@ Completá en `.env` antes del primer arranque:
 | `PUBLIC_URL` | `https://pilot.tudominio.com` | Redirect de OAuth de LinkedIn y enlaces firmados de imágenes para Instagram (exige https). |
 | `DASHBOARD_HOSTNAMES` | `pilot.tudominio.com` | nginx corta cualquier otro `Host` (protección contra DNS rebinding). |
 | `DASHBOARD_TOKEN` | `openssl rand -hex 32` | Token del panel. Si lo dejás vacío se genera en el volumen. |
-| `SOCIAL_PILOT_SECRET_KEY` | `openssl rand -hex 32` | Cifra las credenciales de las redes. Definida, el volumen robado no alcanza para leerlas. **Ponela antes de cargar credenciales**: si la cambiás después, hay que cargarlas de nuevo. Guardala fuera del servidor. |
+| `SOCIAL_PILOT_SECRET_KEY` | `openssl rand -hex 32` | Cifra las credenciales de las redes. Definida, el volumen robado no alcanza para leerlas. Con `NODE_ENV=production` (así arranca la imagen) el backend no arranca si tiene menos de 32 caracteres. **Ponela antes de cargar credenciales**: si la cambiás después, hay que cargarlas de nuevo. Guardala fuera del servidor. |
 | `MCP_HTTP_TOKEN`, `VOICE_AUTH_TOKEN` | `openssl rand -hex 32` | Si usás los perfiles `mcp` o `voice`. |
 | `VOICE_ALLOWED_ORIGINS` | `https://pilot.tudominio.com` | Orígenes de navegador que pueden abrir la voz. |
+| `VOICE_MAX_SESSIONS`, `VOICE_STT_CONCURRENCY` | `16`, `2` | Conexiones de voz abiertas a la vez y transcripciones simultáneas de whisper. Subí la segunda solo con más CPU y memoria (`mem_limit` del servicio `voice`). |
 | `MINIO_ROOT_PASSWORD` | `openssl rand -hex 24` | Solo si usás MinIO. No tiene valor por defecto. |
 | `TELEGRAM_*` | ver `.env.example` | Opcional: aprobaciones por Telegram, solo usuarios y chats permitidos. |
 
@@ -110,6 +111,16 @@ docker compose build && docker compose up -d
 
 Antes de actualizar, hacé una copia (sección 5). `docker compose logs -f backend` muestra los errores;
 todos los servicios se reinician solos (`restart: unless-stopped`) y el backend tiene chequeo de salud.
+Un error 500 en el panel trae un `requestId`: buscalo en esos logs (`grep <requestId>`) para ver el detalle.
+
+Los contenedores corren sin privilegios nuevos (`no-new-privileges`), los de Node sin capacidades de Linux,
+y cada uno con tope de memoria y de procesos (ver `x-hardening` en `docker-compose.yml`). Si un servicio
+se reinicia solo por memoria (`docker compose ps` muestra `OOMKilled`), subí su `mem_limit`.
+
+Las descargas de la imagen de voz se verifican: el modelo de whisper con el SHA-1 que publica
+whisper.cpp y Piper con su SHA-256. Si cambiás `WHISPER_MODEL` o `PIPER_VERSION`, pasá el hash nuevo con
+`--build-arg WHISPER_MODEL_SHA1=…` o `--build-arg PIPER_SHA256=…`. Dependabot abre cada semana los PR de
+dependencias, acciones e imágenes base; la CI corre `pnpm audit` y frena ante un aviso nuevo.
 
 ## 7. Antes de abrirlo a uso real
 
@@ -126,6 +137,9 @@ todos los servicios se reinician solos (`restart: unless-stopped`) y el backend 
 - El cliente de MinIO (`minio@8.0.7`, la última versión) trae dependencias con avisos moderados y uno
   alto de denegación de servicio (`stream-json`, `decode-uri-component`). Solo procesan respuestas de tu
   propio servidor MinIO, que no está expuesto, así que el riesgo es bajo; el almacenamiento por defecto
-  (disco) no los usa. Se revisa cuando MinIO publique una versión nueva.
+  (disco) no los usa. Se revisa cuando MinIO publique una versión nueva. Están anotados uno por uno en
+  `auditConfig.ignoreGhsas` de `pnpm-workspace.yaml`, así que un aviso nuevo sí frena la CI.
+- La voz de Piper (`.onnx`) se descarga de Hugging Face sin hash publicado; se fija junto con el resto en
+  la fase de datos y operación.
 - El token del panel se guarda en el navegador. La CSP impide cargar código ajeno, pero no uses el panel
   en un equipo compartido.

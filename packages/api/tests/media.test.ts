@@ -97,6 +97,8 @@ describe("Media & Profile API", () => {
     expect(list.assets[0]!.id).toBe(asset.id);
 
     const getRes = await fetch(`${base}/media/${asset.id}`);
+    expect(getRes.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(getRes.headers.get("content-security-policy")).toMatch(/^sandbox/);
     expect(getRes.status).toBe(200);
     expect(getRes.headers.get("content-type")).toContain("text/plain");
     expect(await getRes.text()).toBe(content);

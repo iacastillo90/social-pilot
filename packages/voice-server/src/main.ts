@@ -51,6 +51,8 @@ async function main(): Promise<void> {
     authToken: secrets.authToken,
     allowedOrigins: config.allowedOrigins,
     sttChunkMs: config.sttChunkMs,
+    maxSessions: config.maxSessions,
+    maxConcurrentTranscriptions: config.maxConcurrentTranscriptions,
     // El dashboard entra con un pase corto que firma la API con el mismo secreto.
     ...(secrets.authToken
       ? {
