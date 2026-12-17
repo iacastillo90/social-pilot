@@ -66,6 +66,41 @@ export type ConnectorStatus = {
   tools: { name: string; description: string; decision: ConnectorDecision; defaultDecision: ConnectorDecision; readOnly: boolean }[];
 };
 
+/** Una rutina tal como está en su YAML, con su próxima corrida y la última. */
+export type Routine = {
+  id: string;
+  name: string;
+  schedule: string;
+  prompt: string;
+  enabled: boolean;
+  allowWrites: boolean;
+  notify: boolean;
+  nextRunAt: string | null;
+  lastRun: RoutineRun | null;
+  running: boolean;
+  /** La rutina tal como está guardada, para editarla. */
+  yaml: string;
+};
+
+export type RoutineRun = {
+  id: string;
+  kind: "routine" | "background";
+  routineId?: string;
+  title: string;
+  trigger: "schedule" | "manual" | "assistant";
+  status: "running" | "done" | "failed";
+  startedAt: string;
+  finishedAt?: string;
+  output?: string;
+  error?: string;
+  conversationId?: string;
+};
+
+export type ProactivitySettings = {
+  quietHours: { start: string; end: string } | null;
+  review: { enabled: boolean; everyMinutes: number; lookaheadMinutes: number };
+};
+
 export type AuditEvent = {
   timestamp: string;
   actionId: string;
@@ -199,6 +234,7 @@ const ERRORS: [RegExp, string][] = [
   [/not in "pending" status/i, "Esta publicación ya se decidió en otra pestaña. Actualiza la página."],
   [/A human must approve it first/i, "Primero tienes que aprobarla."],
   [/Connectors not configured/i, "Los conectores no están activos en este servidor."],
+  [/Routines not configured/i, "Las rutinas no están activas en este servidor: configura el asistente primero."],
   [/Only "approved" actions can be executed|not in "approved" status/i, "Solo se pueden publicar publicaciones aprobadas."],
   [/No adapter configured|Missing or empty OAuth access token/i, "LinkedIn no está conectado. Conéctalo en Configuración para publicar."],
   [/LinkedIn API error \(401\)|token refresh failed/i, "LinkedIn rechazó la conexión. Vuelve a conectar tu cuenta en Configuración."],
@@ -377,6 +413,20 @@ export const api = {
     ) => request<ConnectorStatus>(`/connectors/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
     remove: (id: string) => request<{ deleted: string }>(`/connectors/${encodeURIComponent(id)}`, { method: "DELETE" }),
     test: (id: string) => request<ConnectorStatus>(`/connectors/${encodeURIComponent(id)}/test`, { method: "POST", body: "{}" }),
+  },
+  routines: {
+    list: () => request<{ routines: Routine[]; errors: { file: string; error: string }[]; template: string }>("/routines"),
+    create: (yaml: string) => request<Routine>("/routines", { method: "POST", body: JSON.stringify({ yaml }) }),
+    update: (id: string, yaml: string) => request<Routine>(`/routines/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ yaml }) }),
+    setEnabled: (id: string, enabled: boolean) =>
+      request<Routine>(`/routines/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
+    remove: (id: string) => request<{ ok: boolean }>(`/routines/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    run: (id: string) => request<{ run: RoutineRun }>(`/routines/${encodeURIComponent(id)}/run`, { method: "POST", body: "{}" }).then((r) => r.run),
+    runs: () => request<{ runs: RoutineRun[] }>("/routines/runs?limit=30").then((r) => r.runs),
+  },
+  proactivity: {
+    get: () => request<ProactivitySettings>("/proactivity"),
+    set: (settings: ProactivitySettings) => request<ProactivitySettings>("/proactivity", { method: "PUT", body: JSON.stringify(settings) }),
   },
   policy: {
     get: () => request<{ decisions: Record<string, ToolDecision> }>("/assistant/policy").then((r) => r.decisions),
@@ -566,7 +616,7 @@ export type PendingConfirmation = { tool: string; args: Record<string, unknown>;
 
 export type ConversationSummary = {
   id: string;
-  channel: "chat" | "voice";
+  channel: "chat" | "voice" | "routine";
   title: string;
   createdAt: string;
   updatedAt: string;
@@ -575,7 +625,7 @@ export type ConversationSummary = {
 
 export type ConversationView = {
   id: string;
-  channel: "chat" | "voice";
+  channel: "chat" | "voice" | "routine";
   title: string;
   createdAt: string;
   updatedAt: string;
@@ -641,7 +691,15 @@ export type MemoryHit = {
   title?: string;
   score: number;
 };
-export type PlannerNotification = { id: string; kind: "reminder" | "system"; title: string; refId: string; createdAt: string; seenAt?: string };
+export type PlannerNotification = {
+  id: string;
+  kind: "reminder" | "system" | "routine";
+  title: string;
+  refId: string;
+  createdAt: string;
+  notBefore?: string;
+  seenAt?: string;
+};
 
 export type PlannerItems = {
   tasks: PlannerTask;

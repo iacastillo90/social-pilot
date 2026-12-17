@@ -41,6 +41,11 @@ export type TurnInput = {
   callTool: (name: string, args: Record<string, unknown>, options: ToolCallOptions) => Promise<string>;
   /** Decisión explícita sobre la confirmación pendiente (botón del chat). Si falta, se lee del texto. */
   confirmation?: "approve" | "reject" | undefined;
+  /**
+   * Sin la persona delante (rutinas, tareas en segundo plano): lo que pediría un
+   * "sí" no se ejecuta ni queda esperando; el modelo recibe un error y sigue.
+   */
+  unattended?: boolean | undefined;
   /** Cancela el turno entre pasos y en cada llamada al LLM o a una herramienta. */
   signal?: AbortSignal | undefined;
   /** Emite el texto a medida que llega (voz y chat). */
@@ -129,6 +134,16 @@ async function handleToolCall(
   if (decision === "deny") {
     emit({ type: "tool_error", id: call.id, tool: call.name, message: "Herramienta no disponible." });
     return JSON.stringify({ error: `La herramienta ${call.name} no está disponible para el asistente.` });
+  }
+
+  if (decision === "confirm" && input.unattended) {
+    emit({ type: "tool_error", id: call.id, tool: call.name, message: "Necesita confirmación y no hay nadie para darla." });
+    return JSON.stringify({
+      error:
+        reason === "external_content"
+          ? "No se ejecutó: leíste contenido externo y sin la persona nadie puede confirmar un cambio. Dejalo anotado como sugerencia en tu resultado."
+          : "No se ejecutó: esta acción pide un sí de la persona y ahora no está. Dejala anotada como sugerencia en tu resultado.",
+    });
   }
 
   if (decision === "confirm") {

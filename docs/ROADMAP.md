@@ -155,3 +155,18 @@ Lo que quedó:
 - Dashboard: red en cada tarjeta, filtro por red en Hoy, redactor con red, imagen o video y número de
   WhatsApp, cupos por red en Ajustes, claves de cada red en Ajustes > Conexiones y videos en Materiales.
 - Aprobación por Telegram (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_IDS`, `TELEGRAM_ALLOWED_USER_IDS`).
+
+## Rutinas y proactividad
+
+Estado: **hecha**. El asistente trabaja también cuando no le hablás, con ideas de OpenClaw (rutinas con
+cron y tareas en segundo plano) y de Muse (avisar solo lo que importa, nunca de noche). Ninguna corrida
+publica ni envía nada: lo que escribe hacia afuera sigue pasando por la cola de aprobación.
+
+- **Rutinas**: un archivo YAML por rutina (`assistant/routines/<id>.yaml`) con un cron en tu zona y un
+  pedido. Se crean desde **Organizador > Rutinas** (editor con plantilla) o pidiéndoselo al asistente, que
+  confirma antes de guardarla. Por defecto solo leen; `allowWrites: true` las deja anotar en el organizador.
+- **Sin nadie mirando**: lo que pediría confirmación falla en vez de quedar pendiente, y las corridas no se
+  repiten tras un reinicio ni corren de a más de dos.
+- **Tareas en segundo plano**: "investigá esto y avisame" corre aparte con las mismas reglas.
+- **Revisión periódica**: avisa tareas vencidas y eventos que empiezan pronto, aunque no haya LLM.
+- **Horas de silencio**: lo que llega de noche se guarda y aparece (y se dice por voz) cuando terminan.

@@ -248,7 +248,7 @@ voz. Nunca ve el token de los dispositivos.
   OpenRouter y cualquier otro, incluido Ollama en `/v1`). Soporta herramientas y streaming por SSE, y
   cancela con `AbortSignal`.
 - **Conversaciones guardadas** en `<storageDir>/conversations/<id>.json` con un índice para listarlas.
-  Canal `chat` o `voice`; el modelo ve los últimos 40 mensajes y se guardan hasta 400, siempre cortando por
+  Canal `chat`, `voice` o `routine` (las corridas de rutinas y tareas en segundo plano); el modelo ve los últimos 40 mensajes y se guardan hasta 400, siempre cortando por
   turnos completos. Se conservan las 500 más recientes. Los ids se validan antes de tocar el disco.
 - **Turno cancelable** (`runTurn`): hasta 5 rondas de herramientas; si el turno falla o se cancela, la
   conversación vuelve a como estaba y no se guarda nada.
@@ -303,7 +303,7 @@ voz. Nunca ve el token de los dispositivos.
 | Ruta | Uso |
 |---|---|
 | `POST /api/chat` | `{ message, conversationId?, confirmation? }` (`message` hasta 8000 caracteres; `confirmation` es `approve` o `reject` para la acción que espera permiso). Responde `text/event-stream` |
-| `GET /api/conversations?channel=chat\|voice&limit=50` | Lista (más reciente primero; sin `channel`, todas) |
+| `GET /api/conversations?channel=chat\|voice\|routine&limit=50` | Lista (más reciente primero; sin `channel`, todas menos las de rutinas) |
 | `POST /api/voice/session` | Pase corto para el WebSocket de voz (ver *Protocolo de voz v1*); 501 sin voz configurada |
 | `GET /api/conversations/:id`, `DELETE /api/conversations/:id` | Historial para mostrar y borrado |
 | `GET /api/assistant/tools` | Herramientas con su decisión efectiva (`decision`) y la recomendada (`defaultDecision`) |
@@ -322,11 +322,63 @@ voz. Nunca ve el token de los dispositivos.
 | `GET /api/planner/memory-blocks`, `PUT /api/planner/memory-blocks/:id` | Bloques `persona`, `preferencias` y `contexto` (`{text}`, hasta 1500 caracteres) |
 | `GET\|POST /api/planner/journal`, `DELETE /api/planner/journal/:id` | Registro diario (`?from=&to=` en AAAA-MM-DD; sin rango, los últimos 7 días) |
 | `GET /api/planner/search?q=&kinds=&limit=` | Búsqueda en recuerdos, notas, registro y conversaciones (`kinds` separados por coma) |
-| `GET /api/notifications?unseen=1`, `POST /api/notifications/seen` (`{id?}`) | Avisos de recordatorios vencidos |
+| `GET /api/notifications?unseen=1`, `POST /api/notifications/seen` (`{id?}`) | Avisos (`kind`: `reminder`, `system` o `routine`). Uno con `notBefore` en el futuro, dejado en horas de silencio, no se lista ni se reclama hasta esa hora |
 
 El scheduler de la API (cada `SOCIAL_PILOT_SCHEDULER_MS`) dispara los recordatorios vencidos: cada uno deja
 un aviso y, si se repite, pasa a la próxima fecha. El dashboard los muestra; el servidor de voz los reclama
 (`claim("voice")`, cada `VOICE_ANNOUNCE_MS`, solo si hay un dispositivo libre) y los dice con `announce`.
+
+#### Rutinas y proactividad (`packages/core/src/routines`, `packages/assistant/src/routines.ts`)
+
+Una **rutina** es un pedido al asistente que corre solo a una hora fija y deja el resultado en el panel y en
+un aviso. Cada una es un archivo `<storageDir>/assistant/routines/<id>.yaml` (el nombre del archivo es el id):
+
+```yaml
+id: resumen-de-la-manana       # minúsculas, números y guiones, 2 a 40
+name: Resumen de la mañana
+schedule: "0 8 * * 1-5"        # cron de 5 campos en la zona de la persona, o @hourly/@daily/@weekly/@monthly
+prompt: Resumime lo que tengo hoy.
+enabled: true                  # opcional (true)
+allowWrites: false             # opcional (false): sin permiso, solo ve herramientas readOnlyHint
+notify: true                   # opcional (true): avisa al terminar
+```
+
+Hasta 50 rutinas de 16 000 bytes cada una; el YAML se lee con el esquema `core`, sin claves repetidas ni más
+de 10 alias. Un archivo que no valida no corre y aparece en `errors` con su motivo.
+
+- **Motor** (`RoutineEngine`): la API lo llama en cada vuelta del scheduler. Busca la hora que tocaba entre la
+  vuelta anterior y ahora (al arrancar, hasta 10 minutos atrás), así un reinicio no repite ni pierde corridas
+  recientes; cada corrida se registra con su `slot` y no se corre dos veces. Hasta 2 a la vez y 10 minutos
+  cada una; lo que se cortó por un reinicio queda `failed`. Sin LLM configurado no corre nada.
+- **Sin nadie que confirme**: la corrida es un turno en el canal `routine` con `unattended`. Lo que pediría
+  confirmación (una herramienta `destructiveHint`, o una que no es de solo lectura con contenido externo en
+  contexto) falla con un error para el modelo y no queda pendiente. Publicar sigue pasando por la cola de
+  aprobación como siempre. Una rutina nunca ve `background_task_start` ni `routine_create`.
+- **Tareas en segundo plano**: `background_task_start` (`{title, instructions}`) corre un pedido largo con las
+  mismas reglas y avisa al terminar; `background_task_list` muestra las últimas. El registro de corridas
+  (`assistant/routine-runs.json`, las últimas 300) guarda rutinas y tareas: `kind` (`routine` o
+  `background`), `trigger` (`schedule`, `manual` o `assistant`), `status`, salida (hasta 8000 caracteres) y
+  la conversación.
+- **Herramientas del asistente**: `routine_list` (solo lectura) y `routine_create` (`destructiveHint`: la
+  persona confirma antes de que exista).
+- **Revisión periódica**: cada `everyMinutes` revisa tareas vencidas y eventos que empiezan dentro de
+  `lookaheadMinutes`, y avisa una vez por tarea por día y por evento. Funciona aunque no haya LLM.
+- **Horas de silencio**: un aviso que nace dentro de ellas lleva `notBefore` con la hora en que terminan.
+  Por defecto: silencio de 22:00 a 08:00, revisión cada 30 minutos con 60 de anticipación
+  (`assistant/proactivity.json`).
+- **Voz**: el servidor de voz dice un aviso de rutina como "Título. El resultado completo está en el panel."
+
+| Ruta | Uso |
+|---|---|
+| `GET /api/routines` | `{routines, errors, template}`; cada rutina trae `yaml`, `nextRunAt`, `lastRun` y `running` |
+| `POST /api/routines` | `{yaml}` crea (201); 400 si no valida, si el id ya existe o si ya hay 50 |
+| `GET\|PUT\|DELETE /api/routines/:id` | Ver, reemplazar (`{yaml}`, el id no cambia) y borrar |
+| `PATCH /api/routines/:id` | `{enabled}` |
+| `POST /api/routines/:id/run` | Corre ahora (202 `{run}`); 409 si ya corre, hay 2 corriendo o no hay LLM |
+| `GET /api/routines/runs?limit=&routineId=` | Últimas corridas, rutinas y tareas en segundo plano |
+| `GET\|PUT /api/proactivity` | `{quietHours: {start, end} \| null, review: {enabled, everyMinutes 15–720, lookaheadMinutes 10–240}}` |
+
+Sin almacén de rutinas las rutas responden 501.
 
 Eventos SSE de `POST /api/chat`, en orden: `conversation` (`{id}`, siempre primero), luego `text`
 (`{delta}`), `tool_call`, `tool_result`, `tool_error`, `confirmation_required`, `confirmation_resolved`, y al

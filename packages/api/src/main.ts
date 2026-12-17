@@ -12,6 +12,9 @@ import {
   createProfileStore,
   createDeviceRegistry,
   createPlanner,
+  createProactivityStore,
+  createRoutineRunLog,
+  createRoutineStore,
   createLogger,
   createQuotaStore,
   loadConfig,
@@ -88,6 +91,11 @@ const server = createApiServer({
   planner,
   devices: createDeviceRegistry({ storageDir: config.storageDir }),
   voiceSessions: createVoiceSessionIssuer(process.env, config.storageDir),
+  routines: {
+    store: createRoutineStore({ storageDir: config.storageDir }),
+    runs: createRoutineRunLog({ storageDir: config.storageDir }),
+    proactivity: createProactivityStore({ storageDir: config.storageDir }),
+  },
   logger,
   storageDir: config.storageDir,
 });
@@ -147,6 +155,15 @@ const periodic = startPeriodic(
     },
     { name: "interrupted-posts", run: recoverInterrupted },
     {
+      // Rutinas cuyo minuto llegó, tareas en segundo plano y la revisión periódica.
+      name: "routines",
+      run: async () => {
+        const result = await server.routines?.tick();
+        if (result?.started.length) logger.info("routines started", { ids: result.started.map((r) => r.routineId) });
+        if (result?.reviewed) logger.info("proactive review", { notices: result.reviewed });
+      },
+    },
+    {
       // Tokens de redes que vencen pronto: un aviso antes de que falle una publicación.
       name: "token-expiry",
       run: async () => {
@@ -158,8 +175,12 @@ const periodic = startPeriodic(
   SCHEDULER_MS,
   logger,
 );
-// Una publicación que quedó a medias por un reinicio se marca fallida al arrancar.
+// Una publicación que quedó a medias por un reinicio se marca fallida al arrancar; una rutina, igual.
 recoverInterrupted().catch((error: unknown) => logger.error("recovery failed", { error }));
+server.routines
+  ?.recover()
+  .then((runs) => runs.forEach((run) => logger.warn("routine run interrupted, marked as failed", { runId: run.id })))
+  .catch((error: unknown) => logger.error("routine recovery failed", { error }));
 
 // Aprobaciones por Telegram: solo con token y listas de chats y usuarios permitidos.
 const telegramConfig = telegramConfigFromEnv(process.env);
@@ -183,6 +204,7 @@ function shutdown(signal: string): void {
   periodic.stop();
   stopTelegram?.();
   void connectorHub.close();
+  void server.routines?.close();
   server.close(() => process.exit(0));
   server.closeIdleConnections();
   setTimeout(() => {

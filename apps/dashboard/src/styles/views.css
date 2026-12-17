@@ -491,3 +491,23 @@ a.insight-source:hover { color: var(--ink); border-color: var(--line-2) }
 .connector-url { overflow-wrap: anywhere }
 .connector-a { display: flex; gap: 6px; flex-wrap: wrap; align-items: flex-start }
 .connector-token { margin: 0 }
+
+/* ---------- Organizador > Rutinas ---------- */
+.routines .routines-h { display: flex; align-items: center; justify-content: space-between; gap: 10px }
+.routines .routines-h h3 { margin: 4px 0 8px }
+.routine-list li.routine { align-items: flex-start }
+.routine-list li.off { opacity: .7 }
+.routine-prompt { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--ink-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden }
+.routine-actions { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; justify-content: flex-end }
+.run-summary { margin-top: 4px; font-size: var(--fs-sm) }
+.run-summary summary { cursor: pointer; color: var(--ink-2) }
+.run-summary pre { margin-top: 6px }
+.routine-editor, .proactivity { display: grid; gap: 10px; margin-bottom: 14px }
+.routine-editor textarea { width: 100%; font-family: var(--mono, ui-monospace, monospace); font-size: var(--fs-sm); line-height: 1.5; resize: vertical }
+.proactivity fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 6px }
+.proactivity legend { font-weight: 600; font-size: var(--fs-sm); color: var(--ink-2); margin-bottom: 4px }
+.proactivity .check { display: flex; align-items: center; gap: 8px }
+.proactivity .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center }
+.proactivity .muted { margin: 0; font-size: var(--fs-sm) }
+.proactivity > .btn { justify-self: start }
+@media (max-width: 560px) { .routine-list li.routine { flex-direction: column } .routine-actions { justify-content: flex-start } }

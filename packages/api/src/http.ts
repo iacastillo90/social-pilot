@@ -12,10 +12,12 @@ import {
   PostRuleError,
   PublishError,
   QuotaExceededError,
+  RoutineInputError,
+  RoutineNotFoundError,
   ValidationError,
   WebError,
 } from "@social-pilot/core";
-import { ConversationNotFoundError } from "@social-pilot/assistant";
+import { ConversationNotFoundError, RoutineBusyError, RoutineNotReadyError } from "@social-pilot/assistant";
 
 import { CvExtractionError } from "./cv.js";
 import { LlmError } from "./llm.js";
@@ -155,12 +157,13 @@ export function statusOf(error: unknown): number | undefined {
     error instanceof WebError ||
     error instanceof PlannerInputError ||
     error instanceof ConnectorInputError ||
-    error instanceof DeviceInputError
+    error instanceof DeviceInputError ||
+    error instanceof RoutineInputError
   ) {
     return 400;
   }
-  if (error instanceof NotFoundError || error instanceof ConversationNotFoundError || error instanceof PlannerNotFoundError) return 404;
-  if (error instanceof ConflictError) return 409;
+  if (error instanceof NotFoundError || error instanceof ConversationNotFoundError || error instanceof PlannerNotFoundError || error instanceof RoutineNotFoundError) return 404;
+  if (error instanceof ConflictError || error instanceof RoutineBusyError || error instanceof RoutineNotReadyError) return 409;
   if (error instanceof CvExtractionError) return 422;
   if (error instanceof QuotaExceededError) return 429;
   if (error instanceof PublishError) return 502;

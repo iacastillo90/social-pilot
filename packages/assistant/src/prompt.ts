@@ -1,7 +1,7 @@
 export type PromptContext = {
   now: Date;
   timeZone: string;
-  channel: "chat" | "voice";
+  channel: "chat" | "voice" | "routine";
   /** Recuerdos de largo plazo (editables en el dashboard). Un texto suelto cuenta como confirmado. */
   memory?: (string | PromptMemory)[] | undefined;
   /** Bloques fijos de memoria central: siempre entran enteros. */
@@ -56,7 +56,13 @@ export function buildSystemPrompt(context: PromptContext): string {
   const journal = journalBlock(context.journal ?? []);
   if (journal) lines.push(`Registro de hoy y ayer:\n${journal}`);
 
-  if (context.channel === "voice") {
+  if (context.channel === "routine") {
+    lines.push(
+      "Ahora corrés solo, sin la persona delante: es una rutina programada o una tarea que te encargó en segundo plano. Nadie puede responderte ni confirmar nada, así que no preguntes.",
+      "Hacé lo que pide el pedido con las herramientas que tengas y devolvé el resultado listo para leer: primero lo importante, en pocas líneas. Si algo necesita un sí de la persona, no lo hagas: dejalo anotado al final como sugerencia.",
+      "Podés usar markdown simple (listas y negritas).",
+    );
+  } else if (context.channel === "voice") {
     lines.push(
       "Te escuchan por un parlante: respondé en frases cortas, sin listas, sin markdown, sin emojis y sin URLs. Decí los números y las horas como se dicen en voz alta.",
     );

@@ -116,13 +116,22 @@ export type JournalEntry = z.infer<typeof journalSchema>;
 export const NOTIFICATION_CHANNELS = ["dashboard", "voice"] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 
+export const NOTIFICATION_KINDS = ["reminder", "system", "routine"] as const;
+export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+
 export const notificationSchema = z.object({
   id: z.string(),
-  /** `reminder`: un recordatorio de la persona. `system`: un aviso del propio sistema (p. ej. un token que vence). */
-  kind: z.enum(["reminder", "system"]),
+  /**
+   * `reminder`: un recordatorio de la persona. `system`: un aviso del propio
+   * sistema (un token que vence, la revisión periódica). `routine`: el resultado
+   * de una rutina o de una tarea en segundo plano.
+   */
+  kind: z.enum(NOTIFICATION_KINDS),
   title: z.string().min(1).max(500),
   refId: z.string(),
   createdAt: iso,
+  /** Si se creó durante las horas de silencio: no se muestra ni se dice antes de esta hora. */
+  notBefore: iso.optional(),
   seenAt: iso.optional(),
   /** Canales que ya la mostraron o la dijeron en voz alta. */
   delivered: z.array(z.enum(NOTIFICATION_CHANNELS)).default([]),
@@ -600,24 +609,35 @@ export class Planner {
   /* ---------- Avisos ---------- */
 
   readonly notifications = {
-    list: async (filter: { unseen?: boolean | undefined; limit?: number | undefined } = {}): Promise<PlannerNotification[]> =>
-      (await this.notificationItems.list())
-        .filter((n) => !filter.unseen || !n.seenAt)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .slice(0, filter.limit ?? 50),
+    /** Avisos ya visibles: los que esperan el fin de las horas de silencio no aparecen todavía. */
+    list: async (filter: { unseen?: boolean | undefined; limit?: number | undefined } = {}): Promise<PlannerNotification[]> => {
+      const now = this.stamp();
+      return (await this.notificationItems.list())
+        .filter((n) => (!filter.unseen || !n.seenAt) && (!n.notBefore || n.notBefore <= now))
+        .sort((a, b) => visibleAt(b).localeCompare(visibleAt(a)))
+        .slice(0, filter.limit ?? 50);
+    },
     /**
-     * Deja un aviso del sistema. `key` identifica el hecho (por ejemplo, qué red y
-     * qué día): con la misma clave no se repite, así un chequeo periódico avisa una vez.
+     * Deja un aviso del sistema o de una rutina. `key` identifica el hecho (por
+     * ejemplo, qué red y qué día): con la misma clave no se repite, así un
+     * chequeo periódico avisa una vez. `notBefore` lo guarda hasta esa hora.
      */
-    notify: async (title: string, key: string): Promise<PlannerNotification | null> =>
-      this.notificationItems.insertUnless((n) => n.kind === "system" && n.refId === key, {
+    notify: async (
+      title: string,
+      key: string,
+      options: { kind?: Exclude<NotificationKind, "reminder"> | undefined; notBefore?: string | undefined } = {},
+    ): Promise<PlannerNotification | null> => {
+      const kind = options.kind ?? "system";
+      return this.notificationItems.insertUnless((n) => n.kind === kind && n.refId === key, {
         id: JsonCollection.newId("ntf"),
-        kind: "system",
-        title,
+        kind,
+        title: title.length > 500 ? `${title.slice(0, 499)}…` : title,
         refId: key,
         createdAt: this.stamp(),
+        ...(options.notBefore ? { notBefore: options.notBefore } : {}),
         delivered: [],
-      }),
+      });
+    },
     markSeen: async (id?: string): Promise<number> =>
       (
         await this.notificationItems.updateWhere(
@@ -630,9 +650,10 @@ export class Planner {
      * entregados en la misma escritura: dos procesos no dicen el mismo aviso dos veces.
      */
     claim: async (channel: NotificationChannel, maxAgeMs = 10 * 60_000): Promise<PlannerNotification[]> => {
+      const now = this.stamp();
       const since = new Date(this.now().getTime() - maxAgeMs).toISOString();
       return this.notificationItems.updateWhere(
-        (n) => !n.seenAt && n.createdAt >= since && !n.delivered.includes(channel),
+        (n) => !n.seenAt && visibleAt(n) >= since && visibleAt(n) <= now && !n.delivered.includes(channel),
         (n) => ({ ...n, delivered: [...n.delivered, channel] }),
       );
     },
@@ -649,6 +670,11 @@ export class Planner {
     ]);
     return { tasks, events, reminders: reminders.filter((r) => r.at < end) };
   }
+}
+
+/** Desde cuándo se puede mostrar un aviso: al crearse o al terminar las horas de silencio. */
+function visibleAt(n: PlannerNotification): string {
+  return n.notBefore ?? n.createdAt;
 }
 
 function cleanTags(tags: string[] | undefined): string[] {

@@ -80,7 +80,7 @@ en una red que no controles.
 ## 5. Respaldos
 
 Todo el estado vive en el volumen `social-pilot-data` (cola, auditoría, cupos, perfil, conversaciones,
-organizador, credenciales cifradas, tokens y medios en disco). Las escrituras son atómicas y durables, así
+organizador, rutinas en `assistant/routines/*.yaml`, credenciales cifradas, tokens y medios en disco). Las escrituras son atómicas y durables, así
 que una copia en caliente es consistente archivo por archivo; para una copia exacta de todo, pará el backend
 unos segundos. La auditoría rota sola (`audit.jsonl` y hasta 10 archivos `audit-*.jsonl` de 5 MiB).
 
@@ -160,6 +160,8 @@ declara (`readOnlyHint`), y un servidor mal hecho puede marcar como lectura algo
       Instagram, TikTok en `SELF_ONLY`, WhatsApp dentro de la ventana de 24 h).
 - [ ] Telegram probado con el usuario y el chat permitidos.
 - [ ] Cada conector MCP probado con **Probar** y con su tabla de permisos revisada.
+- [ ] Horas de silencio de **Organizador > Rutinas** ajustadas a tu horario (por defecto de 22:00 a 08:00
+      en `SOCIAL_PILOT_TIMEZONE`) y una rutina corrida con **Correr ahora**.
 - [ ] ESP32-S3 conectado por `wss://` y probado: "Hi ESP", conversación y botón Aprobar.
 
 ## 8. Riesgos conocidos

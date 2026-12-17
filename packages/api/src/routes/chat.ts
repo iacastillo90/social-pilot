@@ -4,11 +4,11 @@ import { chatRequestSchema, presentConversation, streamChatTurn } from "../chat.
 import { HttpError, readJson, send, type Route } from "../http.js";
 import type { ApiContext } from "./context.js";
 
-function channelParam(url: URL): "chat" | "voice" | undefined {
+function channelParam(url: URL): "chat" | "voice" | "routine" | undefined {
   const channel = url.searchParams.get("channel");
   if (channel === null) return undefined;
-  if (channel === "chat" || channel === "voice") return channel;
-  throw new HttpError(400, "channel must be chat or voice");
+  if (channel === "chat" || channel === "voice" || channel === "routine") return channel;
+  throw new HttpError(400, "channel must be chat, voice or routine");
 }
 
 /** Chat en streaming, historial de conversaciones, pases de voz y herramientas del asistente. */
@@ -27,7 +27,9 @@ export function chatRoutes(ctx: ApiContext): Route {
       const id = parts[2];
       if (method === "GET" && parts.length === 2) {
         const limit = Math.min(Math.max(Number(url.searchParams.get("limit") ?? 50) || 50, 1), 200);
-        send(res, 200, { conversations: await conversations.list({ limit, channel: channelParam(url) }) });
+        // Sin canal: lo que habló la persona (chat y voz). Las corridas de rutinas se piden aparte.
+        const channel = channelParam(url);
+        send(res, 200, { conversations: await conversations.list({ limit, ...(channel ? { channel } : { exclude: ["routine"] }) }) });
         return true;
       }
       if (id && parts.length === 3 && method === "GET") {

@@ -42,12 +42,17 @@ export async function readJsonFile<T>(filePath: string, fallback: T): Promise<T>
  * carpeta. Un corte de luz deja el archivo viejo o el nuevo, nunca uno vacío.
  */
 export async function writeJsonFile(filePath: string, value: unknown): Promise<void> {
+  await writeTextFile(filePath, JSON.stringify(value, null, 2));
+}
+
+/** Igual que `writeJsonFile`, para un texto ya armado (por ejemplo, YAML). */
+export async function writeTextFile(filePath: string, text: string): Promise<void> {
   const dir = path.dirname(filePath);
   await fs.mkdir(dir, { recursive: true });
   const tempPath = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
   const handle = await fs.open(tempPath, "w", 0o600);
   try {
-    await handle.writeFile(JSON.stringify(value, null, 2), "utf-8");
+    await handle.writeFile(text, "utf-8");
     await handle.sync();
   } catch (error) {
     await handle.close();

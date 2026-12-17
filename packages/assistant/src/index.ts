@@ -9,3 +9,4 @@ export * from "./untrusted.js";
 export * from "./assistant.js";
 export * from "./mcp-client.js";
 export * from "./connectors.js";
+export * from "./routines.js";

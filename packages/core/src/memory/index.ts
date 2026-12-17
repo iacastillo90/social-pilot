@@ -273,6 +273,8 @@ function readConversation(data: unknown): Doc[] {
   const at = str(record.updatedAt) ?? str(record.createdAt);
   if (!id || !at || !Array.isArray(record.messages)) return [];
   const channel = str(record.channel);
+  // Una rutina corre sin la persona: su conversación no es algo que ella haya dicho.
+  if (channel === "routine") return [];
   const title = str(record.title);
   const docs: Doc[] = [];
   for (const message of record.messages) {
