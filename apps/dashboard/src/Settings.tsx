@@ -5,6 +5,7 @@ import { getName, setName, settingsApi, type Settings } from "./api";
 import { ConnectionsTab, LlmSection } from "./settings/Connections";
 import { ConnectorsTab } from "./settings/Connectors";
 import { DevicesTab } from "./settings/Devices";
+import { SkillsTab } from "./settings/Skills";
 import { TelegramTab } from "./settings/Telegram";
 import { ToolPolicySection } from "./settings/ToolPolicy";
 
@@ -45,6 +46,7 @@ function GeneralTab({ toast }: { toast: (t: string) => void }) {
 const TABS = [
   ["conexiones", "Conexiones"],
   ["asistente", "Asistente"],
+  ["habilidades", "Habilidades"],
   ["conectores", "Conectores"],
   ["dispositivos", "Dispositivos"],
   ["telegram", "Telegram"],
@@ -91,6 +93,7 @@ export function SettingsView({ tab, toast, onSaved }: { tab: string; toast: (t: 
       {current === "conexiones" && settings && <ConnectionsTab settings={settings} update={update} toast={toast} oauthResult={oauthResult} />}
       {current === "asistente" && settings && <LlmSection settings={settings} onChange={update} toast={toast} />}
       {current === "asistente" && settings && <ToolPolicySection toast={toast} />}
+      {current === "habilidades" && <SkillsTab toast={toast} />}
       {current === "conectores" && <ConnectorsTab toast={toast} />}
       {current === "dispositivos" && <DevicesTab toast={toast} />}
       {current === "telegram" && <TelegramTab toast={toast} />}

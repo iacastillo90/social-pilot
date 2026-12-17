@@ -27,6 +27,7 @@ import {
   type QuotaStore,
   type RoutineRunLog,
   type RoutineStore,
+  type SkillStore,
   type SocialNetwork,
 } from "@social-pilot/core";
 import { createInProcessToolProvider } from "@social-pilot/mcp-server";
@@ -110,6 +111,8 @@ export type ApiDependencies = {
    * esto, /api/telegram responde 501.
    */
   telegram?: { access: TelegramAccessStore; status: TelegramStatus } | undefined;
+  /** Habilidades del asistente. Sin esto, el asistente no las ve y /api/skills responde 501. */
+  skills?: SkillStore | undefined;
   /** Solo para tests: el reloj del motor de rutinas. */
   now?: (() => Date) | undefined;
 };
@@ -239,6 +242,7 @@ export function createApiContext(deps: ApiDependencies) {
             }) as ToolProvider),
           )),
           ...(deps.planner ? { planner: deps.planner } : {}),
+          ...(deps.skills ? { skills: deps.skills } : {}),
           ...(deps.timeZone ? { timeZone: deps.timeZone } : {}),
           ...(deps.now ? { now: deps.now } : {}),
         })
@@ -270,6 +274,11 @@ export function createApiContext(deps: ApiDependencies) {
   function requireTelegram(): { access: TelegramAccessStore; status: TelegramStatus } {
     if (!deps.telegram) throw new HttpError(501, "Telegram not configured");
     return deps.telegram;
+  }
+
+  function requireSkills(): SkillStore {
+    if (!deps.skills) throw new HttpError(501, "Skills not configured");
+    return deps.skills;
   }
 
   function requireChat(): { assistant: Assistant; conversations: ConversationRepository } {
@@ -324,6 +333,7 @@ export function createApiContext(deps: ApiDependencies) {
     requireConnectors,
     requireRoutines,
     requireTelegram,
+    requireSkills,
     routineEngine,
     /** El asistente y sus conversaciones, si hay chat: los usa el bot de Telegram. */
     chat: assistant && deps.conversations ? { assistant, conversations: deps.conversations } : undefined,

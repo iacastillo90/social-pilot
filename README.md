@@ -130,8 +130,9 @@ En **Ajustes** puedes cargar:
 - **Perfil**: subí tu CV (PDF/DOCX/texto), fotos de perfil e imágenes para posts. El CV se extrae a un perfil con fuente y fecha por dato, que podés corregir. Compará tu perfil actual contra el que querés proyectar y aplicá las sugerencias (titular, about, habilidades) que elijas. Los materiales se guardan en disco o en MinIO (`MINIO_ENDPOINT` en `.env`).
 - **Primeros pasos**: una guía de cuatro pasos (nombre, LinkedIn, asistente, primera decisión) que se oculta sola al completarse o con *Ocultar*.
 - **Conectores**: en **Ajustes > Conectores** se suman servidores MCP externos (calendario, correo, Notion, GitHub…) con su URL y un token opcional, que se guarda cifrado. Cada herramienta tiene su permiso: *La usa sola* (lo recomendado para lo que solo lee), *Pasa por tu aprobación* (lo recomendado para lo que crea, envía o borra: aparece en **Hoy** con cada dato completo y **Aprobar y ejecutar**) o *No la usa*. Lo mismo vale en el chat y en la voz.
+- **Habilidades** (Ajustes > Habilidades): guías en Markdown que el asistente lee cuando un pedido encaja, como "cómo escribir un post de LinkedIn" o "cómo armar el resumen del día". Vienen tres incluidas que se apagan o se copian y editan; las propias se crean con una plantilla (un encabezado con `name` y `description`, y los pasos). Las usa el chat, Telegram, la voz y las rutinas. El asistente solo las lee: no puede crearlas ni cambiarlas, y no le dan permisos nuevos.
 - **Telegram**: con `TELEGRAM_BOT_TOKEN` el bot conversa con el mismo asistente en un chat privado. Quien le escribe por primera vez recibe un código (`ABCD-2345`, vence en una hora) que aprobás en **Ajustes > Telegram**; ahí también ves y quitás las cuentas emparejadas. Lo que pide confirmación llega con botones Sí y No, y `/nueva` empieza otra conversación. Los botones para aprobar publicaciones siguen siendo solo para `TELEGRAM_ALLOWED_USER_IDS` en `TELEGRAM_ALLOWED_CHAT_IDS`.
-- **Ajustes**: Conexiones, Asistente (LLM y permisos de cada herramienta: sin preguntar, pedir confirmación o no usar), Conectores, General (tu nombre y el tema), Actividad (auditoría) y Límites (cupos).
+- **Ajustes**: Conexiones, Asistente (LLM y permisos de cada herramienta: sin preguntar, pedir confirmación o no usar), Habilidades, Conectores, General (tu nombre y el tema), Actividad (auditoría) y Límites (cupos).
 
 API usada por estas vistas, además de las existentes: `PUT /api/actions/:id` (editar una acción pendiente, con el hash que viste), `reason` opcional en `POST /api/actions/:id/reject`, y `POST /api/drafts/:id/done` o `/undone`. La auditoría registra `actor` (quién decidió), `reason` y el resultado `edited`. Para programar: `scheduledFor` opcional (ISO 8601 con zona) en `POST /api/actions/:id/approve`, y `POST /api/actions/:id/unschedule` para quitarle la hora a una programada (sigue aprobada y vuelve a Hoy). `GET /api/config` agrega `assistantConfigured`. La API revisa las programadas cada 30 segundos; cámbialo con `SOCIAL_PILOT_SCHEDULER_MS`.
 
@@ -230,6 +231,7 @@ corepack pnpm run approve reject <actionId>
 | `web_search`, `web_read` | Búsqueda (SearXNG o Brave) y lectura segura de páginas públicas |
 | `routine_list`, `routine_create` | Rutinas del asistente (crear pide confirmación) |
 | `background_task_start`, `background_task_list` | Pedidos largos que corren aparte y avisan al terminar |
+| `skill_read` | Lee una habilidad de Ajustes > Habilidades (solo lectura) |
 
 Las herramientas del organizador editan datos de la propia persona, así que no pasan por la cola; borrar pide confirmación. Lo que publica o envía a otras personas sigue creando una acción pendiente.
 

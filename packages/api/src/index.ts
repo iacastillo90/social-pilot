@@ -17,6 +17,7 @@ import { personaRoutes, profileRoutes } from "./routes/profile.js";
 import { publicRoutes } from "./routes/public.js";
 import { routineRoutes } from "./routes/routines.js";
 import { settingsRoutes } from "./routes/settings.js";
+import { skillRoutes } from "./routes/skills.js";
 import { systemRoutes } from "./routes/system.js";
 import { telegramRoutes } from "./routes/telegram.js";
 
@@ -60,6 +61,7 @@ function createApi(deps: ApiDependencies): { handler: http.RequestListener; ctx:
     settingsRoutes(ctx),
     connectorRoutes(ctx),
     routineRoutes(ctx),
+    skillRoutes(ctx),
     telegramRoutes(ctx),
     draftRoutes(ctx),
     actionRoutes(ctx),

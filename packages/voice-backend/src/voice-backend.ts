@@ -5,6 +5,7 @@ import {
   createLlmClient,
   createMCPClient,
   type LlmClient,
+  type SkillSource,
   type ToolProvider,
   type TurnEvent,
   withConnectors,
@@ -18,6 +19,7 @@ import {
   createQuotaStore,
   createLogger,
   createPlanner,
+  createSkillStore,
   loadConfig as loadCoreConfig,
   type CredentialsStore,
   type Logger,
@@ -66,6 +68,8 @@ export type VoiceBackendDeps = {
    * Lo que escribe queda en la misma cola que aprueba el dashboard. null los apaga.
    */
   connectors?: ConnectorHub | null;
+  /** Habilidades de Ajustes; por defecto, las del almacén compartido. null las apaga. */
+  skills?: SkillSource | null;
 };
 
 /**
@@ -158,6 +162,7 @@ export class VoiceBackend {
       tools: this.connectors ? withConnectors(mcp, this.connectors) : mcp,
       repository: this.deps.repository ?? new ConversationRepository({ storageDir }),
       planner: this.deps.planner ?? createPlanner({ storageDir, timeZone }),
+      ...(this.deps.skills === null ? {} : { skills: this.deps.skills ?? createSkillStore({ storageDir }) }),
       timeZone,
     });
 

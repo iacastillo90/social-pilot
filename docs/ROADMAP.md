@@ -182,3 +182,15 @@ con la idea de emparejamiento de OpenClaw para que un desconocido no entre por e
   **Ajustes > Telegram**, donde también se quitan cuentas.
 - Emparejar da acceso al chat; aprobar publicaciones sigue reservado a las listas del servidor.
 - Falta probarlo con un bot real (token de @BotFather).
+
+## Habilidades
+
+Estado: **hecha**. Guías en Markdown con el formato `SKILL.md` de Agent Skills y OpenClaw: el asistente ve
+solo el nombre y para qué sirve cada una, y lee la que encaja antes de responder. Así aprende a hacer cosas
+a tu manera sin agrandar el prompt.
+
+- Tres incluidas: escribir un post de LinkedIn, el resumen del día y planificar la semana.
+- **Ajustes > Habilidades**: encender, apagar, copiar y editar una incluida, crear y borrar las propias.
+- Las usa en el chat, Telegram, la voz y las rutinas.
+- Solo se escriben desde el panel: el asistente no tiene cómo crearlas, así un texto de afuera no deja
+  órdenes guardadas. No dan permisos nuevos.
