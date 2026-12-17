@@ -24,7 +24,7 @@
     "@social-pilot/mcp-server": "workspace:*",
     "mammoth": "^1.13.1",
     "minio": "^8.0.7",
-    "unpdf": "^2.2.3",
+    "unpdf": "^3.1.0",
     "zod": "^4.6.7"
   }
 }
