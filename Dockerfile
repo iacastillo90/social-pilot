@@ -4,7 +4,7 @@
 #   web      dashboard estático servido por nginx, que reenvía /api al backend
 #   voice    servidor WebSocket del asistente de voz con whisper.cpp real
 
-FROM node:24-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig*.json ./
@@ -46,7 +46,7 @@ RUN mkdir -p /opt/models \
  && echo "${WHISPER_MODEL_SHA1}  /opt/models/ggml-${WHISPER_MODEL}.bin" | sha1sum -c -
 
 # Solo dependencias de producción para el backend.
-FROM node:24-alpine AS prod-deps
+FROM node:25-alpine AS prod-deps
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -60,7 +60,7 @@ COPY packages/voice-server/package.json packages/voice-server/
 COPY apps/dashboard/package.json apps/dashboard/
 RUN pnpm install --frozen-lockfile --prod --filter "./packages/**"
 
-FROM node:24-alpine AS backend
+FROM node:25-alpine AS backend
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8787 \
@@ -91,7 +91,7 @@ EXPOSE 80
 # Servidor WebSocket del asistente de voz (STT whisper.cpp + TTS Piper + LLM/MCP).
 # Base Debian porque el release oficial de Piper es glibc; whisper-cli se compila
 # en glibc para que corra en esta imagen.
-FROM node:24-bookworm-slim AS voice
+FROM node:26-bookworm-slim AS voice
 ARG WHISPER_MODEL=base
 ARG PIPER_VERSION=2023.11.14-2
 # SHA-256 del binario de Piper de esa versión; cambia junto con PIPER_VERSION.
