@@ -32,6 +32,15 @@ export function createToolPolicy(overrides: Readonly<Record<string, ToolDecision
   };
 }
 
+/**
+ * Confianza de una herramienta según sus anotaciones MCP. Como dice el estándar,
+ * una herramienta sin `openWorldHint: false` toca el mundo exterior: su resultado
+ * se trata como no confiable. Solo `readOnlyHint: true` cuenta como lectura.
+ */
+export function toolTrust(tool: Pick<ToolInfo, "annotations">): { untrustedOutput: boolean; readOnly: boolean } {
+  return { untrustedOutput: tool.annotations?.openWorldHint !== false, readOnly: tool.annotations?.readOnlyHint === true };
+}
+
 /** Aplica las decisiones de Ajustes sobre una política (lo que no se fijó sigue igual). */
 export function withOverrides(base: ToolPolicy, overrides: Readonly<Record<string, ToolDecision>>): ToolPolicy {
   return {

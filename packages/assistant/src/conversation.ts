@@ -1,4 +1,5 @@
 import type { ChatMessage, ChatResult, ToolCall } from "./llm/types.js";
+import { isUntrustedResult } from "./untrusted.js";
 
 export type ConversationChannel = "chat" | "voice";
 
@@ -87,6 +88,16 @@ export class Conversation {
 
   addToolResult(call: ToolCall, result: string): void {
     this.record.messages.push({ role: "tool", content: result, toolCallId: call.id, toolName: call.name });
+  }
+
+  /**
+   * Hay contenido externo en lo que el modelo ve: mientras siga en la ventana de
+   * contexto, las escrituras piden un "sí" aunque la política las deje pasar.
+   */
+  hasUntrustedContext(): boolean {
+    return cutAtTurn(this.record.messages, this.limits.contextMessages).some(
+      (message) => message.role === "tool" && isUntrustedResult(message.content),
+    );
   }
 
   snapshot(): Snapshot {

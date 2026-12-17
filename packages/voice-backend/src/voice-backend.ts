@@ -1,17 +1,25 @@
 import {
   Assistant,
   ConversationRepository,
-  MCPClient,
   createLlmClient,
   createMCPClient,
   type LlmClient,
+  type ToolProvider,
   type TurnEvent,
 } from '@social-pilot/assistant';
-import { createCredentialsStore, createPlanner, loadConfig as loadCoreConfig, type CredentialsStore, type Planner } from '@social-pilot/core';
+import {
+  createCredentialsStore,
+  createLogger,
+  createPlanner,
+  loadConfig as loadCoreConfig,
+  type CredentialsStore,
+  type Logger,
+  type Planner,
+} from '@social-pilot/core';
 
 import { loadVoiceConfig } from './config.js';
-import { WhisperCppSTT, createWhisperCppSTT } from './stt/whisper-cpp.js';
-import { PiperTTS, createPiperTTS, type PiperSpeakOptions } from './tts/piper.js';
+import { createWhisperCppSTT, type WhisperCppSTT } from './stt/whisper-cpp.js';
+import { createPiperTTS, type PiperSpeakOptions, type PiperTTS } from './tts/piper.js';
 import type { EventCallback, STTResult, TTSResult, VoiceBackendConfig, VoiceBackendEvent } from './types.js';
 
 export type RespondOptions = {
@@ -27,6 +35,11 @@ export type RespondOptions = {
   confirmation?: 'approve' | 'reject' | undefined;
 };
 
+/** Herramientas del asistente: el cliente MCP real o un doble en las pruebas. */
+export type McpConnection = ToolProvider & { connect(): Promise<void>; disconnect(): Promise<void> };
+export type SpeechToText = Pick<WhisperCppSTT, 'transcribeBuffer' | 'cleanup'>;
+export type TextToSpeech = Pick<PiperTTS, 'speak' | 'cleanup'>;
+
 export type VoiceBackendDeps = {
   credentials?: CredentialsStore;
   llm?: LlmClient;
@@ -35,6 +48,12 @@ export type VoiceBackendDeps = {
   timeZone?: string;
   /** Memoria y política de Ajustes; por defecto, las del almacén compartido. */
   planner?: Planner;
+  /** Por defecto: cliente MCP según `config.mcp`, whisper.cpp y Piper. */
+  mcp?: McpConnection;
+  stt?: SpeechToText;
+  tts?: TextToSpeech;
+  /** Registros JSON; por defecto uno propio con el nivel de la configuración. */
+  logger?: Logger;
 };
 
 /**
@@ -45,15 +64,17 @@ export type VoiceBackendDeps = {
 export class VoiceBackend {
   private readonly config: VoiceBackendConfig;
   private readonly deps: VoiceBackendDeps;
-  private stt: WhisperCppSTT | null = null;
-  private tts: PiperTTS | null = null;
-  private mcp: MCPClient | null = null;
+  private readonly logger: Logger;
+  private stt: SpeechToText | null = null;
+  private tts: TextToSpeech | null = null;
+  private mcp: McpConnection | null = null;
   private assistant: Assistant | null = null;
   private eventCallbacks: EventCallback[] = [];
 
   constructor(config?: Partial<VoiceBackendConfig>, deps: VoiceBackendDeps = {}) {
     this.config = loadVoiceConfig(config);
     this.deps = deps;
+    this.logger = deps.logger ?? createLogger({ service: 'voice-backend', level: this.config.logLevel ?? 'info' });
   }
 
   onEvent(callback: EventCallback): () => void {
@@ -69,38 +90,38 @@ export class VoiceBackend {
       try {
         cb(event);
       } catch (err) {
-        console.error('[VoiceBackend] Event callback error:', err);
+        this.logger.error('Falló un oyente de eventos de voz', { error: err instanceof Error ? err.message : String(err) });
       }
     }
   }
 
-  private log(level: 'debug' | 'info' | 'warn' | 'error', message: string): void {
-    const levels = { debug: 0, info: 1, warn: 2, error: 3 };
-    if (levels[level] >= levels[this.config.logLevel ?? 'info']) {
-      console[level === 'debug' ? 'log' : level](`[VoiceBackend] ${message}`);
-    }
-  }
-
   async initialize(): Promise<void> {
-    this.log('info', 'Inicializando Voice Backend...');
+    if (this.assistant) return;
+    this.logger.info('Inicializando el backend de voz');
     const core = loadCoreConfig();
 
-    const mcp = createMCPClient({
-      config: { ...this.config.mcp, clientName: 'social-pilot-voice' },
-      onError: (err) => this.emit({ type: 'error', message: `MCP: ${err.message}` }),
-      onToolList: (tools) => this.log('info', `Herramientas MCP: ${tools.map((t) => t.name).join(', ')}`),
-    });
+    const mcp =
+      this.deps.mcp ??
+      createMCPClient({
+        config: { ...this.config.mcp, clientName: 'social-pilot-voice' },
+        onError: (err) => this.emit({ type: 'error', message: `MCP: ${err.message}` }),
+        onToolList: (tools) => this.logger.info('Herramientas MCP', { tools: tools.map((t) => t.name) }),
+      });
     await mcp.connect();
     this.mcp = mcp;
 
-    this.stt = createWhisperCppSTT({
-      config: this.config.stt,
-      onError: (err) => this.emit({ type: 'error', message: `STT: ${err.message}` }),
-    });
-    this.tts = createPiperTTS({
-      config: this.config.tts,
-      onError: (err) => this.emit({ type: 'error', message: `TTS: ${err.message}` }),
-    });
+    this.stt =
+      this.deps.stt ??
+      createWhisperCppSTT({
+        config: this.config.stt,
+        onError: (err) => this.emit({ type: 'error', message: `STT: ${err.message}` }),
+      });
+    this.tts =
+      this.deps.tts ??
+      createPiperTTS({
+        config: this.config.tts,
+        onError: (err) => this.emit({ type: 'error', message: `TTS: ${err.message}` }),
+      });
 
     // El LLM se lee de Ajustes > Asistente en cada turno: misma fuente que el dashboard.
     const credentials = this.deps.credentials ?? createCredentialsStore();
@@ -114,7 +135,7 @@ export class VoiceBackend {
       timeZone,
     });
 
-    this.log('info', 'Voice Backend inicializado correctamente');
+    this.logger.info('Backend de voz listo');
   }
 
   /** Transcribe PCM 16-bit mono que llega por WebSocket. */
@@ -170,7 +191,7 @@ export class VoiceBackend {
    * solo existe para que el servidor avise el fin de la sesión.
    */
   endConversation(conversationId: string): void {
-    this.log('debug', `Sesión de voz terminada: ${conversationId}`);
+    this.logger.debug('Sesión de voz terminada', { conversationId });
   }
 
   /**
@@ -186,11 +207,15 @@ export class VoiceBackend {
   }
 
   async shutdown(): Promise<void> {
-    this.log('info', 'Apagando Voice Backend...');
+    this.logger.info('Apagando el backend de voz');
     await this.stt?.cleanup();
     await this.tts?.cleanup();
     await this.mcp?.disconnect();
-    this.log('info', 'Voice Backend apagado');
+    this.stt = null;
+    this.tts = null;
+    this.mcp = null;
+    this.assistant = null;
+    this.logger.info('Backend de voz apagado');
   }
 
   getConfig(): VoiceBackendConfig {

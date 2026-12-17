@@ -24,13 +24,16 @@ async function main(): Promise<void> {
   const config = loadVoiceServerRuntimeConfig();
   const secrets = await resolveVoiceServerSecrets(process.env, loadConfig().storageDir);
 
-  const backend = new VoiceBackend({
-    mcp: {
-      transport: 'http',
-      httpUrl: config.mcpHttpUrl,
-      ...(secrets.mcpAuthToken ? { authToken: secrets.mcpAuthToken } : {}),
+  const backend = new VoiceBackend(
+    {
+      mcp: {
+        transport: 'http',
+        httpUrl: config.mcpHttpUrl,
+        ...(secrets.mcpAuthToken ? { authToken: secrets.mcpAuthToken } : {}),
+      },
     },
-  });
+    { logger: logger.child({ component: 'backend' }) },
+  );
   await backend.initialize();
 
   // Cada ESP32 puede tener su propio token (Ajustes > Dispositivos); el token compartido sigue sirviendo.

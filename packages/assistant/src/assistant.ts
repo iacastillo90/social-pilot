@@ -2,7 +2,7 @@ import type { Planner } from "@social-pilot/core";
 
 import { Conversation, summarize, type ConversationChannel, type ConversationLimits, type ConversationSummary } from "./conversation.js";
 import type { LlmClient, ToolDefinition } from "./llm/types.js";
-import { createToolPolicy, withOverrides, type ToolDecision, type ToolPolicy } from "./policy.js";
+import { createToolPolicy, toolTrust, withOverrides, type ToolDecision, type ToolPolicy } from "./policy.js";
 import { buildSystemPrompt, type PromptContext } from "./prompt.js";
 import { ConversationNotFoundError, type ConversationRepository } from "./store.js";
 import { toToolDefinition, type ToolInfo, type ToolProvider } from "./tools.js";
@@ -114,6 +114,10 @@ export class Assistant {
       decide: (name) => {
         const tool = byName.get(name);
         return tool ? policy.decide(tool) : "deny";
+      },
+      trust: (name) => {
+        const tool = byName.get(name);
+        return tool ? toolTrust(tool) : undefined;
       },
       callTool: (name, args, options) => this.options.tools.callTool(name, args, options),
       confirmation: input.confirmation,

@@ -115,6 +115,13 @@ jobs:
           if curl -sS -o /dev/null -H 'Host: attacker.example' http://127.0.0.1:8099/; then
             echo "nginx respondió a un Host ajeno" >&2; exit 1
           fi
+          if curl -fsSI http://localhost:8099/ | grep -qi '^server: nginx/'; then
+            echo "nginx muestra su versión" >&2; exit 1
+          fi
+          # Límite por IP: una ráfaga grande contra /api/ recibe 429 (sin backend, el resto falla o da 502).
+          codes=$(seq 1 80 | xargs -P 80 -I{} curl -s -o /dev/null -m 5 -w '%{http_code}\n' http://localhost:8099/api/health | sort | uniq -c) || true
+          echo "$codes"
+          echo "$codes" | grep -q ' 429$'
           docker rm -f web-ci
       - name: Construir voice
         uses: docker/build-push-action@v7

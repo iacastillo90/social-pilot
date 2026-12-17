@@ -219,9 +219,9 @@ const TOOL_DESCRIPTIONS: Record<keyof ToolHandlers, string> = {
  * herramientas solo leen y cuál publica de verdad.
  */
 export const TOOL_ANNOTATIONS: Record<keyof ToolHandlers, { readOnlyHint: boolean; destructiveHint?: boolean; openWorldHint?: boolean }> = {
-  linkedin_get_quota_status: { readOnlyHint: true },
-  linkedin_get_persona: { readOnlyHint: true },
-  linkedin_list_pending_actions: { readOnlyHint: true },
+  linkedin_get_quota_status: { readOnlyHint: true, openWorldHint: false },
+  linkedin_get_persona: { readOnlyHint: true, openWorldHint: false },
+  linkedin_list_pending_actions: { readOnlyHint: true, openWorldHint: false },
   // Los borradores no publican: crean una acción pendiente o un texto para el humano.
   linkedin_draft_post: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   social_draft_post: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
