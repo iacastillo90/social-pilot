@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Pruebas de la lógica pura (en la PC)
         run: make -C firmware/esp32/test/host
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: firmware/esp32/managed_components
           key: idf-components-${{ hashFiles('firmware/esp32/main/idf_component.yml') }}
