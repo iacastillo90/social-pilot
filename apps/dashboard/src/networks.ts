@@ -26,6 +26,21 @@ export function networkOf(action: Pick<Action, "network">): SocialNetwork {
   return action.network ?? "linkedin";
 }
 
+/** Llamada a la herramienta de un conector MCP (no es de ninguna red). */
+export function isConnectorCall(action: Pick<Action, "type">): boolean {
+  return action.type === "connector_call";
+}
+
+/** Dónde termina la acción: la red, o el nombre del conector. */
+export function targetLabel(action: Pick<Action, "type" | "network" | "payload">): string {
+  return isConnectorCall(action) ? (action.payload.connectorName ?? "Conector") : NETWORK_LABEL[networkOf(action)];
+}
+
+/** Lo que se aprueba, en texto: la publicación o el mensaje, o la herramienta y sus argumentos. */
+export function actionText(action: Pick<Action, "type" | "payload">): string {
+  return isConnectorCall(action) ? (action.payload.summary ?? "") : action.payload.text;
+}
+
 /** Si la red tiene credenciales para publicar lo aprobado. */
 export function networkReady(config: AppConfig | null, network: SocialNetwork): boolean {
   if (!config) return false;

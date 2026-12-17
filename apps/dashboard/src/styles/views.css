@@ -477,3 +477,17 @@ a.insight-source:hover { color: var(--ink); border-color: var(--line-2) }
 .device-token { display: grid; gap: 10px; border-color: var(--brand-line) }
 .device-token input { font-family: ui-monospace, monospace; font-size: var(--fs-sm) }
 .device-token ol { margin: 0; padding-left: 1.2em; display: grid; gap: 4px }
+
+/* Conectores: acción en la bandeja, resultado en el historial y tarjeta en Ajustes */
+.connector-call { border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-2); padding: 12px 14px; display: grid; gap: 8px }
+.connector-call dl { margin: 0; display: grid; gap: 4px }
+.connector-call dl div { display: grid; grid-template-columns: minmax(80px, max-content) 1fr; gap: 10px; font-size: var(--fs-sm) }
+.connector-call dt { color: var(--muted); font-weight: 550 }
+.connector-call dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere }
+.connector-result { margin: 0 0 8px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow: auto }
+.connector { display: grid; gap: 14px; margin-top: 14px }
+.connector-h { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap }
+.connector-h > div:first-child { display: grid; gap: 4px; min-width: 0 }
+.connector-url { overflow-wrap: anywhere }
+.connector-a { display: flex; gap: 6px; flex-wrap: wrap; align-items: flex-start }
+.connector-token { margin: 0 }

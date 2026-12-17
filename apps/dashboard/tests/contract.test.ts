@@ -13,8 +13,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FakeAdapter } from "@social-pilot/adapters";
 import { createApiServer, createMediaStore } from "@social-pilot/api";
 import {
+  ActionService,
   createApprovalsStore,
   createAuditLog,
+  createConnectorStore,
+  createCredentialsStore,
   createDeviceRegistry,
   createDraftLog,
   createPersonaStore,
@@ -46,6 +49,17 @@ describe("contrato dashboard ↔ API", () => {
       planner: createPlanner({ storageDir: dir, timeZone: "America/Santiago" }),
       devices: createDeviceRegistry({ storageDir: dir }),
       publisher: new FakeAdapter(),
+      credentials: createCredentialsStore(dir, undefined),
+      connectors: createConnectorStore({ storageDir: dir }),
+      // Servidor MCP falso: una herramienta que lee y una que escribe.
+      connectorConnect: async () => ({
+        listTools: async () => [
+          { name: "list_events", description: "Lista eventos", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+          { name: "create_event", description: "Crea un evento", inputSchema: { type: "object" } },
+        ],
+        callTool: async (tool) => ({ text: `hecho: ${tool}`, isError: false }),
+        close: async () => undefined,
+      }),
       authToken: TOKEN,
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -157,6 +171,27 @@ describe("contrato dashboard ↔ API", () => {
     expect(JSON.stringify(await api.devices.list())).not.toContain(token);
     expect((await api.devices.rename(device.id, "Living")).name).toBe("Living");
     expect(await api.devices.remove(device.id)).toEqual({ ok: true });
+  });
+
+  it("conectores: alta con token, permisos por herramienta y la acción en la cola", async () => {
+    const created = await api.connectors.create({ id: "cal", name: "Calendario", url: "http://calendar-bridge:8000/mcp", token: "tok-cal-4321" });
+    expect(created).toMatchObject({ id: "cal", state: "ok", token: { set: true, masked: "••••4321" } });
+    expect(created.tools.map((t) => [t.name, t.decision])).toEqual([
+      ["list_events", "allow"],
+      ["create_event", "approve"],
+    ]);
+    const updated = await api.connectors.update("cal", { tools: { list_events: "approve" } });
+    expect(updated.tools[0]!.decision).toBe("approve");
+    expect((await api.connectors.test("cal")).state).toBe("ok");
+    expect(JSON.stringify(await api.connectors.list())).not.toContain("tok-cal");
+
+    const service = new ActionService({ approvalsStore: createApprovalsStore(dir), auditLog: createAuditLog(dir), quotaStore: new FileQuotaStore(dir, {}, "America/Santiago") });
+    const queued = await service.queueConnectorCall({ connector: "cal", connectorName: "Calendario", tool: "create_event", args: { title: "Dentista" } });
+    const listed = (await api.actions("pending")).find((a) => a.id === queued.id)!;
+    expect(listed).toMatchObject({ type: "connector_call", network: null, payload: { connectorName: "Calendario", summary: "Calendario · create_event\ntitle: Dentista" } });
+    const executed = await api.execute(await api.approve(listed, "Iván"));
+    expect(executed).toMatchObject({ status: "executed", result: { text: "hecho: create_event" } });
+    expect(await api.connectors.remove("cal")).toEqual({ deleted: "cal" });
   });
 
   it("perfil y perfil formal", async () => {

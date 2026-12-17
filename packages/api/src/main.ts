@@ -5,6 +5,7 @@ import {
   checkSecretKey,
   createApprovalsStore,
   createAuditLog,
+  createConnectorStore,
   createCredentialsStore,
   createDraftLog,
   createPersonaStore,
@@ -18,7 +19,7 @@ import {
   startPeriodic,
 } from "@social-pilot/core";
 
-import { ConversationRepository } from "@social-pilot/assistant";
+import { ConnectorHub, ConversationRepository } from "@social-pilot/assistant";
 
 import { createTokenExpiryCheck } from "./token-expiry.js";
 import { describeDashboardAuth, resolveDashboardAuth } from "./auth.js";
@@ -66,8 +67,13 @@ const stores = {
 
 const config = loadConfig();
 const planner = createPlanner({ storageDir: config.storageDir, timeZone: config.timezone });
+// Conectores MCP externos: un solo hub para el chat, la cola y el programador.
+const connectors = createConnectorStore({ storageDir: config.storageDir });
+const connectorHub: ConnectorHub = new ConnectorHub({ store: connectors, credentials, queue: (input) => scheduler.queueConnectorCall(input) });
 const server = createApiServer({
   ...stores,
+  connectors,
+  connectorHub,
   mediaStore,
   profileStore,
   personaStore,
@@ -103,13 +109,14 @@ async function logStartup(): Promise<void> {
 
 // Publica lo que el humano aprobó con hora programada y dispara recordatorios.
 // Mismo publisher que la API: resuelve las imágenes del almacén de materiales.
-const scheduler = new ActionService({
+const scheduler: ActionService = new ActionService({
   ...stores,
   resolvePublisher: async () => {
     const publisher = await resolvePublisher();
     return publisher ? withMediaImages(publisher, mediaStore) : undefined;
   },
   resolveNetworkPublisher,
+  executeConnectorCall: (payload) => connectorHub.execute(payload),
 });
 
 const recoverInterrupted = async () => {
@@ -175,6 +182,7 @@ function shutdown(signal: string): void {
   logger.info("shutting down", { signal });
   periodic.stop();
   stopTelegram?.();
+  void connectorHub.close();
   server.close(() => process.exit(0));
   server.closeIdleConnections();
   setTimeout(() => {

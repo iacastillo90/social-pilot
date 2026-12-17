@@ -15,6 +15,8 @@ export type CredentialValues = Record<string, string>;
 export type CredentialsData = {
   llm: CredentialValues;
   networks: Partial<Record<NetworkId, CredentialValues>>;
+  /** Token Bearer de cada conector MCP, por id del conector. */
+  connectors?: Record<string, string>;
   updatedAt?: string;
 };
 
@@ -35,6 +37,12 @@ export interface CredentialsStore {
   readMasked(): Promise<MaskedCredentials>;
   updateLlm(patch: CredentialPatch): Promise<MaskedCredentials>;
   updateNetwork(network: NetworkId, patch: CredentialPatch): Promise<MaskedCredentials>;
+  /** Token del conector, o undefined si no tiene. */
+  connectorToken(id: string): Promise<string | undefined>;
+  /** Guarda (string) o borra (null) el token de un conector. */
+  setConnectorToken(id: string, token: string | null): Promise<void>;
+  /** Qué conectores tienen token, enmascarado. */
+  maskedConnectorTokens(): Promise<Record<string, MaskedField>>;
 }
 
 type EncryptedFile = { version: 1; iv: string; tag: string; data: string };
@@ -187,6 +195,29 @@ class FileCredentialsStore implements CredentialsStore {
 
   async updateLlm(patch: CredentialPatch): Promise<MaskedCredentials> {
     return this.update((data) => ({ ...data, llm: applyPatch(LLM_FIELDS, data.llm, patch) }));
+  }
+
+  async connectorToken(id: string): Promise<string | undefined> {
+    return (await this.read()).connectors?.[id] || undefined;
+  }
+
+  async setConnectorToken(id: string, token: string | null): Promise<void> {
+    const value = token?.trim();
+    if (value && (value.length > 4096 || /\s/.test(value))) throw new ValidationError("El token del conector no puede tener espacios ni pasar de 4096 caracteres.");
+    await this.update((data) => {
+      const connectors = { ...(data.connectors ?? {}) };
+      if (value) connectors[id] = value;
+      else delete connectors[id];
+      return { ...data, connectors };
+    });
+  }
+
+  async maskedConnectorTokens(): Promise<Record<string, MaskedField>> {
+    const out: Record<string, MaskedField> = {};
+    for (const [id, token] of Object.entries((await this.read()).connectors ?? {})) {
+      if (token) out[id] = { set: true, masked: maskSecret(token) };
+    }
+    return out;
   }
 
   async updateNetwork(network: NetworkId, patch: CredentialPatch): Promise<MaskedCredentials> {

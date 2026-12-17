@@ -135,6 +135,22 @@ nuevos con `--build-arg` (`WHISPER_MODEL_SHA1`, `PIPER_SHA256`, `PIPER_VOICE_SHA
 dependencias, acciones e imágenes base; las versiones mayores de Node, TypeScript, ESLint y Vitest se suben a
 mano. La CI corre `pnpm audit` y frena ante un aviso nuevo.
 
+## 6.1 Conectores MCP externos
+
+En **Ajustes > Conectores** se agrega un servidor MCP por su URL de Streamable HTTP. Por internet tiene que
+ser `https`; dentro de tu red se acepta `http` a localhost, IP privada o el nombre de un contenedor de la
+misma red de Docker.
+
+Muchos servidores MCP solo hablan por stdio. Para usarlos, córrelos en su propio contenedor detrás de un
+puente stdio → Streamable HTTP (por ejemplo `supergateway` o `mcp-proxy`) en la red de Docker del proyecto,
+y agrega `http://<contenedor>:<puerto>/mcp` como conector. Así el servidor externo no corre dentro de la
+API, no ve sus variables de entorno y se reinicia por su cuenta. Sus credenciales (por ejemplo el OAuth de
+Google) van en ese contenedor, no en el repositorio; si el puente pide un token, guárdalo como token del
+conector.
+
+Antes de dejarlo encendido, revisa la tabla de permisos: el permiso por defecto sale de lo que el servidor
+declara (`readOnlyHint`), y un servidor mal hecho puede marcar como lectura algo que escribe.
+
 ## 7. Antes de abrirlo a uso real
 
 - [ ] HTTPS funcionando y `PUBLIC_URL` en https.
@@ -143,6 +159,7 @@ mano. La CI corre `pnpm audit` y frena ante un aviso nuevo.
 - [ ] Cada red probada con una cuenta real: borrador, aprobación y publicación (LinkedIn, Facebook,
       Instagram, TikTok en `SELF_ONLY`, WhatsApp dentro de la ventana de 24 h).
 - [ ] Telegram probado con el usuario y el chat permitidos.
+- [ ] Cada conector MCP probado con **Probar** y con su tabla de permisos revisada.
 - [ ] ESP32-S3 conectado por `wss://` y probado: "Hi ESP", conversación y botón Aprobar.
 
 ## 8. Riesgos conocidos

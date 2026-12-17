@@ -180,7 +180,8 @@ export function createToolHandlers(deps: ServerDependencies): ToolHandlers {
       const result = actions.map((a) => ({
         actionId: a.id,
         type: a.type,
-        network: networkOf(a),
+        network: a.type === "connector_call" ? "conector" : networkOf(a),
+        ...(a.type === "connector_call" ? { summary: String((a.payload as { summary?: unknown }).summary ?? "") } : {}),
         status: a.status,
         createdAt: a.createdAt,
         expiresAt: a.expiresAt,

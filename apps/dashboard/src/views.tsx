@@ -16,7 +16,7 @@ import {
   type ToastFn,
   type Tone,
 } from "./ui";
-import { NETWORK_LABEL, QUOTA_LABEL, networkOf, networkReady } from "./networks";
+import { QUOTA_LABEL, actionText, isConnectorCall, networkOf, networkReady, targetLabel } from "./networks";
 
 export const STATUS: Record<ActionStatus, { label: string; tone: Tone }> = {
   pending: { label: "Esperando revisión", tone: "person" },
@@ -43,6 +43,7 @@ const OUTCOME: Record<string, { label: string; tone: Tone }> = {
 const TYPE_LABEL: Record<string, string> = {
   publish_post: "Publicación",
   send_message: "Mensaje de WhatsApp",
+  connector_call: "Acción de un conector",
   message_reply: "Respuesta a mensaje",
   profile_update: "Cambio de perfil",
 };
@@ -65,6 +66,7 @@ export function linkedinUrl(urn: string | undefined): string | undefined {
 
 /** Enlace a lo publicado: LinkedIn por URN; Facebook por la URL que devolvió su API. */
 export function publishedUrl(a: Action): string | undefined {
+  if (isConnectorCall(a)) return undefined;
   if (networkOf(a) === "linkedin") return linkedinUrl(a.result?.postUrn);
   const url = a.result?.url;
   return url && /^https:\/\/(www\.)?facebook\.com\/[\w./?=&-]+$/.test(url) ? url : undefined;
@@ -104,7 +106,7 @@ function WeekStrip({ actions }: { actions: Action[] }) {
             <span className="wd">{i === 0 ? "Hoy" : d.toLocaleDateString("es", { weekday: "short" })}</span>
             <span className="dn num">{d.getDate()}</span>
             {items.map(({ a, at, kind }) => (
-              <span key={a.id} className={`slot ${kind}`} title={a.payload.text}>
+              <span key={a.id} className={`slot ${kind}`} title={actionText(a)}>
                 {new Date(at).toLocaleTimeString("es", { hour: "numeric", minute: "2-digit" })}
               </span>
             ))}
@@ -146,29 +148,37 @@ export function CalendarView({ config, toast }: { config: AppConfig | null; toas
         <section className="panel sched">
           <h2>Programadas</h2>
           <ul>
-            {scheduled.map((a) => (
-              <li key={a.id}>
-                <span className="when">
-                  <CalendarClock size={15} aria-hidden="true" /> {formatWhen(a.scheduledFor ?? "")}
-                </span>
-                <p>
-                  <Pill tone="mute">{NETWORK_LABEL[networkOf(a)]}</Pill> {a.payload.text}
-                </p>
-                <div className="sched-a">
-                  {!networkReady(config, networkOf(a)) && (
-                    <small className="miss">Conecta {NETWORK_LABEL[networkOf(a)]} antes de esa hora.</small>
-                  )}
-                  <button className="btn ghost sm" onClick={() => run(() => api.unschedule(a), "Programación cancelada. La publicación volvió a Hoy.")}>
-                    Cancelar programación
-                  </button>
-                  {networkReady(config, networkOf(a)) && (
-                    <button className="btn primary sm" onClick={() => run(() => api.execute(a), `Publicada en ${NETWORK_LABEL[networkOf(a)]}`)}>
-                      <Send size={14} /> Publicar ahora
+            {scheduled.map((a) => {
+              const connector = isConnectorCall(a);
+              const ready = connector || networkReady(config, networkOf(a));
+              return (
+                <li key={a.id}>
+                  <span className="when">
+                    <CalendarClock size={15} aria-hidden="true" /> {formatWhen(a.scheduledFor ?? "")}
+                  </span>
+                  <p>
+                    <Pill tone="mute">{targetLabel(a)}</Pill> {actionText(a)}
+                  </p>
+                  <div className="sched-a">
+                    {!ready && <small className="miss">Conecta {targetLabel(a)} antes de esa hora.</small>}
+                    <button
+                      className="btn ghost sm"
+                      onClick={() => run(() => api.unschedule(a), connector ? "Programación cancelada. La acción volvió a Hoy." : "Programación cancelada. La publicación volvió a Hoy.")}
+                    >
+                      Cancelar programación
                     </button>
-                  )}
-                </div>
-              </li>
-            ))}
+                    {ready && (
+                      <button
+                        className="btn primary sm"
+                        onClick={() => run(() => api.execute(a), connector ? `Ejecutada en ${targetLabel(a)}` : `Publicada en ${targetLabel(a)}`)}
+                      >
+                        <Send size={14} /> {connector ? "Ejecutar ahora" : "Publicar ahora"}
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
@@ -196,23 +206,24 @@ export function CalendarView({ config, toast }: { config: AppConfig | null; toas
               return (
                 <li key={a.id}>
                   <div className="h-head">
-                    <Pill tone={STATUS[a.status].tone}>{STATUS[a.status].label}</Pill>
-                    <Pill tone="mute">{NETWORK_LABEL[networkOf(a)]}</Pill>
+                    <Pill tone={STATUS[a.status].tone}>{isConnectorCall(a) && a.status === "executed" ? "Ejecutada" : STATUS[a.status].label}</Pill>
+                    <Pill tone="mute">{targetLabel(a)}</Pill>
                     <small className="muted">{formatDate(a.executedAt ?? a.rejectedAt ?? a.createdAt)}</small>
-                    {a.status === "executed" && (
+                    {a.status === "executed" && !isConnectorCall(a) && (
                       <small className="verified" title={`El texto publicado coincide con el aprobado (huella ${a.payloadHash.slice(0, 12)})`}>
                         <ShieldCheck size={13} /> Verificada
                       </small>
                     )}
                   </div>
-                  <p className="post-text">{a.payload.text}</p>
+                  <p className="post-text">{actionText(a)}</p>
+                  {isConnectorCall(a) && a.result?.text && <pre className="connector-result">{a.result.text}</pre>}
                   <div className="h-meta">
                     {personName(a.approvedBy) && <small>Aprobada por {personName(a.approvedBy)}</small>}
                     {personName(a.rejectedBy) && <small>Rechazada por {personName(a.rejectedBy)}</small>}
                     {a.rejectionReason && <small>Motivo: {a.rejectionReason}</small>}
                     {url && (
                       <a className="link" href={url} target="_blank" rel="noreferrer">
-                        Ver en {NETWORK_LABEL[networkOf(a)]} <ExternalLink size={13} />
+                        Ver en {targetLabel(a)} <ExternalLink size={13} />
                       </a>
                     )}
                     {a.error && <small className="miss">{humanError(a.error)}</small>}

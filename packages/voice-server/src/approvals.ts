@@ -26,6 +26,7 @@ const TYPE_LABELS: Record<string, string> = {
   send_message: 'un mensaje de WhatsApp',
   message_reply: 'una respuesta a un mensaje',
   profile_update: 'un cambio de perfil',
+  connector_call: 'una acción de un conector',
 };
 
 const NETWORK_NAMES: Record<string, string> = {
@@ -42,6 +43,11 @@ function clip(text: string): string {
 
 /** Frase corta con el contenido de la acción, para decirla antes de aprobar. */
 export function describePending(action: Pick<PendingAction, 'type' | 'payload'>): string {
+  if (action.type === 'connector_call') {
+    // "Calendario · create_event" y sus argumentos: lo arma el código, no el modelo.
+    const summary = (action.payload as { summary?: unknown } | undefined)?.summary;
+    return `una acción de ${typeof summary === 'string' && summary.trim() ? clip(summary.replace(/\n/g, '; ')) : 'un conector'}`;
+  }
   const label = TYPE_LABELS[action.type] ?? 'una acción';
   const payload = action.payload as { text?: unknown; network?: unknown } | undefined;
   // Un mensaje ya dice "de WhatsApp"; una publicación dice en qué red sale.

@@ -99,6 +99,19 @@ export class TelegramApiError extends Error {
 
 /** Texto plano (sin parse_mode): lo que escribió el asistente no puede dar formato ni enlaces. */
 export function describeForTelegram(action: PendingAction, timeZone?: string): string {
+  const expiresAt = new Date(action.expiresAt).toLocaleString("es-CL", {
+    ...(timeZone ? { timeZone } : {}),
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+  if (action.type === "connector_call") {
+    // El resumen lo arma el código con la herramienta y sus argumentos.
+    const summary = (action.payload as { summary?: string }).summary ?? "";
+    return `Acción de un conector
+${summary.slice(0, 1500)}${summary.length > 1500 ? "…" : ""}
+
+Vence: ${expiresAt}`;
+  }
   const network = NETWORK_LABEL[networkOf(action)] ?? networkOf(action);
   const payload = action.payload as { text?: string; to?: string; imageMediaId?: string; videoMediaId?: string };
   const what =

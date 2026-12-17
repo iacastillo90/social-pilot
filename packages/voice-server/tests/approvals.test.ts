@@ -13,6 +13,10 @@ describe("aprobación desde el dispositivo", () => {
     expect(describePending({ type: "publish_post", payload: { text: "  Lanzamos   hoy " } })).toBe("una publicación: Lanzamos hoy");
     expect(describePending({ type: "profile_update", payload: { network: "LinkedIn" } })).toBe("un cambio de perfil en LinkedIn");
     expect(describePending({ type: "publish_post", payload: { text: "Hola", network: "tiktok" } })).toBe("una publicación en TikTok: Hola");
+    expect(describePending({ type: "connector_call", payload: { summary: "Calendario · create_event\ntitle: Dentista" } })).toBe(
+      "una acción de Calendario · create_event; title: Dentista",
+    );
+    expect(describePending({ type: "connector_call", payload: {} })).toBe("una acción de un conector");
     expect(describePending({ type: "send_message", payload: { text: "Llego tarde", network: "whatsapp", to: "56912345678" } })).toBe(
       "un mensaje de WhatsApp: Llego tarde",
     );

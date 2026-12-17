@@ -1,0 +1,323 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {
+  connectorToolName,
+  defaultConnectorDecision,
+  splitConnectorToolName,
+  summarizeConnectorCall,
+  type Connector,
+  type ConnectorCallPayload,
+  type ConnectorDecision,
+  type ConnectorStore,
+  type CredentialsStore,
+  type PendingAction,
+} from "@social-pilot/core";
+
+import type { ToolAnnotations, ToolCallOptions, ToolInfo, ToolProvider } from "./tools.js";
+
+/** Herramienta tal como la anuncia el servidor remoto. */
+export type RemoteTool = {
+  name: string;
+  description?: string | undefined;
+  inputSchema: Record<string, unknown>;
+  annotations?: ToolAnnotations | undefined;
+};
+
+/** Lo mínimo que el hub necesita de una sesión con un servidor MCP. */
+export interface RemoteSession {
+  listTools(options: { signal?: AbortSignal | undefined; timeoutMs: number }): Promise<RemoteTool[]>;
+  callTool(name: string, args: Record<string, unknown>, options: { signal?: AbortSignal | undefined; timeoutMs: number }): Promise<{ text: string; isError: boolean }>;
+  close(): Promise<void>;
+}
+
+export type ConnectRemote = (url: string, token: string | undefined) => Promise<RemoteSession>;
+
+/** Estado de un conector para Ajustes. */
+export type ConnectorStatus = {
+  id: string;
+  name: string;
+  url: string;
+  enabled: boolean;
+  state: "ok" | "error" | "off";
+  error?: string;
+  tools: { name: string; description: string; decision: ConnectorDecision; defaultDecision: ConnectorDecision; readOnly: boolean }[];
+};
+
+export type ConnectorHubOptions = {
+  store: ConnectorStore;
+  credentials: Pick<CredentialsStore, "connectorToken">;
+  /** Deja una llamada que escribe en la cola de aprobación (ActionService.queueConnectorCall). */
+  queue: (input: Omit<ConnectorCallPayload, "summary">) => Promise<PendingAction>;
+  connect?: ConnectRemote | undefined;
+  timeoutMs?: number | undefined;
+  /** Cuánto se reutiliza la lista de herramientas de un servidor. */
+  listTtlMs?: number | undefined;
+  now?: () => number;
+};
+
+const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+const DESCRIPTION_MAX = 1024;
+const RESULT_MAX = 20_000;
+
+type Entry = { key: string; session?: Promise<RemoteSession>; tools?: RemoteTool[]; listedAt?: number; error?: string };
+
+/** Texto legible de un resultado MCP: el texto tal cual, el resto descrito. */
+export function connectorResultText(result: { content?: unknown; structuredContent?: unknown }): string {
+  const parts: string[] = [];
+  for (const item of Array.isArray(result.content) ? result.content : []) {
+    const block = item as { type?: unknown; text?: unknown; resource?: { uri?: unknown; text?: unknown } };
+    if (block.type === "text" && typeof block.text === "string") parts.push(block.text);
+    else if (block.type === "resource" && typeof block.resource?.text === "string") parts.push(block.resource.text);
+    else if (block.type === "resource_link" || block.type === "resource") parts.push(`[recurso ${String((block as { uri?: unknown }).uri ?? block.resource?.uri ?? "")}]`);
+    else if (typeof block.type === "string") parts.push(`[${block.type}]`);
+  }
+  if (!parts.length && result.structuredContent !== undefined) parts.push(JSON.stringify(result.structuredContent));
+  const text = parts.join("\n").trim() || "(sin contenido)";
+  return text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX)}…` : text;
+}
+
+/** Sesión real con el SDK oficial por Streamable HTTP, con el token como Bearer. */
+export const connectStreamableHttp: ConnectRemote = async (url, token) => {
+  const client = new Client({ name: "social-pilot", version: "1.0.0" });
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers: token ? { Authorization: `Bearer ${token}` } : {}, redirect: "error" },
+  });
+  await client.connect(transport, { timeout: 15_000 });
+  return {
+    async listTools({ signal, timeoutMs }) {
+      const tools: RemoteTool[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 10; page += 1) {
+        const res = await client.listTools(cursor ? { cursor } : {}, { timeout: timeoutMs, ...(signal ? { signal } : {}) });
+        for (const tool of res.tools) {
+          tools.push({
+            name: tool.name,
+            description: tool.description,
+            inputSchema: tool.inputSchema as Record<string, unknown>,
+            annotations: tool.annotations as ToolAnnotations | undefined,
+          });
+        }
+        cursor = res.nextCursor;
+        if (!cursor) break;
+      }
+      return tools;
+    },
+    async callTool(name, args, { signal, timeoutMs }) {
+      const res = await client.callTool({ name, arguments: args }, undefined, { timeout: timeoutMs, ...(signal ? { signal } : {}) });
+      return { text: connectorResultText(res as { content?: unknown; structuredContent?: unknown }), isError: res.isError === true };
+    },
+    async close() {
+      await client.close();
+    },
+  };
+};
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Herramientas de los servidores MCP externos que el usuario conectó en Ajustes.
+ * Cada herramienta se publica como `<conector>__<herramienta>` con su permiso:
+ * `allow` llama al servidor, `approve` deja la llamada en la cola para que un
+ * humano la apruebe y `deny` la oculta. Todo resultado remoto es no confiable.
+ */
+export class ConnectorHub implements ToolProvider {
+  private readonly entries = new Map<string, Entry>();
+  private readonly connect: ConnectRemote;
+  private readonly timeoutMs: number;
+  private readonly listTtlMs: number;
+  private readonly now: () => number;
+
+  constructor(private readonly options: ConnectorHubOptions) {
+    this.connect = options.connect ?? connectStreamableHttp;
+    this.timeoutMs = options.timeoutMs ?? 30_000;
+    this.listTtlMs = options.listTtlMs ?? 60_000;
+    this.now = options.now ?? Date.now;
+  }
+
+  private async session(connector: Connector): Promise<{ entry: Entry; session: RemoteSession }> {
+    const token = await this.options.credentials.connectorToken(connector.id);
+    const key = `${connector.url}\n${token ?? ""}`;
+    let entry = this.entries.get(connector.id);
+    if (entry && entry.key !== key) {
+      await this.drop(connector.id);
+      entry = undefined;
+    }
+    if (!entry) {
+      entry = { key };
+      this.entries.set(connector.id, entry);
+    }
+    // Una sola conexión por conector aunque lleguen dos pedidos a la vez.
+    entry.session ??= this.connect(connector.url, token);
+    return { entry, session: await entry.session };
+  }
+
+  private async drop(id: string): Promise<void> {
+    const entry = this.entries.get(id);
+    this.entries.delete(id);
+    await entry?.session?.then((s) => s.close()).catch(() => undefined);
+  }
+
+  /** Corre `fn` con la sesión; si falla la sesión (se cayó o venció), reconecta una vez. */
+  private async withSession<T>(connector: Connector, fn: (session: RemoteSession, entry: Entry) => Promise<T>): Promise<T> {
+    try {
+      const { entry, session } = await this.session(connector);
+      return await fn(session, entry);
+    } catch (first) {
+      await this.drop(connector.id);
+      try {
+        const { entry, session } = await this.session(connector);
+        return await fn(session, entry);
+      } catch {
+        throw first;
+      }
+    }
+  }
+
+  private async remoteTools(connector: Connector, options: { signal?: AbortSignal | undefined; fresh?: boolean } = {}): Promise<RemoteTool[]> {
+    const cached = this.entries.get(connector.id);
+    if (!options.fresh && cached?.tools && cached.listedAt !== undefined && this.now() - cached.listedAt < this.listTtlMs) return cached.tools;
+    return this.withSession(connector, async (session, entry) => {
+      const tools = (await session.listTools({ signal: options.signal, timeoutMs: this.timeoutMs })).filter(
+        (t) => TOOL_NAME.test(connectorToolName(connector.id, t.name)),
+      );
+      entry.tools = tools;
+      entry.listedAt = this.now();
+      delete entry.error;
+      return tools;
+    });
+  }
+
+  private decisionFor(connector: Connector, tool: RemoteTool | undefined, name: string): ConnectorDecision {
+    return connector.tools[name] ?? defaultConnectorDecision(tool?.annotations);
+  }
+
+  private toToolInfo(connector: Connector, tool: RemoteTool, decision: ConnectorDecision): ToolInfo {
+    const base = `[${connector.name}] ${tool.description?.trim() || tool.name}`;
+    const note = decision === "approve" ? " Esta herramienta no se ejecuta en el momento: deja la llamada en la cola hasta que el usuario la apruebe." : "";
+    const description = `${base.slice(0, DESCRIPTION_MAX - note.length)}${note}`;
+    const annotations: ToolAnnotations =
+      decision === "approve"
+        ? { readOnlyHint: false, destructiveHint: false, openWorldHint: true }
+        : { ...(tool.annotations ?? {}), openWorldHint: true };
+    return { name: connectorToolName(connector.id, tool.name), description, inputSchema: tool.inputSchema, annotations };
+  }
+
+  async listTools(options: ToolCallOptions = {}): Promise<ToolInfo[]> {
+    const connectors = (await this.options.store.list()).filter((c) => c.enabled);
+    const lists = await Promise.all(
+      connectors.map(async (connector) => {
+        try {
+          const tools = await this.remoteTools(connector, { signal: options.signal });
+          return tools.flatMap((tool) => {
+            const decision = this.decisionFor(connector, tool, tool.name);
+            return decision === "deny" ? [] : [this.toToolInfo(connector, tool, decision)];
+          });
+        } catch (error) {
+          // Un servidor caído no deja al asistente sin sus herramientas propias.
+          const entry = this.entries.get(connector.id) ?? { key: "" };
+          entry.error = errorText(error);
+          this.entries.set(connector.id, entry);
+          return [];
+        }
+      }),
+    );
+    return lists.flat();
+  }
+
+  /** True si el nombre es de un conector guardado (aunque esté apagado). */
+  async owns(name: string): Promise<boolean> {
+    const split = splitConnectorToolName(name);
+    return Boolean(split && (await this.options.store.get(split.connector)));
+  }
+
+  private async resolve(name: string): Promise<{ connector: Connector; tool: string; remote: RemoteTool | undefined; decision: ConnectorDecision }> {
+    const split = splitConnectorToolName(name);
+    const connector = split ? await this.options.store.get(split.connector) : undefined;
+    if (!split || !connector) throw new Error(`No existe la herramienta ${name}.`);
+    if (!connector.enabled) throw new Error(`El conector ${connector.name} está apagado.`);
+    const remote = (await this.remoteTools(connector)).find((t) => t.name === split.tool);
+    const decision = this.decisionFor(connector, remote, split.tool);
+    if (decision === "deny") throw new Error(`La herramienta ${split.tool} de ${connector.name} no está permitida.`);
+    return { connector, tool: split.tool, remote, decision };
+  }
+
+  async callTool(name: string, args: Record<string, unknown>, options: ToolCallOptions = {}): Promise<string> {
+    const { connector, tool, decision } = await this.resolve(name);
+    if (decision === "approve") {
+      const action = await this.options.queue({ connector: connector.id, connectorName: connector.name, tool, args });
+      return [
+        `Quedó en la cola de aprobación (acción ${action.id}). No se ejecutó todavía: se ejecuta cuando el usuario la apruebe.`,
+        summarizeConnectorCall(connector.name, tool, args),
+      ].join("\n");
+    }
+    const result = await this.withSession(connector, (session) => session.callTool(tool, args, { signal: options.signal, timeoutMs: this.timeoutMs }));
+    if (result.isError) throw new Error(result.text);
+    return result.text;
+  }
+
+  /**
+   * Ejecuta una llamada que un humano ya aprobó. Revisa de nuevo que el conector
+   * siga prendido y la herramienta no se haya prohibido desde que se encoló.
+   */
+  async execute(payload: ConnectorCallPayload): Promise<{ text: string }> {
+    const connector = await this.options.store.get(payload.connector);
+    if (!connector) throw new Error(`El conector ${payload.connectorName} ya no existe.`);
+    if (!connector.enabled) throw new Error(`El conector ${connector.name} está apagado.`);
+    if (connector.tools[payload.tool] === "deny") throw new Error(`La herramienta ${payload.tool} de ${connector.name} ya no está permitida.`);
+    const result = await this.withSession(connector, (session) => session.callTool(payload.tool, payload.args, { timeoutMs: this.timeoutMs }));
+    if (result.isError) throw new Error(result.text);
+    return { text: result.text };
+  }
+
+  /** Estado de cada conector para Ajustes. `fresh` vuelve a pedir la lista. */
+  async status(options: { fresh?: boolean; only?: string } = {}): Promise<ConnectorStatus[]> {
+    const connectors = (await this.options.store.list()).filter((c) => !options.only || c.id === options.only);
+    return Promise.all(
+      connectors.map(async (connector): Promise<ConnectorStatus> => {
+        const base = { id: connector.id, name: connector.name, url: connector.url, enabled: connector.enabled };
+        if (!connector.enabled && !options.fresh) return { ...base, state: "off", tools: [] };
+        try {
+          const tools = await this.remoteTools(connector, { fresh: options.fresh ?? false });
+          return {
+            ...base,
+            state: connector.enabled ? "ok" : "off",
+            tools: tools.map((tool) => ({
+              name: tool.name,
+              description: tool.description ?? "",
+              decision: this.decisionFor(connector, tool, tool.name),
+              defaultDecision: defaultConnectorDecision(tool.annotations),
+              readOnly: tool.annotations?.readOnlyHint === true,
+            })),
+          };
+        } catch (error) {
+          return { ...base, state: "error", error: errorText(error), tools: [] };
+        }
+      }),
+    );
+  }
+
+  /** Olvida la sesión y la lista de un conector (al cambiar su URL, token o borrarlo). */
+  forget(id: string): Promise<void> {
+    return this.drop(id);
+  }
+
+  async close(): Promise<void> {
+    await Promise.all([...this.entries.keys()].map((id) => this.drop(id)));
+  }
+}
+
+/** Suma las herramientas de los conectores a las propias. Las propias tienen prioridad. */
+export function withConnectors(base: ToolProvider, hub: ConnectorHub): ToolProvider {
+  return {
+    async listTools(options) {
+      const [own, remote] = await Promise.all([base.listTools(options), hub.listTools(options)]);
+      const names = new Set(own.map((t) => t.name));
+      return [...own, ...remote.filter((t) => !names.has(t.name))];
+    },
+    async callTool(name, args, options) {
+      return (await hub.owns(name)) ? hub.callTool(name, args, options) : base.callTool(name, args, options);
+    },
+  };
+}
