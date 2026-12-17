@@ -3,6 +3,8 @@ import {
   createApprovalsStore,
   createAuditLog,
   createDeviceRegistry,
+  createLogger,
+  parseLogLevel,
   createPlanner,
   createQuotaStore,
   loadConfig,
@@ -15,6 +17,8 @@ import { loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets, VOICE_TICKET_S
 import { createVoiceServer } from './server.js';
 
 const PENDING_POLL_MS = 10_000;
+
+const logger = createLogger({ service: 'voice', level: parseLogLevel(process.env.LOG_LEVEL) });
 
 async function main(): Promise<void> {
   const config = loadVoiceServerRuntimeConfig();
@@ -72,14 +76,20 @@ async function main(): Promise<void> {
     },
     onSessionEnd: (session) => backend.endConversation(session.id),
     onMetrics: (m, session) =>
-      console.log(
-        `[voice-server] turno ${session.client}/${session.deviceId}: stt ${m.sttMs} ms (${m.sttChunks} trozos) · ` +
-          `primer texto ${m.firstTextMs ?? '-'} ms · primer audio ${m.firstAudioMs ?? '-'} ms · total ${m.totalMs} ms`,
-      ),
+      logger.info('turn metrics', {
+        client: session.client,
+        deviceId: session.deviceId,
+        sttMs: m.sttMs,
+        sttChunks: m.sttChunks,
+        firstTextMs: m.firstTextMs,
+        firstAudioMs: m.firstAudioMs,
+        totalMs: m.totalMs,
+      }),
+    logger,
   });
 
   await server.start();
-  console.log(`[voice-server] WebSocket escuchando en ws://${config.host}:${config.port} (${secrets.description})`);
+  logger.info('listening', { url: `ws://${config.host}:${config.port}`, auth: secrets.description });
 
   // Los recordatorios que vencen (los dispara el scheduler de la API) se dicen en
   // voz alta en los dispositivos conectados. Solo se reclaman si hay a quién decírselos.
@@ -91,7 +101,7 @@ async function main(): Promise<void> {
       .then(async (pending) => {
         for (const notification of pending) await server.announce(notification.id, `Recordatorio: ${notification.title}`);
       })
-      .catch((error: unknown) => console.error('[voice-server] avisos:', error instanceof Error ? error.message : error));
+      .catch((error: unknown) => logger.error('announcements failed', { error }));
   }, Math.max(1000, config.announceIntervalMs));
   announcer.unref();
   const pendingWatcher = setInterval(() => void server.refreshPending(), PENDING_POLL_MS);
@@ -101,7 +111,7 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.log(`[voice-server] ${signal}: apagando...`);
+    logger.info('shutting down', { signal });
     clearInterval(announcer);
     clearInterval(pendingWatcher);
     try {
@@ -117,6 +127,6 @@ async function main(): Promise<void> {
 }
 
 void main().catch((error: unknown) => {
-  console.error('[voice-server] Error fatal:', error instanceof Error ? error.message : error);
+  logger.error('fatal error', { error });
   process.exit(1);
 });

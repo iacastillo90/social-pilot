@@ -75,9 +75,9 @@ en una red que no controles.
 ## 5. Respaldos
 
 Todo el estado vive en el volumen `social-pilot-data` (cola, auditoría, cupos, perfil, conversaciones,
-organizador, credenciales cifradas, tokens y medios en disco). Las escrituras son atómicas, así que una
-copia en caliente es consistente archivo por archivo; para una copia exacta de todo, pará el backend unos
-segundos.
+organizador, credenciales cifradas, tokens y medios en disco). Las escrituras son atómicas y durables, así
+que una copia en caliente es consistente archivo por archivo; para una copia exacta de todo, pará el backend
+unos segundos. La auditoría rota sola (`audit.jsonl` y hasta 10 archivos `audit-*.jsonl` de 5 MiB).
 
 ```bash
 # Copia diaria (por ejemplo con cron a las 03:00)
@@ -110,17 +110,25 @@ docker compose build && docker compose up -d
 ```
 
 Antes de actualizar, hacé una copia (sección 5). `docker compose logs -f backend` muestra los errores;
-todos los servicios se reinician solos (`restart: unless-stopped`) y el backend tiene chequeo de salud.
-Un error 500 en el panel trae un `requestId`: buscalo en esos logs (`grep <requestId>`) para ver el detalle.
+todos los servicios se reinician solos (`restart: unless-stopped`). El chequeo de salud del backend usa
+`/api/ready`, que prueba leer y escribir en el volumen: un disco lleno o de solo lectura lo deja `unhealthy`.
+Los registros son una línea JSON por evento; `LOG_LEVEL=debug` en `.env` da más detalle. Un error 500 en el
+panel trae un `requestId`: buscalo en esos registros (`docker compose logs backend | grep <requestId>`).
+
+Si el servidor se cae mientras publica, al volver marca esa publicación como fallida y lo avisa en el panel.
+No la reintenta: revisá en la red si salió antes de publicarla de nuevo.
 
 Los contenedores corren sin privilegios nuevos (`no-new-privileges`), los de Node sin capacidades de Linux,
 y cada uno con tope de memoria y de procesos (ver `x-hardening` en `docker-compose.yml`). Si un servicio
 se reinicia solo por memoria (`docker compose ps` muestra `OOMKilled`), subí su `mem_limit`.
 
 Las descargas de la imagen de voz se verifican: el modelo de whisper con el SHA-1 que publica
-whisper.cpp y Piper con su SHA-256. Si cambiás `WHISPER_MODEL` o `PIPER_VERSION`, pasá el hash nuevo con
-`--build-arg WHISPER_MODEL_SHA1=…` o `--build-arg PIPER_SHA256=…`. Dependabot abre cada semana los PR de
-dependencias, acciones e imágenes base; la CI corre `pnpm audit` y frena ante un aviso nuevo.
+whisper.cpp, Piper con su SHA-256 y la voz de Piper desde un commit fijo de su repositorio, con el SHA-256
+que publica Hugging Face. Si cambiás `WHISPER_MODEL`, `PIPER_VERSION` o `PIPER_VOICE`, pasá los hashes
+nuevos con `--build-arg` (`WHISPER_MODEL_SHA1`, `PIPER_SHA256`, `PIPER_VOICE_SHA256` y
+`PIPER_VOICE_JSON_SHA256`). Dependabot abre cada semana los PR de
+dependencias, acciones e imágenes base; las versiones mayores de Node, TypeScript, ESLint y Vitest se suben a
+mano. La CI corre `pnpm audit` y frena ante un aviso nuevo.
 
 ## 7. Antes de abrirlo a uso real
 
@@ -139,7 +147,6 @@ dependencias, acciones e imágenes base; la CI corre `pnpm audit` y frena ante u
   propio servidor MinIO, que no está expuesto, así que el riesgo es bajo; el almacenamiento por defecto
   (disco) no los usa. Se revisa cuando MinIO publique una versión nueva. Están anotados uno por uno en
   `auditConfig.ignoreGhsas` de `pnpm-workspace.yaml`, así que un aviso nuevo sí frena la CI.
-- La voz de Piper (`.onnx`) se descarga de Hugging Face sin hash publicado; se fija junto con el resto en
-  la fase de datos y operación.
+
 - El token del panel se guarda en el navegador. La CSP impide cargar código ajeno, pero no uses el panel
   en un equipo compartido.

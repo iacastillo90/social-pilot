@@ -97,6 +97,11 @@ ARG PIPER_VERSION=2023.11.14-2
 # SHA-256 del binario de Piper de esa versión; cambia junto con PIPER_VERSION.
 ARG PIPER_SHA256=a50cb45f355b7af1f6d758c1b360717877ba0a398cc8cbe6d2a7a3a26e225992
 ARG PIPER_VOICE=es_AR-daniela-high
+# Commit fijo del repositorio de voces y SHA-256 de cada archivo (el del .onnx es
+# el que publica Hugging Face). Si cambiás PIPER_VOICE, pasá sus hashes también.
+ARG PIPER_VOICES_REV=614fc090ceb399b07c52e6c9e4c8cc6523a44b9f
+ARG PIPER_VOICE_SHA256=7ceb1fc0dab349418c5b54a639ae9ee595212d7c9ea422220d8419163d5cc985
+ARG PIPER_VOICE_JSON_SHA256=aedbf69647e1d754c62ecf8e0366ca5f16af3e768e3c6b5329af6eb6bde3852b
 ENV NODE_ENV=production \
     VOICE_PORT=8790 \
     VOICE_HOST=0.0.0.0 \
@@ -118,9 +123,12 @@ RUN mkdir -p /opt/piper/models \
  && tar -xzf /tmp/piper.tar.gz -C /opt \
  && rm /tmp/piper.tar.gz \
  && curl -fsSL -o "/opt/piper/models/${PIPER_VOICE}.onnx" \
-      "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_AR/daniela/high/${PIPER_VOICE}.onnx" \
+      "https://huggingface.co/rhasspy/piper-voices/resolve/${PIPER_VOICES_REV}/es/es_AR/daniela/high/${PIPER_VOICE}.onnx" \
  && curl -fsSL -o "/opt/piper/models/${PIPER_VOICE}.onnx.json" \
-      "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_AR/daniela/high/${PIPER_VOICE}.onnx.json"
+      "https://huggingface.co/rhasspy/piper-voices/resolve/${PIPER_VOICES_REV}/es/es_AR/daniela/high/${PIPER_VOICE}.onnx.json" \
+ && printf '%s  %s\n%s  %s\n' \
+      "${PIPER_VOICE_SHA256}" "/opt/piper/models/${PIPER_VOICE}.onnx" \
+      "${PIPER_VOICE_JSON_SHA256}" "/opt/piper/models/${PIPER_VOICE}.onnx.json" | sha256sum -c -
 COPY --from=prod-deps /app ./
 COPY --from=build /app/packages/core/dist packages/core/dist
 COPY --from=build /app/packages/assistant/dist packages/assistant/dist

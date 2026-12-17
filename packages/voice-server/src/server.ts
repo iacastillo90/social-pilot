@@ -1,7 +1,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import type { RawData } from 'ws';
 import { isValidConversationId, type TurnEvent } from '@social-pilot/assistant';
-import { isOriginAllowed, safeTokenEqual } from '@social-pilot/core';
+import { createLogger, isOriginAllowed, safeTokenEqual, type Logger } from '@social-pilot/core';
 
 import {
   PROTOCOL_FEATURES,
@@ -42,6 +42,8 @@ export type SpeakOptions = {
 
 export interface VoiceServerConfig {
   port: number;
+  /** Registro en JSON; por defecto uno con servicio "voice". */
+  logger?: Logger | undefined;
   host?: string;
   /** Token compartido que el dispositivo envía en el mensaje `auth`. Sin token, no se valida (solo desarrollo). */
   authToken?: string | undefined;
@@ -158,9 +160,11 @@ export class VoiceServer {
   private config: VoiceServerConfig;
   private readonly sttLimit: Semaphore;
   private heartbeat: ReturnType<typeof setInterval> | undefined;
+  private readonly logger: Logger;
 
   constructor(config: VoiceServerConfig) {
     this.config = config;
+    this.logger = config.logger ?? createLogger({ service: 'voice' });
     this.sttLimit = new Semaphore(config.maxConcurrentTranscriptions ?? VOICE_LIMITS.maxConcurrentTranscriptions);
   }
 
@@ -190,7 +194,7 @@ export class VoiceServer {
     });
 
     this.wss.on('error', (err: Error) => {
-      console.error('[VoiceServer] WebSocket error:', err.message);
+      this.logger.error('websocket server error', { error: err });
     });
 
     await new Promise<void>((resolve) => {
@@ -257,7 +261,7 @@ export class VoiceServer {
     });
 
     ws.on('error', (err: Error) => {
-      console.error('[VoiceServer] Connection error:', err.message);
+      this.logger.warn('connection error', { error: err.message });
     });
   }
 
@@ -327,7 +331,7 @@ export class VoiceServer {
     let registered: { id: string } | undefined;
     if (!dashboard && token !== undefined && this.config.verifyDeviceToken) {
       registered = await this.config.verifyDeviceToken(token, firmware).catch((error: unknown) => {
-        console.error('[VoiceServer] registro de dispositivos:', error instanceof Error ? error.message : error);
+        this.logger.error('device registry failed', { error });
         return undefined;
       });
     }
@@ -415,7 +419,7 @@ export class VoiceServer {
     try {
       snapshot = await approvals.next();
     } catch (error) {
-      console.error('[VoiceServer] cola de aprobación:', error instanceof Error ? error.message : error);
+      this.logger.error('approval queue failed', { error });
       return;
     }
     const key = `${snapshot.count}:${snapshot.action?.id ?? ''}:${snapshot.action?.payloadHash ?? ''}`;
@@ -806,7 +810,7 @@ export class VoiceServer {
     try {
       this.config.onSessionEnd?.(entry.session);
     } catch (error) {
-      console.error('[VoiceServer] onSessionEnd error:', error instanceof Error ? error.message : error);
+      this.logger.error('session end hook failed', { error });
     }
   }
 

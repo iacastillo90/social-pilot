@@ -62,14 +62,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: TEMP hashes de la voz de Piper
-        run: |
-          base=https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_AR/daniela/high
-          curl -sSI "$base/es_AR-daniela-high.onnx" | grep -i -E "^(x-linked-etag|x-repo-commit|etag):" || true
-          curl -fsSL -o v.onnx "$base/es_AR-daniela-high.onnx"
-          curl -fsSL -o v.json "$base/es_AR-daniela-high.onnx.json"
-          sha256sum v.onnx v.json
-          rm -f v.onnx v.json
       - name: Validar docker-compose.yml con todos los perfiles
         run: docker compose --profile mcp --profile voice --profile llm --profile minio config --quiet
       - uses: docker/setup-buildx-action@v3

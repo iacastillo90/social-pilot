@@ -85,14 +85,16 @@ Estados de acción: `pending`, `approved`, `rejected`, `executed`, `expired`.
 
 `packages/api` expone el mismo flujo de aprobación que el servidor MCP, más los materiales y el
 perfil. El servidor de desarrollo escucha en `:8787`; el dashboard (nginx, `:8090`) proxya `/api/`.
-Todas las rutas exigen `Authorization: Bearer <token>` (salvo `/api/health`). El token sale de
+Todas las rutas exigen `Authorization: Bearer <token>` (salvo `/api/health` y `/api/ready`). El token sale de
 `DASHBOARD_TOKEN` o, si no está, de `<storageDir>/dashboard.token`, que se genera al primer arranque.
 `DASHBOARD_AUTH=off` lo desactiva solo fuera de producción. `POST /api/media` exige además la cabecera
 `X-Social-Pilot-Client`, para que un formulario de otro sitio no pueda subir archivos.
 
 | Método y ruta | Efecto |
 | --- | --- |
-| `GET /api/config`, `GET /api/overview`, `GET /api/quota`, `GET /api/audit` | Lectura |
+| `GET /api/config`, `GET /api/overview`, `GET /api/quota` | Lectura |
+| `GET /api/audit` (`?limit=`, 1 a 5000, 500 por defecto) | Últimos eventos de la auditoría, del más nuevo al más viejo |
+| `GET /api/health`, `GET /api/ready` | Sin token. `health`: el proceso responde. `ready`: lee la cola y escribe en la carpeta de datos; 503 con `checks` si algo falla |
 | `GET /api/actions` (`?status=`, `?network=`), `POST /api/posts`, `PUT /api/actions/:id` | Cola de publicación; `POST /api/posts` acepta `network`, `imageMediaId` y `videoMediaId` |
 | `POST /api/messages` (`to`, `text`) | Mensaje de WhatsApp pendiente |
 | `GET /api/public-media/:id?exp=&sig=` | Imagen para Instagram, sin token: enlace HMAC-SHA256 de 1 h, solo `post_image` |
@@ -121,6 +123,21 @@ Perfil (`packages/core/src/profile`):
   antes/después (titular, about, skills, ubicación) que el humano aplica.
 - `POST /api/profile/cv/:mediaId` extrae texto (mammoth para DOCX, unpdf para PDF) y completa
   solo datos vacíos o venidos de un CV; nunca pisa un dato cargado a mano.
+
+Datos y operación:
+
+- La auditoría se guarda en `audit.jsonl`, una línea JSON por evento. Pasados 5 MiB se rota a
+  `audit-<fecha UTC>-<n>.jsonl` y se conservan los últimos 10 archivos. Un `audit.json` del formato anterior
+  se migra solo en la primera escritura. Una línea cortada por una caída se ignora al leer.
+- Cada archivo de datos se escribe en un temporal con `fsync`, se renombra y se hace `fsync` de la carpeta:
+  un corte de luz deja la versión vieja o la nueva. Los archivos nuevos se crean con permisos 600.
+- Una acción guarda `executingSince` al empezar a publicarse. Si sigue en `executing` 15 minutos después
+  (el servidor se cayó a mitad), la API la pasa a `failed` con un aviso y lo deja en la auditoría. No se
+  reintenta sola: puede que la red haya publicado, y el humano revisa antes de volver a intentar.
+- Las tareas periódicas (publicaciones programadas, recordatorios y la recuperación anterior) nunca
+  arrancan otra vez mientras la anterior sigue corriendo.
+- La API, la voz y el MCP por HTTP escriben registros en JSON por línea (`time`, `level`, `service`, `msg`
+  y campos). `LOG_LEVEL` elige el mínimo (`debug`, `info`, `warn`, `error`; por defecto `info`).
 
 Errores de la API:
 

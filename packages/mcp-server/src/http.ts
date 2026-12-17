@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { bearerToken, isHostAllowed, isOriginAllowed, safeTokenEqual } from "@social-pilot/core";
+import { bearerToken, createLogger, isHostAllowed, isOriginAllowed, safeTokenEqual, type Logger } from "@social-pilot/core";
 
 import { createMcpServer, type ServerDependencies } from "./index.js";
 
@@ -15,6 +15,8 @@ export type StartMcpHttpServerOptions = {
   allowedHosts?: readonly string[];
   /** Orígenes de navegador aceptados. Sin cabecera Origin la request se acepta (cliente no navegador). */
   allowedOrigins?: readonly string[];
+  /** Registro en JSON; por defecto uno con servicio "mcp-http". */
+  logger?: Logger | undefined;
 };
 
 /** Ruta sin autenticación para el healthcheck del contenedor. */
@@ -38,6 +40,7 @@ export async function startMcpHttpServer(
 ): Promise<RunningMcpHttpServer> {
   const host = options.host ?? "127.0.0.1";
   const mcpPath = options.path ?? "/mcp";
+  const logger = options.logger ?? createLogger({ service: "mcp-http" });
 
   const httpServer = createServer((request, response) => {
     void handleRequest(request, response).catch((error: unknown) => {
@@ -54,7 +57,7 @@ export async function startMcpHttpServer(
           id: null,
         }),
       );
-      console.error("[linkedin-assistant] MCP HTTP request failed", error);
+      logger.error("MCP HTTP request failed", { method: request.method, error });
     });
   });
 

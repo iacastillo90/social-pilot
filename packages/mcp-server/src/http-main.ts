@@ -14,10 +14,14 @@ import {
   createAuditLog,
   createCredentialsStore,
   createDraftLog,
+  createLogger,
   createQuotaStore,
   loadConfig,
   parseList,
+  parseLogLevel,
 } from "@social-pilot/core";
+
+const logger = createLogger({ service: "mcp-http", level: parseLogLevel(process.env.LOG_LEVEL) });
 
 import { DEFAULT_ALLOWED_HOSTS, resolveMcpHttpAuth } from "./http-auth.js";
 import { startMcpHttpServer } from "./http.js";
@@ -49,6 +53,7 @@ const running = await startMcpHttpServer(
     authToken: auth.token,
     allowedHosts: [...DEFAULT_ALLOWED_HOSTS, ...parseList(process.env.MCP_HTTP_ALLOWED_HOSTS)],
     allowedOrigins: parseList(process.env.MCP_HTTP_ALLOWED_ORIGINS),
+    logger,
   },
 );
 
@@ -62,8 +67,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 const publishing = await resolvePublisher().then(Boolean).catch(() => false);
-console.error(
-  `[social-pilot] MCP server ready on http://${running.host}:${running.port}${running.path} (publishing ${
-    publishing ? "enabled" : "disabled"
-  }, ${auth.description})`,
-);
+logger.info("listening", {
+  url: `http://${running.host}:${running.port}${running.path}`,
+  publishing: publishing ? "enabled" : "disabled",
+  auth: auth.description,
+});
