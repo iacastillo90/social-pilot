@@ -22,7 +22,7 @@
     "start:mcp:http": "pnpm build && node packages/mcp-server/dist/http-main.js"
   },
   "devDependencies": {
-    "@eslint/js": "^9.20.0",
+    "@eslint/js": "^10.0.1",
     "@types/node": "^24.0.0",
     "eslint": "^9.20.0",
     "prettier": "^3.4.0",
