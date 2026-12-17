@@ -15,7 +15,7 @@
   "dependencies": {
     "@social-pilot/assistant": "workspace:*",
     "@social-pilot/core": "workspace:*",
-    "ws": "^8.18.0"
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
