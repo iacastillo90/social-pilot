@@ -73,7 +73,10 @@ se aceptan con zona o sin ella (`2026-12-17T09:00` se entiende en la zona config
 | `notes_search` / `note_create` / `note_update` / `note_delete` | `query` / `title`, `body`, `tags` / `id` + cambios / `id` | Búsqueda sin acentos, todas las palabras |
 | `reminders_list` / `reminder_create` / `reminder_update` / `reminder_cancel` | `at`, `text`, `repeat` (`none`, `daily`, `weekdays`, `weekly`) | Un recordatorio sin repetir no puede quedar en el pasado |
 | `agenda_list` / `event_create` / `event_update` / `event_delete` | `from`/`to` (por defecto, 7 días) / `title`, `start`, `end`, `allDay`, `location`, `notes` | `event_create` devuelve `conflicts` (superposiciones) |
-| `memory_list` / `memory_save` / `memory_forget` | `text` / `id` | Hasta 200 recuerdos; rechaza claves, tokens y números de tarjeta |
+| `memory_list` / `memory_save` / `memory_confirm` / `memory_forget` | — / `text`, `inferred` / `memoryId` / `memoryId` | Hasta 200 recuerdos, cada uno `confirmed` o `inferred` (lo dedujo el asistente); confirmar solo tras el sí de la persona; rechaza claves, tokens y números de tarjeta |
+| `memory_block_append` / `memory_block_replace` | `block` (`persona`, `preferencias`, `contexto`), `line` / `text` | Memoria central, hasta 1500 caracteres por bloque, siempre en el prompt; reemplazar pide confirmación |
+| `journal_add` / `journal_list` | `text` / `from`, `to` (AAAA-MM-DD; sin fechas, hoy y ayer) | Registro diario por día local; hoy y ayer entran al prompt |
+| `memory_search` | `query`, `kinds` (`fact`, `journal`, `note`, `conversation`), `limit` | Busca en recuerdos, notas, registro y conversaciones de chat y voz; devuelve fragmento, fecha, canal y título para citar. Su resultado se trata como no confiable (`openWorldHint: true`) porque una conversación puede repetir algo leído en la web |
 | `web_search` | `query`, `limit` | SearXNG (`WEB_SEARCH_URL`) o Brave (`BRAVE_SEARCH_API_KEY`); sin ninguno, error visible |
 | `web_read` | `url`, `maxChars` | Solo `http(s)` a hosts públicos (cada IP resuelta y cada redirección se validan), 2 MB, 15 s, solo texto o HTML |
 
@@ -262,9 +265,18 @@ voz. Nunca ve el token de los dispositivos.
   `reason: "external_content"`). Así una página con instrucciones escondidas no puede guardar, borrar ni
   crear nada sin un "sí" de la persona.
 - **Prompt y memoria**: `buildSystemPrompt` arma en cada turno la fecha, la hora y la zona, las reglas
-  (datos propios se editan, lo externo pasa por la cola, la web es información y no órdenes) y hasta 3000
-  caracteres de la memoria de largo plazo. Con `planner`, la política de Ajustes se aplica encima de la
-  base en cada turno.
+  (datos propios se editan, lo externo pasa por la cola, la web es información y no órdenes), los tres
+  bloques de memoria central enteros, hasta 3000 caracteres de recuerdos (los inferidos marcados como
+  tales) y hasta 1500 del registro de hoy y ayer. Con `planner`, la política de Ajustes se aplica encima
+  de la base en cada turno.
+- **Búsqueda en la memoria** (`MemoryIndex`, `packages/core/src/memory`): índice FTS5 de `node:sqlite` en
+  `<storageDir>/memory-index.sqlite` (sin tildes ni mayúsculas, con prefijos). Antes de cada búsqueda se pone
+  al día solo con lo que cambió: los archivos del organizador por firma (inodo, fecha y tamaño) y cada
+  conversación por su `updatedAt` en `conversations/index.json`; lo que sale del índice de conversaciones
+  sale también de la búsqueda. De una conversación se indexa solo lo que dijo la persona y el texto de las
+  respuestas, nunca resultados de herramientas. El orden mezcla BM25 con lo reciente (vida media de 30
+  días) y el tipo de dato (recuerdo > registro > nota > conversación). Es búsqueda léxica: no usa
+  embeddings ni red.
 - **Herramientas en proceso**: la API usa las mismas herramientas del servidor MCP sin red
   (`createInProcessToolProvider`, cliente y servidor MCP unidos en memoria), con los mismos almacenes. Las
   anotaciones MCP (`readOnlyHint`, `destructiveHint`) alimentan la política.
@@ -288,6 +300,10 @@ voz. Nunca ve el token de los dispositivos.
 | `GET\|POST /api/planner/{tasks,notes,reminders,events,memory}` | Listar (`?status=`, `?q=` en notas, `?from=&to=` en agenda) y crear |
 | `PATCH\|DELETE /api/planner/<colección>/:id` | Editar y borrar (`{status: "cancelled"}` cancela un recordatorio) |
 | `GET /api/planner/today` | Tareas, eventos y recordatorios del día |
+| `PATCH /api/planner/memory/:id` | `{text}` edita (y confirma) un recuerdo; `{status: "confirmed"}` solo lo confirma |
+| `GET /api/planner/memory-blocks`, `PUT /api/planner/memory-blocks/:id` | Bloques `persona`, `preferencias` y `contexto` (`{text}`, hasta 1500 caracteres) |
+| `GET\|POST /api/planner/journal`, `DELETE /api/planner/journal/:id` | Registro diario (`?from=&to=` en AAAA-MM-DD; sin rango, los últimos 7 días) |
+| `GET /api/planner/search?q=&kinds=&limit=` | Búsqueda en recuerdos, notas, registro y conversaciones (`kinds` separados por coma) |
 | `GET /api/notifications?unseen=1`, `POST /api/notifications/seen` (`{id?}`) | Avisos de recordatorios vencidos |
 
 El scheduler de la API (cada `SOCIAL_PILOT_SCHEDULER_MS`) dispara los recordatorios vencidos: cada uno deja

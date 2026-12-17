@@ -81,6 +81,10 @@ Estado: **hecha**. El asistente deja de ser solo de redes: organiza el día de l
 - Herramientas MCP para todo lo anterior, más `web_search` (SearXNG propio o Brave) y `web_read`
   (lectura segura: solo hosts públicos, redirecciones validadas, tamaño y tiempo acotados).
 - Prompt general con fecha, hora y zona, y la memoria que la persona pidió guardar.
+- Memoria 2.0: tres bloques fijos siempre en contexto (persona, preferencias y contexto), recuerdos
+  confirmados o inferidos (lo inferido no se da por cierto hasta que la persona lo confirma), registro
+  diario y `memory_search` sobre recuerdos, notas, registro y conversaciones de chat y voz con SQLite FTS5,
+  para citar fecha y canal. Ideas de Letta (bloques), Mem0 (hechos inferidos) y OpenClaw (registro).
 - Recordatorios: el scheduler de la API los dispara; el dashboard avisa en pantalla (y con notificación
   del navegador) y el dispositivo de voz los dice en voz alta (`announce`).
 - Vista **Organizador** en el dashboard y tabla de permisos por herramienta en **Ajustes > Asistente**.

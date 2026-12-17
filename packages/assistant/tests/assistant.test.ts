@@ -13,7 +13,7 @@ import {
   toolTrust,
   type ToolProvider,
 } from "../src/index.js";
-import { createPlanner } from "@social-pilot/core";
+import { createPlanner, MemoryIndex } from "@social-pilot/core";
 
 import { call, scriptedLlm } from "./helpers.js";
 
@@ -90,6 +90,35 @@ describe("Assistant with persisted conversations", () => {
     expect(described.find((t) => t.name === "secret_tool")).toMatchObject({ decision: "allow", defaultDecision: "deny" });
   });
 
+  it("puts the core blocks, inferred facts and today's journal in the prompt", async () => {
+    const planner = createPlanner({ storageDir: dir, timeZone: "America/Santiago" });
+    await planner.memoryBlocks.set("contexto", "Está cerrando el proyecto social-pilot.", "user");
+    await planner.memory.add("Prefiere el té verde", "assistant", "inferred");
+    await planner.journal.add("Se decidió usar SQLite para buscar en la memoria", "assistant");
+
+    const llm = scriptedLlm([{ content: "Listo." }]);
+    const assistant = new Assistant({ llm, tools, repository, planner });
+    await assistant.respond({ channel: "chat", text: "hola" });
+    const system = llm.requests[0]?.messages[0]?.content ?? "";
+    expect(system).toContain("En qué anda ahora:\nEstá cerrando el proyecto social-pilot.");
+    expect(system).toContain("- Prefiere el té verde (inferido, confirmalo antes de darlo por cierto)");
+    expect(system).toMatch(/Registro de hoy y ayer:\n- \d{4}-\d{2}-\d{2}: Se decidió usar SQLite/);
+    expect(system).toContain("memory_search");
+  });
+
+  it("finds what was said in a saved conversation through the memory index", async () => {
+    const assistant = new Assistant({ llm: scriptedLlm([{ content: "Anotado, tu dentista es Ortúzar." }]), tools, repository });
+    await assistant.respond({ channel: "voice", text: "Mi dentista se llama Ortúzar", conversationId: "voz-contrato-1", createIfMissing: true });
+
+    const index = new MemoryIndex({ storageDir: dir });
+    try {
+      const hits = await index.search("ortuzar");
+      expect(hits.map((h) => [h.kind, h.ref, h.channel])).toEqual([["conversation", "voz-contrato-1", "voice"]]);
+    } finally {
+      index.close();
+    }
+  });
+
   it("does not save a failed turn and refuses unknown ids unless asked to create them", async () => {
     const assistant = new Assistant({ llm: scriptedLlm([]), tools, repository });
     await expect(assistant.respond({ channel: "chat", text: "hola" })).rejects.toThrow();
@@ -132,6 +161,22 @@ describe("Assistant with persisted conversations", () => {
     expect(prompt).toContain("16 de diciembre de 2026");
     expect(prompt).toContain("12:00");
     expect(prompt).toMatch(/sin markdown/);
+  });
+
+  it("keeps the newest journal lines and skips empty blocks", () => {
+    const journal = Array.from({ length: 60 }, (_, i) => ({ day: "2026-12-16", text: `Entrada número ${i} con algo de texto para ocupar lugar` }));
+    const prompt = buildSystemPrompt({
+      now: new Date("2026-12-16T15:00:00Z"),
+      timeZone: "America/Santiago",
+      channel: "chat",
+      memory: ["Vive en Santiago"],
+      blocks: [{ id: "persona", text: "  " }],
+      journal,
+    });
+    expect(prompt).not.toContain("Memoria central");
+    expect(prompt).toContain("- Vive en Santiago\n");
+    expect(prompt).toContain("Entrada número 59");
+    expect(prompt).not.toContain("Entrada número 0 ");
   });
 });
 

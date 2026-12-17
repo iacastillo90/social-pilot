@@ -83,10 +83,20 @@ export class Assistant {
     return Object.keys(overrides).length ? withOverrides(this.policy, overrides) : this.policy;
   }
 
-  private async memory(): Promise<string[]> {
-    if (!this.options.planner) return [];
-    const entries = await this.options.planner.memory.list().catch(() => []);
-    return entries.map((m) => m.text);
+  /** Lo que entra al prompt: si algo no se puede leer, el turno sigue sin eso. */
+  private async memory(): Promise<Pick<PromptContext, "memory" | "blocks" | "journal">> {
+    const planner = this.options.planner;
+    if (!planner) return {};
+    const [entries, blocks, journal] = await Promise.all([
+      planner.memory.list().catch(() => []),
+      planner.memoryBlocks.list().catch(() => []),
+      planner.journal.recent().catch(() => []),
+    ]);
+    return {
+      memory: entries.map((m) => ({ text: m.text, inferred: m.status === "inferred" })),
+      blocks: blocks.map((b) => ({ id: b.id, text: b.text })),
+      journal: journal.map((e) => ({ day: e.day, text: e.text })),
+    };
   }
 
   private async runRespond(id: string, input: RespondInput): Promise<RespondResult> {
@@ -107,7 +117,7 @@ export class Assistant {
 
     const reply = await runTurn({
       conversation,
-      systemPrompt: promptFor({ now: now(), timeZone: this.options.timeZone ?? "UTC", channel: record.channel, memory }),
+      systemPrompt: promptFor({ now: now(), timeZone: this.options.timeZone ?? "UTC", channel: record.channel, ...memory }),
       userText: input.text || (input.confirmation === "approve" ? "Sí, confirmo." : "No, cancelalo."),
       llm: this.options.llm,
       tools: visible,

@@ -318,6 +318,17 @@ export const api = {
     remove: (kind: PlannerKind, id: string) =>
       request<{ ok: boolean }>(`/planner/${kind}/${encodeURIComponent(id)}`, { method: "DELETE" }),
   },
+  memory: {
+    confirm: (id: string) =>
+      request<PlannerMemory>(`/planner/memory/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ status: "confirmed" }) }),
+    blocks: () => request<{ blocks: MemoryBlock[] }>("/planner/memory-blocks").then((r) => r.blocks),
+    setBlock: (id: MemoryBlockId, text: string) =>
+      request<MemoryBlock>(`/planner/memory-blocks/${id}`, { method: "PUT", body: JSON.stringify({ text }) }),
+    journal: () => request<{ journal: JournalEntry[] }>("/planner/journal").then((r) => r.journal),
+    addJournal: (text: string) => request<JournalEntry>("/planner/journal", { method: "POST", body: JSON.stringify({ text }) }),
+    removeJournal: (id: string) => request<{ ok: boolean }>(`/planner/journal/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    search: (q: string) => request<{ results: MemoryHit[] }>(`/planner/search?q=${encodeURIComponent(q)}`).then((r) => r.results),
+  },
   notifications: {
     unseen: () => request<{ notifications: PlannerNotification[] }>("/notifications?unseen=1").then((r) => r.notifications),
     seen: (id?: string) => request<{ updated: number }>("/notifications/seen", { method: "POST", body: JSON.stringify(id ? { id } : {}) }),
@@ -571,7 +582,27 @@ export type PlannerEvent = {
   createdAt: string;
   updatedAt: string;
 };
-export type PlannerMemory = { id: string; text: string; source: "user" | "assistant"; createdAt: string; updatedAt: string };
+export type PlannerMemory = {
+  id: string;
+  text: string;
+  source: "user" | "assistant";
+  /** `inferred`: el asistente lo dedujo y todavía no lo confirmaste. */
+  status: "confirmed" | "inferred";
+  createdAt: string;
+  updatedAt: string;
+};
+export type MemoryBlockId = "persona" | "preferencias" | "contexto";
+export type MemoryBlock = { id: MemoryBlockId; text: string; updatedBy: "user" | "assistant"; updatedAt: string };
+export type JournalEntry = { id: string; day: string; text: string; source: "user" | "assistant"; createdAt: string };
+export type MemoryHit = {
+  kind: "fact" | "journal" | "note" | "conversation";
+  ref: string;
+  excerpt: string;
+  at: string;
+  channel?: string;
+  title?: string;
+  score: number;
+};
 export type PlannerNotification = { id: string; kind: "reminder" | "system"; title: string; refId: string; createdAt: string; seenAt?: string };
 
 export type PlannerItems = {

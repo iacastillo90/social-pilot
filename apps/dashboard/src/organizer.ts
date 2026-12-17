@@ -1,5 +1,5 @@
 /** Lógica pura del Organizador: agrupar, ordenar y nombrar. Sin React. */
-import type { PlannerEvent, PlannerNotification, PlannerReminder, PlannerTask, ToolDecision } from "./api";
+import type { JournalEntry, MemoryBlockId, MemoryHit, PlannerEvent, PlannerNotification, PlannerReminder, PlannerTask, ToolDecision } from "./api";
 
 export const REPEAT_LABEL: Record<PlannerReminder["repeat"], string> = {
   none: "Una vez",
@@ -79,4 +79,53 @@ export function policyOverrides(
     if (value && value !== (tool.defaultDecision ?? "confirm")) out[tool.name] = value;
   }
   return out;
+}
+
+/* ---------- Memoria ---------- */
+
+/** Igual que MEMORY_BLOCK_MAX_CHARS del servidor. */
+export const MEMORY_BLOCK_MAX = 1500;
+
+export const BLOCK_LABEL: Record<MemoryBlockId, { title: string; hint: string }> = {
+  persona: { title: "Quién sos", hint: "Nombre, a qué te dedicás, con quién vivís…" },
+  preferencias: { title: "Cómo te gustan las cosas", hint: "Respuestas cortas, reuniones a la tarde…" },
+  contexto: { title: "En qué andás ahora", hint: "Proyectos y temas de estas semanas" },
+};
+
+const HIT_KIND: Record<MemoryHit["kind"], string> = { fact: "Recuerdo", journal: "Registro", note: "Nota", conversation: "Conversación" };
+
+/** "Conversación por voz · Dentista · 10 dic.": de dónde sale lo encontrado. */
+export function hitSource(hit: MemoryHit): string {
+  const parts = [HIT_KIND[hit.kind]];
+  if (hit.kind === "conversation" && hit.channel) parts[0] += hit.channel === "voice" ? " por voz" : " por chat";
+  if (hit.kind === "fact" && hit.channel === "inferido") parts[0] += " inferido";
+  if (hit.title) parts.push(hit.title);
+  const date = new Date(hit.at);
+  if (!Number.isNaN(date.getTime())) parts.push(date.toLocaleDateString("es", { day: "numeric", month: "short", year: "numeric" }));
+  return parts.join(" · ");
+}
+
+/** Parte el fragmento en texto y coincidencias (las coincidencias vienen entre corchetes). */
+export function highlightParts(excerpt: string): { text: string; match: boolean }[] {
+  const parts: { text: string; match: boolean }[] = [];
+  const re = /\[([^\]]+)\]/g;
+  let last = 0;
+  for (let m = re.exec(excerpt); m; m = re.exec(excerpt)) {
+    if (m.index > last) parts.push({ text: excerpt.slice(last, m.index), match: false });
+    parts.push({ text: m[1] as string, match: true });
+    last = m.index + m[0].length;
+  }
+  if (last < excerpt.length) parts.push({ text: excerpt.slice(last), match: false });
+  return parts;
+}
+
+/** Registro agrupado por día, el más reciente primero. */
+export function groupJournal(entries: JournalEntry[]): { day: string; entries: JournalEntry[] }[] {
+  const byDay = new Map<string, JournalEntry[]>();
+  for (const entry of [...entries].sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
+    const list = byDay.get(entry.day) ?? [];
+    list.push(entry);
+    byDay.set(entry.day, list);
+  }
+  return [...byDay.entries()].sort(([a], [b]) => b.localeCompare(a)).map(([day, list]) => ({ day, entries: list }));
 }

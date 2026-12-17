@@ -5,7 +5,7 @@ import { z } from "zod";
 import { loadConfig } from "../config/index.js";
 import { readJsonFile, withFileLock, writeJsonFile } from "../storage/index.js";
 import { JsonCollection, PlannerNotFoundError } from "./collection.js";
-import { addLocalDays, localWeekday, parseDateTime } from "./time.js";
+import { addLocalDays, localWeekday, parseDateTime, wallClock } from "./time.js";
 
 export { JsonCollection, PlannerNotFoundError } from "./collection.js";
 export * from "./time.js";
@@ -72,14 +72,46 @@ export const eventSchema = z.object({
 });
 export type CalendarEvent = z.infer<typeof eventSchema>;
 
+export const MEMORY_STATUSES = ["confirmed", "inferred"] as const;
+
 export const memorySchema = z.object({
   id: z.string(),
   text: z.string().min(1).max(500),
   source: z.enum(["user", "assistant"]),
+  /**
+   * `confirmed`: la persona lo dijo o lo aprobó. `inferred`: el asistente lo dedujo
+   * de la conversación y todavía no se lo confirmó; no lo da por cierto.
+   */
+  status: z.enum(MEMORY_STATUSES).default("confirmed"),
   createdAt: iso,
   updatedAt: iso,
 });
 export type MemoryEntry = z.infer<typeof memorySchema>;
+export type MemoryStatus = (typeof MEMORY_STATUSES)[number];
+
+/** Bloques fijos que siempre entran al prompt (memoria central, idea de Letta). */
+export const MEMORY_BLOCKS = ["persona", "preferencias", "contexto"] as const;
+export type MemoryBlockId = (typeof MEMORY_BLOCKS)[number];
+export const MEMORY_BLOCK_MAX_CHARS = 1500;
+
+export const memoryBlockSchema = z.object({
+  id: z.enum(MEMORY_BLOCKS),
+  text: z.string().max(MEMORY_BLOCK_MAX_CHARS),
+  updatedBy: z.enum(["user", "assistant"]),
+  updatedAt: iso,
+});
+export type MemoryBlock = z.infer<typeof memoryBlockSchema>;
+
+/** Registro del día: lo que se hizo o decidió, en una línea (idea de OpenClaw). */
+export const journalSchema = z.object({
+  id: z.string(),
+  /** Día local de la persona, AAAA-MM-DD. */
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  text: z.string().min(1).max(500),
+  source: z.enum(["user", "assistant"]),
+  createdAt: iso,
+});
+export type JournalEntry = z.infer<typeof journalSchema>;
 
 export const NOTIFICATION_CHANNELS = ["dashboard", "voice"] as const;
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
@@ -103,6 +135,8 @@ const toolDecisionsSchema = z.record(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/),
 
 /** Cuánto recuerda a largo plazo; lo que entra al prompt se corta antes. */
 export const MEMORY_MAX_ENTRIES = 200;
+/** Líneas del registro diario que se guardan; al pasarse se borran las más viejas. */
+export const JOURNAL_MAX_ENTRIES = 3000;
 
 /* ---------- Entradas ---------- */
 
@@ -173,12 +207,16 @@ function compact<T extends Record<string, unknown>>(value: T): T {
  */
 export class Planner {
   readonly timeZone: string;
+  /** Carpeta de almacenamiento (la misma de conversaciones y del índice de memoria). */
+  readonly storageDir: string;
   private readonly now: () => Date;
   private readonly taskItems: JsonCollection<Task>;
   private readonly noteItems: JsonCollection<Note>;
   private readonly reminderItems: JsonCollection<Reminder>;
   private readonly eventItems: JsonCollection<CalendarEvent>;
   private readonly memoryItems: JsonCollection<MemoryEntry>;
+  private readonly blockItems: JsonCollection<MemoryBlock>;
+  private readonly journalItems: JsonCollection<JournalEntry>;
   private readonly notificationItems: JsonCollection<PlannerNotification>;
   private readonly settingsPath: string;
 
@@ -186,12 +224,15 @@ export class Planner {
     const config = options.storageDir && options.timeZone ? undefined : loadConfig();
     const dir = options.storageDir ?? (config as ReturnType<typeof loadConfig>).storageDir;
     this.timeZone = options.timeZone ?? (config as ReturnType<typeof loadConfig>).timezone;
+    this.storageDir = dir;
     this.now = options.now ?? (() => new Date());
     this.taskItems = new JsonCollection(dir, "tasks.json", taskSchema, "tarea");
     this.noteItems = new JsonCollection(dir, "notes.json", noteSchema, "nota");
     this.reminderItems = new JsonCollection(dir, "reminders.json", reminderSchema, "recordatorio");
     this.eventItems = new JsonCollection(dir, "events.json", eventSchema, "evento");
     this.memoryItems = new JsonCollection(dir, "memory.json", memorySchema, "recuerdo", MEMORY_MAX_ENTRIES);
+    this.blockItems = new JsonCollection(dir, "memory-blocks.json", memoryBlockSchema, "bloque", MEMORY_BLOCKS.length);
+    this.journalItems = new JsonCollection(dir, "journal.json", journalSchema, "registro", JOURNAL_MAX_ENTRIES);
     this.notificationItems = new JsonCollection(dir, "notifications.json", notificationSchema, "aviso", 500);
     this.settingsPath = path.join(dir, "assistant", "settings.json");
   }
@@ -474,17 +515,87 @@ export class Planner {
 
   readonly memory = {
     list: async (): Promise<MemoryEntry[]> => (await this.memoryItems.list()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-    add: async (text: string, source: MemoryEntry["source"]): Promise<MemoryEntry> => {
+    /** Guardar dos veces lo mismo no lo duplica; si ahora viene confirmado, queda confirmado. */
+    add: async (text: string, source: MemoryEntry["source"], status: MemoryStatus = "confirmed"): Promise<MemoryEntry> => {
       const value = clean(text, "El recuerdo", 500);
       const existing = (await this.memoryItems.list()).find((m) => normalize(m.text) === normalize(value));
-      if (existing) return this.memoryItems.update(existing.id, (m) => ({ ...m, updatedAt: this.stamp() }));
+      if (existing) {
+        return this.memoryItems.update(existing.id, (m) => ({
+          ...m,
+          status: m.status === "confirmed" || status === "confirmed" ? ("confirmed" as const) : ("inferred" as const),
+          updatedAt: this.stamp(),
+        }));
+      }
       const at = this.stamp();
-      return this.memoryItems.insert({ id: JsonCollection.newId("mem"), text: value, source, createdAt: at, updatedAt: at });
+      return this.memoryItems.insert({ id: JsonCollection.newId("mem"), text: value, source, status, createdAt: at, updatedAt: at });
     },
+    /** Editarlo a mano lo confirma: la persona dijo cómo es. */
     update: (id: string, text: string) =>
-      this.memoryItems.update(id, (m) => ({ ...m, text: clean(text, "El recuerdo", 500), source: "user" as const, updatedAt: this.stamp() })),
+      this.memoryItems.update(id, (m) => ({
+        ...m,
+        text: clean(text, "El recuerdo", 500),
+        source: "user" as const,
+        status: "confirmed" as const,
+        updatedAt: this.stamp(),
+      })),
+    confirm: (id: string) => this.memoryItems.update(id, (m) => ({ ...m, status: "confirmed" as const, updatedAt: this.stamp() })),
     remove: (id: string) => this.memoryItems.remove(id),
   };
+
+  /* ---------- Bloques de memoria central ---------- */
+
+  readonly memoryBlocks = {
+    /** Los tres bloques en orden fijo; uno sin escribir vuelve vacío. */
+    list: async (): Promise<MemoryBlock[]> => {
+      const stored = new Map((await this.blockItems.list()).map((b) => [b.id, b]));
+      return MEMORY_BLOCKS.map((id) => stored.get(id) ?? { id, text: "", updatedBy: "user" as const, updatedAt: new Date(0).toISOString() });
+    },
+    set: async (id: MemoryBlockId, text: string, by: MemoryBlock["updatedBy"]): Promise<MemoryBlock> => {
+      const value = text.trim();
+      if (value.length > MEMORY_BLOCK_MAX_CHARS) {
+        throw new PlannerInputError(`El bloque ${id} supera ${MEMORY_BLOCK_MAX_CHARS} caracteres: resumilo antes de guardarlo.`);
+      }
+      const block: MemoryBlock = { id, text: value, updatedBy: by, updatedAt: this.stamp() };
+      await this.blockItems.upsert(block);
+      return block;
+    },
+    /** Suma una línea al final del bloque, sin tocar lo que ya tiene. */
+    append: async (id: MemoryBlockId, line: string, by: MemoryBlock["updatedBy"]): Promise<MemoryBlock> => {
+      const value = clean(line, "La línea", 500);
+      const current = (await this.memoryBlocks.list()).find((b) => b.id === id)?.text ?? "";
+      return this.memoryBlocks.set(id, current ? `${current}\n${value}` : value, by);
+    },
+  };
+
+  /* ---------- Registro diario ---------- */
+
+  readonly journal = {
+    add: async (text: string, source: JournalEntry["source"]): Promise<JournalEntry> =>
+      this.journalItems.insert({
+        id: JsonCollection.newId("dia"),
+        day: this.localDay(this.now()),
+        text: clean(text, "La entrada del registro", 500),
+        source,
+        createdAt: this.stamp(),
+      }),
+    /** Entradas de un rango de días locales (AAAA-MM-DD, ambos incluidos), en orden. */
+    list: async (range: { from?: string | undefined; to?: string | undefined } = {}): Promise<JournalEntry[]> =>
+      (await this.journalItems.list())
+        .filter((e) => (!range.from || e.day >= range.from) && (!range.to || e.day <= range.to))
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    /** Hoy y los días anteriores (por defecto, hoy y ayer). */
+    recent: async (days = 2): Promise<JournalEntry[]> => {
+      const today = this.now();
+      return this.journal.list({ from: this.localDay(addLocalDays(today, -(days - 1), this.timeZone)), to: this.localDay(today) });
+    },
+    remove: (id: string) => this.journalItems.remove(id),
+  };
+
+  /** AAAA-MM-DD del día local de la persona. */
+  localDay(instant: Date): string {
+    const w = wallClock(instant, this.timeZone);
+    return `${w.year}-${String(w.month).padStart(2, "0")}-${String(w.day).padStart(2, "0")}`;
+  }
 
   /* ---------- Avisos ---------- */
 

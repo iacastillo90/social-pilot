@@ -73,6 +73,32 @@ describe("assistant tools over MCP", () => {
     expect(looksSecret("Vive en Santiago")).toBe(false);
   });
 
+  it("keeps inferred facts apart until the user confirms them", async () => {
+    const { memory } = await call("memory_save", { text: "Prefiere el té verde", inferred: true });
+    expect(memory.status).toBe("inferred");
+    expect((await call("memory_list")).memories).toEqual([{ id: memory.id, text: "Prefiere el té verde", status: "inferred" }]);
+    expect((await call("memory_confirm", { memoryId: memory.id })).memory.status).toBe("confirmed");
+  });
+
+  it("writes core blocks and the journal, and finds them later", async () => {
+    await call("memory_block_append", { block: "contexto", line: "Está preparando la mudanza a Valdivia" });
+    await expect(call("memory_block_append", { block: "persona", line: "Su PIN es 1234" })).rejects.toThrow(/No guardo/);
+    const replaced = await call("memory_block_replace", { block: "contexto", text: "Mudanza a Valdivia en marzo" });
+    expect(replaced.block).toMatchObject({ id: "contexto", text: "Mudanza a Valdivia en marzo" });
+    await call("journal_add", { text: "Se reservó el camión de la mudanza" });
+    expect((await call("journal_list")).entries.map((e: { day: string }) => e.day)).toEqual(["2026-12-16"]);
+    expect((await call("journal_list", { from: "2026-12-01", to: "2026-12-10" })).entries).toEqual([]);
+
+    const found = await call("memory_search", { query: "camion mudanza" });
+    expect(found.results[0]).toMatchObject({ kind: "journal" });
+    expect((await call("memory_search", { query: "camion", kinds: ["note"] })).results).toEqual([]);
+
+    const listed = new Map((await tools.listTools()).map((t) => [t.name, t]));
+    expect(listed.get("memory_block_replace")?.annotations).toMatchObject({ destructiveHint: true });
+    // Las conversaciones pueden repetir algo leído en la web: el resultado no es confiable.
+    expect(listed.get("memory_search")?.annotations).toMatchObject({ readOnlyHint: true, openWorldHint: true });
+  });
+
   it("searches and reads public pages, and refuses private addresses", async () => {
     pages.set("http://searx.test/search", Response.json({ results: [{ title: "Receta", url: "https://recetas.example/pan", content: "Pan casero" }] }));
     pages.set("https://recetas.example/pan", new Response("<title>Pan</title><article><p>Harina y agua.</p></article>", { headers: { "content-type": "text/html" } }));

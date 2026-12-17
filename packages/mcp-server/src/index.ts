@@ -9,6 +9,7 @@ import {
   createDraftLog,
   createPersonaStore,
   createPlanner,
+  MemoryIndex,
   createQuotaStore,
   personaBrief,
   webSearchConfigFromEnv,
@@ -52,6 +53,8 @@ export type ServerDependencies = {
   planner?: Planner | undefined;
   /** Buscador web; por defecto según WEB_SEARCH_URL o BRAVE_SEARCH_API_KEY. */
   webSearch?: WebSearchConfig | undefined;
+  /** Búsqueda en la memoria; por defecto, sobre la carpeta del planner. */
+  memoryIndex?: MemoryIndex | undefined;
   /** Solo tests: fetch de la búsqueda y la lectura web. */
   webFetch?: typeof fetch | undefined;
 };
@@ -262,9 +265,11 @@ export function createMcpServer(deps?: ServerDependencies): Server {
     );
   }
 
+  const planner = deps?.planner ?? createPlanner();
   const assistantDeps: AssistantToolDeps = {
-    planner: deps?.planner ?? createPlanner(),
+    planner,
     webSearch: deps?.webSearch ?? webSearchConfigFromEnv(),
+    memoryIndex: deps?.memoryIndex ?? new MemoryIndex({ storageDir: planner.storageDir }),
     fetchImpl: deps?.webFetch,
   };
   for (const name of Object.keys(ASSISTANT_TOOLS) as AssistantToolName[]) {

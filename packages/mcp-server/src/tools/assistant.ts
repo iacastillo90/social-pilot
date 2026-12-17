@@ -3,9 +3,13 @@ import { z } from "zod";
 import {
   fetchPage,
   htmlToText,
+  MEMORY_BLOCK_MAX_CHARS,
+  MEMORY_BLOCKS,
+  MEMORY_KINDS,
   REMINDER_REPEATS,
   searchWeb,
   WebError,
+  type MemoryIndex,
   type Planner,
   type WebSearchConfig,
 } from "@social-pilot/core";
@@ -22,6 +26,8 @@ import {
 export type AssistantToolDeps = {
   planner: Planner;
   webSearch: WebSearchConfig;
+  /** Búsqueda en recuerdos, notas, registro y conversaciones. */
+  memoryIndex: MemoryIndex;
   /** Solo tests: reemplaza el fetch de búsqueda y de lectura. */
   fetchImpl?: typeof fetch | undefined;
 };
@@ -48,6 +54,12 @@ const READ: Annotations = { readOnlyHint: true, openWorldHint: false };
 const WRITE: Annotations = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 const DELETE: Annotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
 const WEB: Annotations = { readOnlyHint: true, openWorldHint: true };
+/**
+ * Lee datos de la propia persona, pero entre ellos van conversaciones donde el
+ * asistente pudo repetir algo leído en la web: el resultado se trata como no
+ * confiable, igual que una página.
+ */
+const SEARCH_OWN: Annotations = { readOnlyHint: true, openWorldHint: true };
 
 function tool<S extends z.ZodRawShape>(
   description: string,
@@ -227,17 +239,83 @@ export const ASSISTANT_TOOLS = {
   }),
 
   /* ---------- Memoria ---------- */
-  memory_list: tool("List what you remember long-term about the user.", {}, READ, async ({ planner }) => ({
-    memories: (await planner.memory.list()).map((m) => ({ id: m.id, text: m.text })),
-  })),
+  memory_list: tool(
+    "List what you remember long-term about the user. status 'inferred' means you deduced it and the user has not confirmed it yet.",
+    {},
+    READ,
+    async ({ planner }) => ({
+      memories: (await planner.memory.list()).map((m) => ({ id: m.id, text: m.text, status: m.status })),
+    }),
+  ),
   memory_save: tool(
-    "Remember a lasting fact or preference the user told you (one short sentence, e.g. 'Prefiere reuniones por la mañana'). Never save passwords, codes, card numbers or health details.",
-    { text: z.string().min(1).max(500) },
+    "Remember a lasting fact or preference (one short sentence, e.g. 'Prefiere reuniones por la mañana'). Use inferred: true when you deduced it instead of the user saying it, and tell the user you noted it so they can correct it. Never save passwords, codes, card numbers or health details.",
+    { text: z.string().min(1).max(500), inferred: z.boolean().optional().describe("true si lo dedujiste y la persona no lo dijo") },
     WRITE,
     async ({ planner }, args) => {
       if (looksSecret(args.text)) throw new Error("No guardo contraseñas, códigos ni números de tarjeta en la memoria.");
-      const memory = await planner.memory.add(args.text, "assistant");
-      return { memory: { id: memory.id, text: memory.text } };
+      const memory = await planner.memory.add(args.text, "assistant", args.inferred ? "inferred" : "confirmed");
+      return { memory: { id: memory.id, text: memory.text, status: memory.status } };
+    },
+  ),
+  memory_confirm: tool(
+    "Mark an inferred memory as confirmed, only after the user said in this conversation that it is right.",
+    { memoryId: id("el recuerdo") },
+    WRITE,
+    async ({ planner }, args) => {
+      const memory = await planner.memory.confirm(args.memoryId);
+      return { memory: { id: memory.id, text: memory.text, status: memory.status } };
+    },
+  ),
+  memory_search: tool(
+    "Search everything you know about the user: memories, notes, the daily journal and past chat and voice conversations. Use it before saying you don't remember something. Cite what you use with its date and channel (e.g. 'el 10 de diciembre, por voz').",
+    {
+      query: z.string().min(1).max(300).describe("Palabras clave, no una pregunta entera"),
+      kinds: z.array(z.enum(MEMORY_KINDS)).max(4).optional().describe("fact, journal, note o conversation; sin esto busca en todo"),
+      limit: z.number().int().min(1).max(20).optional(),
+    },
+    SEARCH_OWN,
+    async ({ memoryIndex }, args) => ({ results: await memoryIndex.search(args.query, { kinds: args.kinds, limit: args.limit }) }),
+  ),
+  memory_block_append: tool(
+    `Add one line to a core memory block that is always in your context: persona (who the user is), preferencias (how they like things) or contexto (what they are working on now). Up to ${MEMORY_BLOCK_MAX_CHARS} characters per block. Same rules as memory_save: nothing secret.`,
+    { block: z.enum(MEMORY_BLOCKS), line: z.string().min(1).max(500) },
+    WRITE,
+    async ({ planner }, args) => {
+      if (looksSecret(args.line)) throw new Error("No guardo contraseñas, códigos ni números de tarjeta en la memoria.");
+      const block = await planner.memoryBlocks.append(args.block, args.line, "assistant");
+      return { block: { id: block.id, text: block.text, chars: block.text.length } };
+    },
+  ),
+  memory_block_replace: tool(
+    "Rewrite a whole core memory block (to summarize it when it is full, or to fix something wrong). It replaces what was there, so it asks the user first.",
+    { block: z.enum(MEMORY_BLOCKS), text: z.string().max(MEMORY_BLOCK_MAX_CHARS) },
+    { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    async ({ planner }, args) => {
+      if (looksSecret(args.text)) throw new Error("No guardo contraseñas, códigos ni números de tarjeta en la memoria.");
+      const block = await planner.memoryBlocks.set(args.block, args.text, "assistant");
+      return { block: { id: block.id, text: block.text, chars: block.text.length } };
+    },
+  ),
+  journal_add: tool(
+    "Write one line in today's journal: something decided, done or agreed with the user (e.g. 'Se movió la reunión con Ana al jueves'). Not for chit-chat.",
+    { text: z.string().min(1).max(500) },
+    WRITE,
+    async ({ planner }, args) => {
+      if (looksSecret(args.text)) throw new Error("No guardo contraseñas, códigos ni números de tarjeta en el registro.");
+      const entry = await planner.journal.add(args.text, "assistant");
+      return { entry: { id: entry.id, day: entry.day, text: entry.text } };
+    },
+  ),
+  journal_list: tool(
+    "Read the daily journal between two local days (YYYY-MM-DD, both included). Without dates it returns today and yesterday.",
+    {
+      from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    },
+    READ,
+    async ({ planner }, args) => {
+      const entries = args.from || args.to ? await planner.journal.list({ from: args.from, to: args.to }) : await planner.journal.recent();
+      return { entries: entries.slice(-100).map((e) => ({ id: e.id, day: e.day, text: e.text })) };
     },
   ),
   memory_forget: tool("Forget something you remembered about the user.", { memoryId: id("el recuerdo") }, DELETE, async ({ planner }, args) => {

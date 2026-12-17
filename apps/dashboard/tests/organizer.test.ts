@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PlannerEvent, PlannerTask } from "../src/api";
-import { eventTime, freshNotifications, groupEventsByDay, groupTasks, policyOverrides } from "../src/organizer";
+import { eventTime, freshNotifications, groupEventsByDay, groupJournal, groupTasks, highlightParts, hitSource, policyOverrides } from "../src/organizer";
 
 const task = (id: string, extra: Partial<PlannerTask> = {}): PlannerTask => ({
   id,
@@ -76,5 +76,34 @@ describe("organizer helpers", () => {
         { web_search: "deny", task_delete: "confirm", note_create: "allow" },
       ),
     ).toEqual({ web_search: "deny" });
+  });
+});
+
+describe("memory helpers", () => {
+  it("says where a search hit comes from", () => {
+    const at = new Date(2026, 11, 10, 12).toISOString();
+    expect(hitSource({ kind: "conversation", ref: "c", excerpt: "", at, channel: "voice", title: "Dentista", score: 1 })).toMatch(/^Conversación por voz · Dentista · 10/);
+    expect(hitSource({ kind: "fact", ref: "m", excerpt: "", at, channel: "inferido", score: 1 })).toMatch(/^Recuerdo inferido · 10/);
+    expect(hitSource({ kind: "journal", ref: "j", excerpt: "", at: "x", score: 1 })).toBe("Registro");
+  });
+
+  it("splits the excerpt into plain text and matches", () => {
+    expect(highlightParts("Su [café] favorito es de [Martín]…")).toEqual([
+      { text: "Su ", match: false },
+      { text: "café", match: true },
+      { text: " favorito es de ", match: false },
+      { text: "Martín", match: true },
+      { text: "…", match: false },
+    ]);
+    expect(highlightParts("sin coincidencias")).toEqual([{ text: "sin coincidencias", match: false }]);
+  });
+
+  it("groups the journal by day, newest first", () => {
+    const entry = (id: string, day: string, createdAt: string) => ({ id, day, text: id, source: "user" as const, createdAt });
+    const groups = groupJournal([entry("a", "2026-12-15", "2026-12-15T12:00:00Z"), entry("b", "2026-12-16", "2026-12-16T12:00:00Z"), entry("c", "2026-12-16", "2026-12-16T15:00:00Z")]);
+    expect(groups.map((g) => [g.day, g.entries.map((e) => e.id)])).toEqual([
+      ["2026-12-16", ["c", "b"]],
+      ["2026-12-15", ["a"]],
+    ]);
   });
 });
