@@ -64,7 +64,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validar docker-compose.yml con todos los perfiles
         run: docker compose --profile mcp --profile voice --profile llm --profile minio config --quiet
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Construir backend
         uses: docker/build-push-action@v6
         with:
