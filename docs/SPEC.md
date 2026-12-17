@@ -153,7 +153,7 @@ Errores de la API:
 Publicación con imagen:
 
 - El payload aprobado guarda `imageMediaId` (referencia opaca al medio), no los bytes.
-- Al ejecutar, `withMediaImages` (`packages/api/src/index.ts`) lee los bytes del almacén y los
+- Al ejecutar, `withMediaImages` (`packages/api/src/routes/context.ts`) lee los bytes del almacén y los
   entrega al adapter, que hace `POST /rest/images?action=initializeUpload`, sube el archivo a la
   `uploadUrl` y publica con `content.media.id = urn:li:image:…` y `altText` opcional.
 - La Images API no tiene paso de finalize. El URN se puede referenciar de inmediato.

@@ -25,7 +25,16 @@ jobs:
       - run: corepack pnpm install --frozen-lockfile
       - name: Auditoría de dependencias (excepciones en pnpm-workspace.yaml)
         run: corepack pnpm audit --audit-level moderate
-      - run: corepack pnpm verify
+      - run: corepack pnpm typecheck
+      - run: corepack pnpm lint
+      - name: Pruebas con cobertura (piso en vitest.config.ts)
+        run: corepack pnpm test:coverage
+      - name: Resumen de cobertura
+        if: always()
+        run: |
+          if [ -f coverage/coverage-summary.json ]; then
+            node -e 'const t=require("./coverage/coverage-summary.json").total;console.log("| Métrica | % |\n|---|---|\n"+["lines","statements","functions","branches"].map(k=>`| ${k} | ${t[k].pct} |`).join("\n"))' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - run: corepack pnpm build
       - run: corepack pnpm --filter @social-pilot/dashboard build
       - name: Prueba de punta a punta (API y MCP reales, sin redes)

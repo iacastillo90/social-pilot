@@ -19,9 +19,9 @@
 ```
 packages/
 ├── core/          # Configuración, cupos, auditoría, cola, borradores y ActionService (reglas del flujo)
-├── adapters/      # API oficial de LinkedIn, FakeAdapter para tests, navegador desactivado
+├── adapters/      # Publicadores por API oficial (LinkedIn, Facebook, Instagram, TikTok, WhatsApp) y FakeAdapter para tests
 ├── mcp-server/    # Servidor MCP por stdio y por Streamable HTTP (dist/main.js, dist/http-main.js)
-├── api/           # API HTTP del dashboard (node:http, sin framework)
+├── api/           # API HTTP del dashboard (node:http, sin framework); cada área en src/routes
 ├── assistant/     # Núcleo del asistente: cliente LLM único (OpenAI y Anthropic, herramientas, streaming), conversaciones guardadas y política de acciones
 ├── voice-backend/ # STT (whisper.cpp) y TTS (Piper) alrededor del núcleo del asistente
 ├── voice-server/  # WebSocket de voz para el ESP32-S3 y el dashboard (protocolo v1, VAD, TTS por frase)
@@ -177,8 +177,10 @@ El adapter publica en `POST https://api.linkedin.com/rest/posts` (Posts API vers
 # Requisitos: Node.js 24+, pnpm 12 (usado a través de corepack)
 corepack pnpm install
 
-# Verificación
+# Verificación: tipos, lint con tipos y pruebas
 corepack pnpm verify
+# Pruebas con cobertura (la CI exige el piso de vitest.config.ts)
+corepack pnpm test:coverage
 
 # Prueba de punta a punta: API y MCP como procesos reales, sin credenciales ni redes
 corepack pnpm build && corepack pnpm e2e
