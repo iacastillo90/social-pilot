@@ -56,10 +56,20 @@ export const socialDraftPostInputSchema = z
 export const socialDraftPostOutputSchema = linkedinDraftPostOutputSchema.extend({ network: z.enum(POST_NETWORKS) });
 
 /** Mensaje de WhatsApp a un número en formato internacional; espera aprobación humana. */
+export const whatsappTemplateSchema = z
+  .object({
+    name: z.string().min(1).max(512).describe("Nombre de la plantilla aprobada en WhatsApp Manager"),
+    language: z.string().min(2).max(6).describe("Código del idioma aprobado, por ejemplo es o es_AR"),
+    params: z.array(z.string().min(1).max(1024)).max(20).default([]).describe("Valores de {{1}}, {{2}}… en orden"),
+  })
+  .strict();
+
+/** Texto libre (solo dentro de 24 h desde el último mensaje de la persona) o una plantilla aprobada. */
 export const whatsappDraftMessageInputSchema = z
   .object({
     to: z.string().min(8).max(20),
-    text: z.string().min(1).max(4096),
+    text: z.string().min(1).max(4096).optional(),
+    template: whatsappTemplateSchema.optional(),
   })
   .strict();
 

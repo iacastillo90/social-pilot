@@ -54,7 +54,7 @@ El servidor MCP se expone por stdio (`dist/main.js`) y por Streamable HTTP en mo
 | `linkedin_get_persona` | `{}` | `brief` (texto), `insights` (tipo, texto, fuentes), `plan` editorial | Ninguno; solo lectura del perfil formal |
 | `linkedin_draft_post` | `text` (1–3000), `visibility` (`PUBLIC` o `CONNECTIONS`) | `actionId`, `preview`, `payloadHash`, `expiresAt`, `status: "pending"` | Crea acción pendiente |
 | `social_draft_post` | `network` (`linkedin`, `facebook`, `instagram`, `tiktok`), `text` (1–5000, el servicio aplica el largo de cada red), `visibility` (default `PUBLIC`), `imageMediaId`, `videoMediaId` | lo mismo más `network` | Crea acción pendiente; Instagram exige imagen y TikTok video |
-| `whatsapp_draft_message` | `to` (número internacional), `text` (1–4096) | `actionId`, `to` normalizado, `preview`, `payloadHash`, `expiresAt`, `status: "pending"` | Crea acción pendiente de tipo `send_message` |
+| `whatsapp_draft_message` | `to` (número internacional) y `text` (1–4096) o `template` (`name`, `language`, `params`) | `actionId`, `to` normalizado, `preview`, `payloadHash`, `expiresAt`, `status: "pending"` | Crea acción pendiente de tipo `send_message` |
 | `linkedin_draft_message_reply` | `threadId`, `message`, `tone` opcional | `draft`, aviso de aplicación manual | Ninguno; devuelve texto |
 | `linkedin_draft_profile_update` | `section`, `proposedText`, `rationale` opcional | `draft`, aviso de aplicación manual | Ninguno; devuelve texto |
 | `linkedin_list_pending_actions` | `status` opcional | lista de acciones con id, tipo, red, estado y fechas | Ninguno; solo lectura |
@@ -323,6 +323,14 @@ ejecución con cupo y auditoría. Solo APIs oficiales. Las credenciales se guard
 **Ajustes > Conexiones** o se leen del entorno (`.env.example`); sin ellas la red queda "sin conectar" y lo
 aprobado espera.
 
+- **Vencimiento de tokens** (`packages/core/src/credentials/expiry.ts`): cada red tiene un campo `tokenExpiresAt`
+  de tipo `date` (AAAA-MM-DD o ISO 8601; se rechaza al guardar si no es una fecha real). LinkedIn guarda también
+  `refreshTokenExpiresAt` y, con refresh token, cuenta esa fecha. OAuth y cada renovación los completan a partir
+  de `expires_in`. `GET /api/settings` devuelve `tokens` (estado `ok`, `expiring` con menos de 7 días o
+  `expired`). El trabajo periódico `token-expiry` de la API revisa cada hora y deja una notificación
+  `kind: "system"` con clave `token:<red>:<etapa>:<fecha>`, así cada etapa (`soon`, `last-day`, `expired`) avisa
+  una sola vez. La voz lee solo la primera frase y remite al panel.
+
 - **Payload**: las publicaciones guardan `network` (salvo LinkedIn, para que sus hashes no cambien) y
   `videoMediaId` si hay video. Los mensajes son acciones `send_message` con `{ network: "whatsapp", to, text }`
   y el número normalizado a 8–15 dígitos.
@@ -339,9 +347,14 @@ aprobado espera.
   - TikTok: Direct Post (`/v2/post/publish/video/init/` y subida en un bloque de hasta 64 MB). Renueva el
     token con el refresh token ante un 401 y guarda el nuevo. Mientras TikTok no audite la app solo puede
     publicar privado: `TIKTOK_PRIVACY=SELF_ONLY`.
-  - WhatsApp: Cloud API `/{phone-number-id}/messages`, tipo `text`. Fuera de la ventana de 24 h desde el
-    último mensaje de la persona, WhatsApp exige plantillas aprobadas y cobra por conversación. No se usa
-    el protocolo de WhatsApp Web (va contra sus términos).
+  - WhatsApp: Cloud API `/{phone-number-id}/messages`, tipo `text` o `template`. Fuera de la ventana de
+    24 h desde el último mensaje de la persona, WhatsApp exige plantillas aprobadas y cobra por conversación.
+    El payload puede llevar `template: { name, language, params }`; entonces `text` es la vista previa
+    (`Plantilla <nombre> (<idioma>): valor · valor`) que ve quien aprueba, y lo que se envía es la plantilla,
+    con `params` como valores de `{{1}}`, `{{2}}`… del cuerpo. El nombre va en minúsculas, números y guiones
+    bajos; el idioma como `es` o `es_AR`; cada valor sin saltos de línea. Si el texto libre falla por la
+    ventana (código 131047) o la plantilla no existe en ese idioma (códigos 132xxx), el error dice qué hacer.
+    No se usa el protocolo de WhatsApp Web (va contra sus términos).
 - **Telegram** (`packages/api/src/telegram.ts`): no publica. Con `TELEGRAM_BOT_TOKEN`,
   `TELEGRAM_ALLOWED_CHAT_IDS` y `TELEGRAM_ALLOWED_USER_IDS` (las dos listas son obligatorias) el bot avisa
   cada acción pendiente en texto plano con botones Aprobar y Rechazar. Una pulsación cuenta solo si viene de

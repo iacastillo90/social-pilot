@@ -51,8 +51,8 @@ make -C firmware/esp32/test/host
 ## Primer uso
 
 1. En el dashboard, **Ajustes > Dispositivos > Agregar**. Copiá el token: se muestra una sola vez.
-2. Encendé el equipo. Sin configuración, el LED respira en violeta y aparece la red abierta
-   `SocialPilot-XXXX`. Conectate desde el celular y abrí `http://192.168.4.1`.
+2. Encendé el equipo. Sin configuración, el LED respira en violeta y aparece la red
+   `SocialPilot-XXXX` (abierta, salvo que configures `SP_PORTAL_PASSWORD`; ver [SEGURIDAD.md](SEGURIDAD.md)). Conectate desde el celular y abrí `http://192.168.4.1`.
 3. Cargá el Wi-Fi, el servidor de voz (`ws://IP-DEL-SERVIDOR:8790`, o `wss://...` detrás de un proxy
    con TLS) y el token. La URL de actualización es opcional. Al guardar, el equipo reinicia.
 4. Cuando el LED queda azul tenue, decí **"Hi ESP"** o apretá **Aprobar** y hablá.
@@ -96,6 +96,9 @@ Si la versión es mayor que la instalada (`PROJECT_VER` en `CMakeLists.txt`), la
 instala en la otra partición y reinicia. La versión nueva se confirma cuando se autentica con el
 servidor; si se reinicia antes, vuelve sola a la anterior. Solo acepta `https`.
 
+Para que solo acepte imágenes firmadas con tu clave, compilá con `sdkconfig.signed`; los pasos,
+el portal con contraseña y el cifrado de flash y NVS están en [SEGURIDAD.md](SEGURIDAD.md).
+
 ## Qué falta probar en el hardware
 
 Esto compila en CI, pero no se probó en un equipo real. Hay que verificar:
@@ -109,6 +112,9 @@ Esto compila en CI, pero no se probó en un equipo real. Hay que verificar:
 - **Reconexión**: cortar el Wi-Fi o reiniciar el servidor y ver que vuelve solo.
 - **Aprobación con el botón**: crear un borrador de publicación y aprobarlo manteniendo Aprobar.
 - **OTA**: publicar un manifiesto con una versión mayor y ver que actualiza y confirma.
+- **OTA firmada**: con `sdkconfig.signed`, que acepte una imagen firmada y rechace una sin firmar o con otra clave.
+- **Portal con contraseña**: que el celular se conecte a la red del portal con `SP_PORTAL_PASSWORD`.
+- **Cifrado de flash y NVS**: en modo development y en un equipo de repuesto, siguiendo SEGURIDAD.md.
 - **Memoria**: que no haya reinicios por falta de RAM con conversaciones largas (`idf.py monitor`).
 
 ## Estructura
@@ -121,5 +127,6 @@ Esto compila en CI, pero no se probó en un equipo real. Hay que verificar:
 | `main/portal.c` | Portal de configuración (red abierta + formulario) |
 | `main/net.c`, `main/config_store.c` | Wi-Fi y configuración en NVS |
 | `main/ui.c` | LEDs y botones |
-| `main/ota.c` | Actualización por Wi-Fi con vuelta atrás |
+| `main/ota.c` | Actualización por Wi-Fi con vuelta atrás y firma opcional |
+| `sdkconfig.signed`, `SEGURIDAD.md` | Actualizaciones firmadas y guía de cifrado |
 | `main/proto.c` | Lógica pura (se prueba en la PC con `test/host`) |

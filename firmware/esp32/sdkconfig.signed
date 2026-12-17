@@ -1,0 +1,11 @@
+# Actualizaciones firmadas: se suma a sdkconfig.defaults con
+#   idf.py -B build-firmado -DSDKCONFIG=build-firmado/sdkconfig \
+#     -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.signed" build
+# La app solo instala por OTA imágenes firmadas con la misma clave que la que corre.
+# No activa Secure Boot ni quema eFuses: se puede volver atrás grabando por cable.
+# La clave privada NO va en el repo: secure/ está en .gitignore. Ver SEGURIDAD.md.
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y
+CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y
+CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y
+CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES=y
+CONFIG_SECURE_BOOT_SIGNING_KEY="secure/firma_ota.pem"

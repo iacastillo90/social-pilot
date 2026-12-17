@@ -9,7 +9,16 @@ export type CredentialField = {
   secret: boolean;
   placeholder?: string;
   help?: string;
+  /** `date`: fecha AAAA-MM-DD o ISO 8601; se valida al guardar. */
+  type?: "date";
 };
+
+/** Fecha en que vence el token, para avisar antes de que una publicación falle. */
+export const TOKEN_EXPIRY_FIELD = "tokenExpiresAt";
+
+function expiryField(help: string): CredentialField {
+  return { key: TOKEN_EXPIRY_FIELD, label: "Vence el token", secret: false, type: "date", placeholder: "2027-02-15", help };
+}
 
 export type NetworkId = "linkedin" | "facebook" | "instagram" | "whatsapp" | "tiktok";
 
@@ -34,6 +43,14 @@ export const NETWORKS: NetworkDefinition[] = [
       { key: "accessToken", label: "Access token", secret: true, help: "Se completa solo al usar Conectar con LinkedIn" },
       { key: "refreshToken", label: "Refresh token", secret: true },
       { key: "authorUrn", label: "URN del autor", secret: false, placeholder: "urn:li:person:…", help: "Opcional: se obtiene del token" },
+      expiryField("Se completa solo al usar Conectar con LinkedIn"),
+      {
+        key: "refreshTokenExpiresAt",
+        label: "Vence el refresh token",
+        secret: false,
+        type: "date",
+        help: "Se completa solo al conectar. Mientras no venza, el token de acceso se renueva solo",
+      },
     ],
   },
   {
@@ -46,6 +63,7 @@ export const NETWORKS: NetworkDefinition[] = [
       { key: "appSecret", label: "App Secret", secret: true },
       { key: "pageId", label: "ID de la página", secret: false },
       { key: "pageAccessToken", label: "Token de la página", secret: true },
+      expiryField("Opcional. Un token de página de larga duración no vence; uno de usuario dura unos 60 días"),
     ],
   },
   {
@@ -56,6 +74,7 @@ export const NETWORKS: NetworkDefinition[] = [
     fields: [
       { key: "igUserId", label: "ID de usuario de Instagram", secret: false },
       { key: "accessToken", label: "Access token", secret: true },
+      expiryField("Opcional. Un token de larga duración dura unos 60 días"),
     ],
   },
   {
@@ -67,6 +86,7 @@ export const NETWORKS: NetworkDefinition[] = [
       { key: "phoneNumberId", label: "Phone number ID", secret: false },
       { key: "businessAccountId", label: "Business account ID", secret: false, help: "Opcional: no se usa para enviar" },
       { key: "accessToken", label: "Access token", secret: true },
+      expiryField("Opcional. El token de un usuario del sistema puede no vencer"),
     ],
   },
   {
@@ -79,6 +99,7 @@ export const NETWORKS: NetworkDefinition[] = [
       { key: "clientSecret", label: "Client secret", secret: true },
       { key: "accessToken", label: "Access token", secret: true },
       { key: "refreshToken", label: "Refresh token", secret: true },
+      expiryField("Opcional. Fecha en que vence el refresh token (TikTok lo da al autorizar, unos 365 días)"),
     ],
   },
 ];

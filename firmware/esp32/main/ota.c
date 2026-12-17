@@ -13,8 +13,17 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "proto.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "ota";
+
+/* Con sdkconfig.signed, esp_https_ota rechaza una imagen que no esté firmada con la
+ * misma clave que la app que corre (ESP_ERR_OTA_VALIDATE_FAILED). */
+#if defined(CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT) || defined(CONFIG_SECURE_BOOT)
+#define SP_OTA_SIGNED 1
+#else
+#define SP_OTA_SIGNED 0
+#endif
 
 #define MANIFEST_MAX 1024
 #define FIRST_CHECK_MS (60 * 1000)
@@ -88,7 +97,11 @@ static void check_once(void)
             vTaskDelay(pdMS_TO_TICKS(500));
             esp_restart();
         }
-        ESP_LOGE(TAG, "Falló la actualización: %s", esp_err_to_name(err));
+        if (err == ESP_ERR_OTA_VALIDATE_FAILED && SP_OTA_SIGNED) {
+            ESP_LOGE(TAG, "La imagen no está firmada con la clave de este equipo: no se instala");
+        } else {
+            ESP_LOGE(TAG, "Falló la actualización: %s", esp_err_to_name(err));
+        }
     }
     cJSON_Delete(m);
 }
@@ -108,6 +121,9 @@ esp_err_t sp_ota_start(const char *manifest_url)
     if (!manifest_url || !manifest_url[0]) return ESP_OK; /* sin OTA configurada */
     if (!is_https(manifest_url)) return ESP_ERR_INVALID_ARG;
     strlcpy(s_manifest_url, manifest_url, sizeof s_manifest_url);
+    if (!SP_OTA_SIGNED) {
+        ESP_LOGW(TAG, "OTA sin firma: compilá con sdkconfig.signed para aceptar solo imágenes firmadas");
+    }
     return xTaskCreate(ota_task, "ota", 8 * 1024, NULL, 3, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
 

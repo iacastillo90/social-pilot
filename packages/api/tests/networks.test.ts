@@ -124,6 +124,13 @@ describe("otras redes en la API", () => {
     expect(res.status).toBe(201);
     expect(await res.json()).toMatchObject({ type: "send_message", network: "whatsapp", status: "pending", payload: { to: "56912345678" } });
     expect((await post("/api/messages", { to: "teléfono-x", text: "Hola" })).status).toBe(400);
+
+    const template = await post("/api/messages", { to: "56912345678", template: { name: "recordatorio_cita", language: "es", params: ["10:30"] } });
+    expect(template.status).toBe(201);
+    expect(await template.json()).toMatchObject({
+      payload: { text: "Plantilla recordatorio_cita (es): 10:30", template: { name: "recordatorio_cita", language: "es", params: ["10:30"] } },
+    });
+    expect((await post("/api/messages", { to: "56912345678" })).status).toBe(400);
   });
 
   it("sirve una imagen solo con un enlace firmado y vigente, sin token", async () => {

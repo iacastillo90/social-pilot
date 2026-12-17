@@ -1,4 +1,4 @@
-import type { CredentialsStore, MessagePayload, NetworkPublisher, PostVisibility, SocialNetwork } from "@social-pilot/core";
+import { expiryFrom, type CredentialsStore, type MessagePayload, type NetworkPublisher, type PostVisibility, type SocialNetwork } from "@social-pilot/core";
 
 import { createFacebookPublisher } from "./facebook.js";
 import { createInstagramPublisher } from "./instagram.js";
@@ -111,9 +111,12 @@ export function createNetworkPublisherResolver(options: NetworkResolverOptions) 
         fetchFn,
         ...(options.baseUrls?.tiktok ? { baseUrl: options.baseUrls.tiktok } : {}),
         onTokenRefresh: async (tokens) => {
+          // En TikTok la fecha que importa es la del refresh token: el de acceso dura un día y se renueva solo.
+          const tokenExpiresAt = expiryFrom(Date.now(), tokens.refreshExpiresIn);
           await options.credentials.updateNetwork("tiktok", {
             accessToken: tokens.accessToken,
             ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
+            ...(tokenExpiresAt ? { tokenExpiresAt } : {}),
           });
         },
       });
@@ -142,7 +145,7 @@ export function createNetworkPublisherResolver(options: NetworkResolverOptions) 
       async publish(payload) {
         const message = payload as MessagePayload;
         if (message.network !== "whatsapp") throw new Error("Not a WhatsApp message");
-        return wa.send({ to: message.to, text: message.text });
+        return wa.send({ to: message.to, text: message.text, ...(message.template ? { template: message.template } : {}) });
       },
     };
   };

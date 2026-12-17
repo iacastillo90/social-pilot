@@ -3,10 +3,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { loadConfig } from "../config/index.js";
+import { ValidationError } from "../errors.js";
 import { readJsonFile, withFileLock, writeJsonFile } from "../storage/index.js";
 import { LLM_FIELDS, NETWORKS, networkDefinition, type CredentialField, type NetworkId } from "./providers.js";
 
 export * from "./providers.js";
+export * from "./expiry.js";
 
 export type CredentialValues = Record<string, string>;
 
@@ -111,8 +113,19 @@ function maskGroup(fields: CredentialField[], values: CredentialValues | undefin
   return out;
 }
 
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2})?)?$/;
+
+/** Fecha de un campo `date`: AAAA-MM-DD o ISO 8601 completo, y que exista en el calendario. */
+export function isValidCredentialDate(value: string): boolean {
+  if (!DATE_PATTERN.test(value)) return false;
+  const time = Date.parse(value);
+  if (Number.isNaN(time)) return false;
+  return value.length !== 10 || new Date(time).toISOString().slice(0, 10) === value;
+}
+
 function applyPatch(fields: CredentialField[], current: CredentialValues | undefined, patch: CredentialPatch): CredentialValues {
   const allowed = new Set(fields.map((f) => f.key));
+  const dates = new Map(fields.filter((f) => f.type === "date").map((f) => [f.key, f.label]));
   const next: CredentialValues = { ...(current ?? {}) };
   for (const [key, value] of Object.entries(patch)) {
     if (!allowed.has(key)) {
@@ -122,6 +135,9 @@ function applyPatch(fields: CredentialField[], current: CredentialValues | undef
     if (value === null || value.trim() === "") {
       delete next[key];
     } else {
+      if (dates.has(key) && !isValidCredentialDate(value.trim())) {
+        throw new ValidationError(`La fecha de "${dates.get(key) ?? key}" no es válida: usa AAAA-MM-DD.`);
+      }
       next[key] = value.trim();
     }
   }

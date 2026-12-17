@@ -20,6 +20,7 @@ import {
 
 import { ConversationRepository } from "@social-pilot/assistant";
 
+import { createTokenExpiryCheck } from "./token-expiry.js";
 import { describeDashboardAuth, resolveDashboardAuth } from "./auth.js";
 import {
   createApiServer,
@@ -116,6 +117,8 @@ const recoverInterrupted = async () => {
   for (const action of recovered) logger.warn("publication interrupted, marked as failed", { actionId: action.id });
 };
 
+const checkTokenExpiry = createTokenExpiryCheck({ credentials, notify: planner.notifications.notify });
+
 const SCHEDULER_MS = Number(process.env.SOCIAL_PILOT_SCHEDULER_MS ?? 30000);
 const periodic = startPeriodic(
   [
@@ -136,6 +139,14 @@ const periodic = startPeriodic(
       },
     },
     { name: "interrupted-posts", run: recoverInterrupted },
+    {
+      // Tokens de redes que vencen pronto: un aviso antes de que falle una publicación.
+      name: "token-expiry",
+      run: async () => {
+        const warned = await checkTokenExpiry();
+        if (warned.length) logger.warn("network tokens expiring", { networks: warned.map((s) => s.network) });
+      },
+    },
   ],
   SCHEDULER_MS,
   logger,

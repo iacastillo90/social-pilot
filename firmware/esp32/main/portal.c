@@ -14,6 +14,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "proto.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "portal";
 
@@ -107,7 +108,15 @@ esp_err_t sp_portal_run(void)
     ap.ap.ssid_len = (uint8_t)n;
     ap.ap.channel = 6;
     ap.ap.max_connection = 2;
-    ap.ap.authmode = WIFI_AUTH_OPEN;
+    /* Con contraseña, el token y la clave del Wi-Fi no viajan por una red abierta. */
+    const char *portal_pass = CONFIG_SP_PORTAL_PASSWORD;
+    if (strlen(portal_pass) >= 8) {
+        strlcpy((char *)ap.ap.password, portal_pass, sizeof ap.ap.password);
+        ap.ap.authmode = WIFI_AUTH_WPA2_PSK;
+    } else {
+        if (portal_pass[0]) ESP_LOGW(TAG, "SP_PORTAL_PASSWORD tiene menos de 8 caracteres: la red queda abierta");
+        ap.ap.authmode = WIFI_AUTH_OPEN;
+    }
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap));
     ESP_ERROR_CHECK(esp_wifi_start());

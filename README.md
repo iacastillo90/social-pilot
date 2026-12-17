@@ -114,8 +114,9 @@ O por HTTP (Streamable HTTP, stateless), apuntando el cliente a `http://localhos
 En **Ajustes** puedes cargar:
 
 - **Asistente** (modelo de lenguaje): proveedor (FreeLLMAPI local, OpenAI, Anthropic, Gemini, OpenRouter u otro compatible con OpenAI), URL base, modelo y API key, con un botón para probar la conexión. FreeLLMAPI pide su API key unificada (`freellmapi-…`, se copia de su propio dashboard). La misma configuración la usan el dashboard y el backend de voz.
-- **LinkedIn** (pestaña Conexiones): Client ID y Client Secret de tu app en **Configuración avanzada**, y el botón **Conectar LinkedIn** (OAuth). Registra en tu app la URL de redirección que muestra la vista (`<PUBLIC_URL>/api/oauth/linkedin/callback`). El token obtenido se usa para publicar y, si se renueva, se guarda solo.
-- **Facebook, Instagram, WhatsApp y TikTok** (desplegable **Pronto**): los campos de sus APIs oficiales quedan listos para guardar; se usarán cuando se active cada red.
+- **LinkedIn** (pestaña Conexiones): Client ID y Client Secret de tu app en **Configuración avanzada**, y el botón **Conectar LinkedIn** (OAuth). Registra en tu app la URL de redirección que muestra la vista (`<PUBLIC_URL>/api/oauth/linkedin/callback`). El token obtenido se usa para publicar y, si se renueva, se guarda solo, junto con la fecha en que vence.
+- **Facebook, Instagram, WhatsApp y TikTok** (desplegable **Otras redes**): los campos de sus APIs oficiales, más un campo opcional **Vence el token**.
+- **Vencimiento de tokens**: con una fecha guardada (LinkedIn y TikTok la completan solos al renovar), la API revisa cada hora y deja un aviso en el panel y en la voz 7 días antes, el último día y al vencer. La vista de Conexiones marca la red y dice cómo renovarla.
 
 ## Cómo se usa el dashboard
 
@@ -151,7 +152,7 @@ corepack pnpm start:mcp:http   # servidor MCP por Streamable HTTP en http://127.
 | Facebook | ✅ Graph API | Página de Facebook, texto o texto con imagen. Credenciales en Ajustes > Conexiones o `FACEBOOK_*`. |
 | Instagram | ✅ Graph API | Cuenta profesional, imagen obligatoria. Meta descarga la imagen de un enlace firmado de 1 h: requiere `PUBLIC_URL` https. |
 | TikTok | ✅ Content Posting API | Video hasta 64 MB. Sin auditoría de TikTok solo publica privado (`TIKTOK_PRIVACY=SELF_ONLY`). |
-| WhatsApp | ✅ Cloud API oficial | Mensajes de texto con aprobación. Fuera de 24 h exige plantillas y cobra por conversación. El adapter de Evolution API (Baileys, no oficial) queda **experimental** y no se usa. |
+| WhatsApp | ✅ Cloud API oficial | Mensajes de texto o con plantilla aprobada, siempre con aprobación. Fuera de 24 h exige plantilla (en Hoy, **Usar una plantilla aprobada**) y cobra por conversación. El adapter de Evolution API (Baileys, no oficial) queda **experimental** y no se usa. |
 | Telegram | ✅ Bot API | No publica: aprueba o rechaza lo pendiente con botones. Solo usuarios y chats permitidos. |
 
 Las redes nuevas se probaron con APIs simuladas; la primera prueba real necesita credenciales propias (ver `docs/SPEC.md`, sección 5).

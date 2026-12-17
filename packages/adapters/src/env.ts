@@ -1,4 +1,4 @@
-import type { CredentialsStore } from "@social-pilot/core";
+import { expiryFrom, type CredentialsStore } from "@social-pilot/core";
 
 import type { OfficialApiAdapter } from "./interfaces.js";
 import { OfficialApiAdapterImpl } from "./official-api/index.js";
@@ -41,9 +41,14 @@ export function createPublisherResolver(
       ...(stored.authorUrn ? { authorUrn: stored.authorUrn } : {}),
       ...(env.LINKEDIN_API_VERSION ? { apiVersion: env.LINKEDIN_API_VERSION } : {}),
       onTokenRefresh: async (tokens) => {
+        const now = Date.now();
+        const tokenExpiresAt = expiryFrom(now, tokens.expiresIn);
+        const refreshTokenExpiresAt = expiryFrom(now, tokens.refreshExpiresIn);
         await credentials.updateNetwork("linkedin", {
           accessToken: tokens.accessToken,
           ...(tokens.refreshToken ? { refreshToken: tokens.refreshToken } : {}),
+          ...(tokenExpiresAt ? { tokenExpiresAt } : {}),
+          ...(refreshTokenExpiresAt ? { refreshTokenExpiresAt } : {}),
         });
       },
     });

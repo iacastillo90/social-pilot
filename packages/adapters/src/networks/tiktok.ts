@@ -13,7 +13,8 @@ export type TikTokConfig = {
   fetchFn?: typeof fetch;
   baseUrl?: string;
   /** Se llama cuando el token se renueva, para guardarlo. */
-  onTokenRefresh?: (tokens: { accessToken: string; refreshToken?: string }) => Promise<void> | void;
+  /** `refreshExpiresIn` en segundos: cuánto dura el refresh token nuevo. */
+  onTokenRefresh?: (tokens: { accessToken: string; refreshToken?: string; refreshExpiresIn?: number }) => Promise<void> | void;
 };
 
 /** Hasta 64 MB TikTok acepta el video en un solo trozo. */
@@ -42,11 +43,15 @@ export function createTikTokPublisher(config: TikTokConfig) {
       }).toString(),
     });
     if (!res.ok) throw new NetworkApiError("TikTok", res.status, await errorDetail(res));
-    const body = (await res.json()) as { access_token?: string; refresh_token?: string };
+    const body = (await res.json()) as { access_token?: string; refresh_token?: string; refresh_expires_in?: number };
     if (!body.access_token) throw new Error("TikTok no devolvió un token nuevo");
     accessToken = body.access_token;
     if (body.refresh_token) refreshToken = body.refresh_token;
-    await config.onTokenRefresh?.({ accessToken, ...(body.refresh_token ? { refreshToken: body.refresh_token } : {}) });
+    await config.onTokenRefresh?.({
+      accessToken,
+      ...(body.refresh_token ? { refreshToken: body.refresh_token } : {}),
+      ...(typeof body.refresh_expires_in === "number" ? { refreshExpiresIn: body.refresh_expires_in } : {}),
+    });
     return true;
   }
 

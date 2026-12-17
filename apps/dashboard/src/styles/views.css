@@ -88,6 +88,9 @@ textarea:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3p
 .draft-form { display: grid; gap: 10px }
 .draft-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap }
 .draft-row .btn { margin-left: auto }
+.draft-check { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--ink-2) }
+.draft-template { display: grid; gap: 6px }
+.draft-template label { font-size: var(--fs-sm); color: var(--ink-2) }
 .queue-list { display: grid; gap: 16px }
 .post-card {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-1);

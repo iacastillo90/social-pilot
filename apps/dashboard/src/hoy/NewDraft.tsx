@@ -7,10 +7,22 @@ import type { ToastFn } from "../ui";
 
 type DraftTarget = PostNetwork | "whatsapp";
 
+/** Un valor por línea, sin líneas vacías. */
+export function templateLines(raw: string): string[] {
+  return raw
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
 export function NewDraft({ config, onCreated, onClose, toast }: { config: AppConfig | null; onCreated: () => void; onClose: () => void; toast: ToastFn }) {
   const [target, setTarget] = useState<DraftTarget>("linkedin");
   const [text, setText] = useState("");
   const [to, setTo] = useState("");
+  const [useTemplate, setUseTemplate] = useState(false);
+  const [templateName, setTemplateName] = useState("");
+  const [templateLanguage, setTemplateLanguage] = useState("es");
+  const [templateParams, setTemplateParams] = useState("");
   const [visibility, setVisibility] = useState<"PUBLIC" | "CONNECTIONS">("PUBLIC");
   const [imageMediaId, setImageMediaId] = useState<string | null>(null);
   const [videoMediaId, setVideoMediaId] = useState<string | null>(null);
@@ -34,6 +46,8 @@ export function NewDraft({ config, onCreated, onClose, toast }: { config: AppCon
   const isMessage = target === "whatsapp";
   const hint = isMessage ? undefined : mediaHint(target);
   const missingMedia = (target === "instagram" && !imageMediaId) || (target === "tiktok" && !videoMediaId);
+  const asTemplate = isMessage && useTemplate;
+  const missingContent = asTemplate ? !templateName.trim() || !templateLanguage.trim() : !text.trim();
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -41,7 +55,12 @@ export function NewDraft({ config, onCreated, onClose, toast }: { config: AppCon
     setError("");
     try {
       if (isMessage) {
-        await api.createMessage(to.trim(), text.trim());
+        await api.createMessage(
+          to.trim(),
+          asTemplate
+            ? { template: { name: templateName.trim(), language: templateLanguage.trim(), params: templateLines(templateParams) } }
+            : { text: text.trim() },
+        );
       } else {
         await api.createPost({
           text: text.trim(),
@@ -92,16 +111,40 @@ export function NewDraft({ config, onCreated, onClose, toast }: { config: AppCon
           />
         </>
       )}
-      <textarea
-        id="draft-text"
-        value={text}
-        maxLength={limit}
-        rows={5}
-        placeholder={isMessage ? "¿Qué quieres decir?" : "¿Qué quieres contar hoy?"}
-        onChange={(e) => setText(e.target.value)}
-        autoFocus
-        required
-      />
+      {isMessage && (
+        <label className="draft-check">
+          <input type="checkbox" checked={useTemplate} onChange={(e) => setUseTemplate(e.target.checked)} />
+          Usar una plantilla aprobada (hace falta si pasaron más de 24 horas desde su último mensaje)
+        </label>
+      )}
+      {asTemplate ? (
+        <div className="draft-template">
+          <label htmlFor="draft-template-name">Plantilla</label>
+          <input
+            id="draft-template-name"
+            value={templateName}
+            placeholder="nombre en WhatsApp Manager, por ejemplo seguimiento_pedido"
+            onChange={(e) => setTemplateName(e.target.value)}
+            spellCheck={false}
+            required
+          />
+          <label htmlFor="draft-template-language">Idioma</label>
+          <input id="draft-template-language" value={templateLanguage} placeholder="es" onChange={(e) => setTemplateLanguage(e.target.value)} required />
+          <label htmlFor="draft-template-params">Valores, uno por línea, en el orden de {"{{1}}"}, {"{{2}}"}…</label>
+          <textarea id="draft-template-params" rows={3} value={templateParams} onChange={(e) => setTemplateParams(e.target.value)} />
+        </div>
+      ) : (
+        <textarea
+          id="draft-text"
+          value={text}
+          maxLength={limit}
+          rows={5}
+          placeholder={isMessage ? "¿Qué quieres decir?" : "¿Qué quieres contar hoy?"}
+          onChange={(e) => setText(e.target.value)}
+          autoFocus
+          required
+        />
+      )}
       <div className="draft-row">
         {target === "linkedin" && (
           <select value={visibility} onChange={(e) => setVisibility(e.target.value as "PUBLIC" | "CONNECTIONS")} aria-label="Quién la ve">
@@ -131,12 +174,14 @@ export function NewDraft({ config, onCreated, onClose, toast }: { config: AppCon
             </select>
           </>
         )}
-        <small className="muted num">
-          {text.length} / {limit}
-        </small>
+        {!asTemplate && (
+          <small className="muted num">
+            {text.length} / {limit}
+          </small>
+        )}
         <span className="grow" />
         <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
-        <button className="btn primary" disabled={busy || !text.trim() || missingMedia || (isMessage && !to.trim())}>
+        <button className="btn primary" disabled={busy || missingContent || missingMedia || (isMessage && !to.trim())}>
           {busy ? "Agregando…" : "Agregar a la bandeja"}
         </button>
       </div>

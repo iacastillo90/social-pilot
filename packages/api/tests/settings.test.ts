@@ -32,7 +32,15 @@ describe("settings API", () => {
       return new Response(JSON.stringify({ data: [{ id: "model-a" }, { id: "model-b" }] }), { status: 200 });
     }
     if (url === "https://li.test/token") {
-      return new Response(JSON.stringify({ access_token: "AQV-new-access-token" }), { status: 200 });
+      return new Response(
+        JSON.stringify({
+          access_token: "AQV-new-access-token",
+          expires_in: 5_184_000,
+          refresh_token: "AQX-refresh-token",
+          refresh_token_expires_in: 31_536_000,
+        }),
+        { status: 200 },
+      );
     }
     if (url === "https://li-api.test/v2/userinfo") {
       return new Response(JSON.stringify({ sub: "abc123", name: "Ivan" }), { status: 200 });
@@ -96,6 +104,17 @@ describe("settings API", () => {
     expect((await send("PUT", `${base}/settings/networks/myspace`, {})).status).toBe(404);
   });
 
+  it("validates token expiry dates and reports networks that expire soon", async () => {
+    await start();
+    const bad = await send("PUT", `${base}/settings/networks/instagram`, { accessToken: "ig-token-1234", tokenExpiresAt: "pronto" });
+    expect(bad.status).toBe(400);
+    expect((await json(bad)).error).toContain("Vence el token");
+
+    const soon = new Date(Date.now() + 3 * 86_400_000 + 3_600_000).toISOString().slice(0, 10);
+    const view = await json(send("PUT", `${base}/settings/networks/instagram`, { accessToken: "ig-token-1234", tokenExpiresAt: soon }));
+    expect(view.tokens).toEqual([expect.objectContaining({ network: "instagram", state: "expiring" })]);
+  });
+
   it("tests the LLM connection with the stored key", async () => {
     await start();
     await send("PUT", `${base}/settings/llm`, { provider: "openai", baseUrl: "https://llm.test/v1", model: "model-b", apiKey: "sk-123456789" });
@@ -130,6 +149,11 @@ describe("settings API", () => {
     expect(view.credentials.networks.linkedin.accessToken.set).toBe(true);
     expect(view.credentials.networks.linkedin.authorUrn.value).toBe("urn:li:person:abc123");
     expect(JSON.stringify(view)).not.toContain("AQV-new-access-token");
+    expect(JSON.stringify(view)).not.toContain("AQX-refresh-token");
+    // Guarda cuándo vence cada token; con refresh token, cuenta el del refresh (un año).
+    expect(view.credentials.networks.linkedin.tokenExpiresAt.value).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(view.tokens).toEqual([expect.objectContaining({ network: "linkedin", state: "ok" })]);
+    expect(view.tokens[0].daysLeft).toBeGreaterThan(360);
 
     const config = await json(fetch(`${base}/config`));
     expect(config.publishingEnabled).toBe(true);

@@ -258,8 +258,9 @@ export const api = {
       body: JSON.stringify({ payloadHash: a.payloadHash, ...payload, ...(reviewer ? { reviewer } : {}) }),
     }),
   createPost: (payload: PostPayload) => request<Action>("/posts", { method: "POST", body: JSON.stringify(payload) }),
-  createMessage: (to: string, text: string) =>
-    request<Action>("/messages", { method: "POST", body: JSON.stringify({ to, text }) }),
+  /** Texto libre, o una plantilla aprobada en WhatsApp Manager si pasaron más de 24 h. */
+  createMessage: (to: string, content: { text: string } | { template: WhatsAppTemplate }) =>
+    request<Action>("/messages", { method: "POST", body: JSON.stringify({ to, ...content }) }),
   approve: (a: Action, reviewer?: string, scheduledFor?: string) =>
     request<Action>(`/actions/${a.id}/approve`, {
       method: "POST",
@@ -409,11 +410,32 @@ export const personaApi = {
     personaReq<{ created: Action[]; errors: string[] }>("/drafts", "POST", { count, ...(topic ? { topic } : {}) }),
 };
 
+/** Plantilla de WhatsApp: nombre, idioma y los valores de {{1}}, {{2}}… */
+export type WhatsAppTemplate = { name: string; language: string; params: string[] };
+
 /* ---------- Configuración y credenciales ---------- */
 
 export type MaskedField = { set: boolean; value?: string; masked?: string };
 
-export type CredentialField = { key: string; label: string; secret: boolean; placeholder?: string; help?: string };
+export type CredentialField = {
+  key: string;
+  label: string;
+  secret: boolean;
+  placeholder?: string;
+  help?: string;
+  /** `date`: fecha AAAA-MM-DD; el servidor la valida al guardar. */
+  type?: "date";
+};
+
+/** Cuándo vence la conexión con una red, para avisar antes de que falle una publicación. */
+export type TokenStatus = {
+  network: string;
+  label: string;
+  expiresAt: string;
+  daysLeft: number;
+  state: "ok" | "expiring" | "expired";
+  renew: string;
+};
 
 export type NetworkDefinition = {
   id: string;
@@ -439,6 +461,8 @@ export type Settings = {
   networks: NetworkDefinition[];
   llmProviders: LlmProvider[];
   linkedinRedirectUri: string;
+  /** Solo las redes conectadas con una fecha de vencimiento conocida. */
+  tokens: TokenStatus[];
   encryption: "env-key" | "file-key";
 };
 
@@ -548,7 +572,7 @@ export type PlannerEvent = {
   updatedAt: string;
 };
 export type PlannerMemory = { id: string; text: string; source: "user" | "assistant"; createdAt: string; updatedAt: string };
-export type PlannerNotification = { id: string; kind: "reminder"; title: string; refId: string; createdAt: string; seenAt?: string };
+export type PlannerNotification = { id: string; kind: "reminder" | "system"; title: string; refId: string; createdAt: string; seenAt?: string };
 
 export type PlannerItems = {
   tasks: PlannerTask;

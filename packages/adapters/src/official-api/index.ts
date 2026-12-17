@@ -6,6 +6,9 @@ import type { OfficialApiAdapter, PublishPostInput, PublishPostResult } from "..
  * 202611 es la última versión documentada; se puede sobreescribir con
  * `LINKEDIN_API_VERSION`. Cada versión se soporta al menos un año.
  */
+/** Tokens nuevos tras renovar; las duraciones van en segundos. */
+export type RefreshedTokens = { accessToken: string; refreshToken?: string; expiresIn?: number; refreshExpiresIn?: number };
+
 export const DEFAULT_LINKEDIN_API_VERSION = "202611";
 
 export type OfficialApiConfig = {
@@ -21,7 +24,8 @@ export type OfficialApiConfig = {
   fetchFn?: typeof fetch;
   backoffDelayMs?: number;
   /** Se llama cuando el token se renovó, para persistir el nuevo par. */
-  onTokenRefresh?: (tokens: { accessToken: string; refreshToken?: string }) => Promise<void> | void;
+  /** `expiresIn` y `refreshExpiresIn` en segundos, si el proveedor los da. */
+  onTokenRefresh?: (tokens: RefreshedTokens) => Promise<void> | void;
 };
 
 export class OfficialApiAdapterImpl implements OfficialApiAdapter {
@@ -82,7 +86,12 @@ export class OfficialApiAdapterImpl implements OfficialApiAdapter {
       throw new Error(`LinkedIn token refresh failed (${res.status}): ${errorText || res.statusText}`);
     }
 
-    const data = (await res.json()) as { access_token?: string; refresh_token?: string };
+    const data = (await res.json()) as {
+      access_token?: string;
+      refresh_token?: string;
+      expires_in?: number;
+      refresh_token_expires_in?: number;
+    };
     if (!data.access_token) {
       throw new Error("Invalid token response payload.");
     }
@@ -95,6 +104,8 @@ export class OfficialApiAdapterImpl implements OfficialApiAdapter {
     await this.config.onTokenRefresh?.({
       accessToken: this.accessToken,
       ...(this.refreshToken ? { refreshToken: this.refreshToken } : {}),
+      ...(typeof data.expires_in === "number" ? { expiresIn: data.expires_in } : {}),
+      ...(typeof data.refresh_token_expires_in === "number" ? { refreshExpiresIn: data.refresh_token_expires_in } : {}),
     });
 
     return this.accessToken;
