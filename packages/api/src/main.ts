@@ -15,6 +15,7 @@ import {
   createProactivityStore,
   createRoutineRunLog,
   createRoutineStore,
+  createSkillStore,
   createLogger,
   createQuotaStore,
   loadConfig,
@@ -109,6 +110,7 @@ const server = createApiServer({
     proactivity: createProactivityStore({ storageDir: config.storageDir }),
   },
   telegram: { access: telegramAccess, status: telegramStatus },
+  skills: createSkillStore({ storageDir: config.storageDir }),
   logger,
   storageDir: config.storageDir,
 });

@@ -80,7 +80,7 @@ en una red que no controles.
 ## 5. Respaldos
 
 Todo el estado vive en el volumen `social-pilot-data` (cola, auditoría, cupos, perfil, conversaciones,
-organizador, rutinas en `assistant/routines/*.yaml`, credenciales cifradas, tokens y medios en disco). Las escrituras son atómicas y durables, así
+organizador, rutinas en `assistant/routines/*.yaml`, habilidades en `assistant/skills/*.md`, credenciales cifradas, tokens y medios en disco). Las escrituras son atómicas y durables, así
 que una copia en caliente es consistente archivo por archivo; para una copia exacta de todo, pará el backend
 unos segundos. La auditoría rota sola (`audit.jsonl` y hasta 10 archivos `audit-*.jsonl` de 5 MiB).
 

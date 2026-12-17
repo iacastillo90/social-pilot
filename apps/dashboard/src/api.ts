@@ -235,6 +235,7 @@ const ERRORS: [RegExp, string][] = [
   [/A human must approve it first/i, "Primero tienes que aprobarla."],
   [/Connectors not configured/i, "Los conectores no están activos en este servidor."],
   [/Telegram not configured/i, "Telegram no está activo en este servidor."],
+  [/Skills not configured/i, "Las habilidades no están activas en este servidor."],
   [/Routines not configured/i, "Las rutinas no están activas en este servidor: configura el asistente primero."],
   [/Only "approved" actions can be executed|not in "approved" status/i, "Solo se pueden publicar publicaciones aprobadas."],
   [/No adapter configured|Missing or empty OAuth access token/i, "LinkedIn no está conectado. Conéctalo en Configuración para publicar."],
@@ -402,6 +403,14 @@ export const api = {
     approve: (code: string) => request<{ paired: TelegramPaired }>("/telegram/pairing", { method: "POST", body: JSON.stringify({ code }) }),
     reject: (code: string) => request<{ ok: boolean }>(`/telegram/pairing/${encodeURIComponent(code)}`, { method: "DELETE" }),
     revoke: (userId: string) => request<{ ok: boolean }>(`/telegram/paired/${encodeURIComponent(userId)}`, { method: "DELETE" }),
+  },
+  skills: {
+    list: () => request<SkillsState>("/skills"),
+    create: (markdown: string) => request<Skill>("/skills", { method: "POST", body: JSON.stringify({ markdown }) }),
+    update: (name: string, markdown: string) => request<Skill>(`/skills/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ markdown }) }),
+    setEnabled: (name: string, enabled: boolean) =>
+      request<Skill>(`/skills/${encodeURIComponent(name)}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
+    remove: (name: string) => request<{ ok: boolean }>(`/skills/${encodeURIComponent(name)}`, { method: "DELETE" }),
   },
   devices: {
     list: () => request<{ devices: VoiceDevice[] }>("/devices").then((r) => r.devices),
@@ -728,6 +737,16 @@ export type TelegramState = {
   requests: TelegramPairingRequest[];
   paired: TelegramPaired[];
 };
+
+export type Skill = {
+  name: string;
+  description: string;
+  markdown: string;
+  source: "builtin" | "custom";
+  enabled: boolean;
+  overridesBuiltin: boolean;
+};
+export type SkillsState = { skills: Skill[]; errors: { file: string; error: string }[]; template: string };
 
 export type VoiceDevice = { id: string; name: string; tokenHint: string; createdAt: string; lastSeenAt?: string; firmware?: string };
 

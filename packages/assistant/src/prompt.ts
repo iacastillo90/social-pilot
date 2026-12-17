@@ -8,6 +8,8 @@ export type PromptContext = {
   blocks?: { id: string; text: string }[] | undefined;
   /** Registro diario reciente (hoy y ayer). */
   journal?: { day: string; text: string }[] | undefined;
+  /** Habilidades encendidas: solo el nombre y para qué sirven; el cuerpo se lee con skill_read. */
+  skills?: { name: string; description: string }[] | undefined;
 };
 
 export type PromptMemory = { text: string; inferred?: boolean | undefined };
@@ -16,6 +18,8 @@ export type PromptMemory = { text: string; inferred?: boolean | undefined };
 const MEMORY_PROMPT_CHARS = 3000;
 /** Tope del registro diario dentro del prompt: lo más nuevo se queda. */
 const JOURNAL_PROMPT_CHARS = 1500;
+/** Tope de la lista de habilidades dentro del prompt. */
+const SKILLS_PROMPT_CHARS = 3000;
 const BLOCK_TITLES: Record<string, string> = { persona: "Quién es", preferencias: "Cómo le gustan las cosas", contexto: "En qué anda ahora" };
 
 /**
@@ -55,6 +59,12 @@ export function buildSystemPrompt(context: PromptContext): string {
   if (memory) lines.push(`Lo que sabés de la persona (puede pedirte que lo olvides):\n${memory}`);
   const journal = journalBlock(context.journal ?? []);
   if (journal) lines.push(`Registro de hoy y ayer:\n${journal}`);
+  const skills = skillsBlock(context.skills ?? []);
+  if (skills) {
+    lines.push(
+      `Habilidades (guías que escribió o eligió la persona): si el pedido encaja con una, leela con skill_read antes de responder y seguila.\n${skills}`,
+    );
+  }
 
   if (context.channel === "routine") {
     lines.push(
@@ -84,6 +94,18 @@ function memoryBlock(entries: (string | PromptMemory)[]): string {
     const item = typeof entry === "string" ? { text: entry } : entry;
     const line = `- ${item.text.replace(/\s+/g, " ").trim()}${item.inferred ? " (inferido, confirmalo antes de darlo por cierto)" : ""}`;
     if (size + line.length > MEMORY_PROMPT_CHARS) break;
+    out.push(line);
+    size += line.length + 1;
+  }
+  return out.join("\n");
+}
+
+function skillsBlock(skills: { name: string; description: string }[]): string {
+  const out: string[] = [];
+  let size = 0;
+  for (const skill of skills) {
+    const line = `- ${skill.name}: ${skill.description.replace(/\s+/g, " ").trim()}`;
+    if (size + line.length > SKILLS_PROMPT_CHARS) break;
     out.push(line);
     size += line.length + 1;
   }

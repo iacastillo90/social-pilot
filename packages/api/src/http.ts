@@ -14,6 +14,8 @@ import {
   QuotaExceededError,
   RoutineInputError,
   RoutineNotFoundError,
+  SkillInputError,
+  SkillNotFoundError,
   ValidationError,
   WebError,
 } from "@social-pilot/core";
@@ -159,11 +161,12 @@ export function statusOf(error: unknown): number | undefined {
     error instanceof PlannerInputError ||
     error instanceof ConnectorInputError ||
     error instanceof DeviceInputError ||
-    error instanceof RoutineInputError
+    error instanceof RoutineInputError ||
+    error instanceof SkillInputError
   ) {
     return 400;
   }
-  if (error instanceof NotFoundError || error instanceof ConversationNotFoundError || error instanceof PlannerNotFoundError || error instanceof RoutineNotFoundError || error instanceof PairingNotFoundError) return 404;
+  if (error instanceof NotFoundError || error instanceof ConversationNotFoundError || error instanceof PlannerNotFoundError || error instanceof RoutineNotFoundError || error instanceof SkillNotFoundError || error instanceof PairingNotFoundError) return 404;
   if (error instanceof ConflictError || error instanceof RoutineBusyError || error instanceof RoutineNotReadyError || error instanceof PairingLimitError) return 409;
   if (error instanceof CvExtractionError) return 422;
   if (error instanceof QuotaExceededError) return 429;

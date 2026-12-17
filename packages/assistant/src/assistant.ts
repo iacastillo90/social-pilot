@@ -4,6 +4,7 @@ import { Conversation, summarize, type ConversationChannel, type ConversationLim
 import type { LlmClient, ToolDefinition } from "./llm/types.js";
 import { createToolPolicy, toolTrust, withOverrides, type ToolDecision, type ToolPolicy } from "./policy.js";
 import { buildSystemPrompt, type PromptContext } from "./prompt.js";
+import { withSkillTools, type SkillSource } from "./skills.js";
 import { ConversationNotFoundError, type ConversationRepository } from "./store.js";
 import { toToolDefinition, type ToolInfo, type ToolProvider } from "./tools.js";
 import { runTurn, type TurnEvent } from "./turn.js";
@@ -22,6 +23,8 @@ export type AssistantOptions = {
    * decisiones de Ajustes sobre cada herramienta se aplican en cada turno.
    */
   planner?: Planner;
+  /** Habilidades: su lista entra al prompt y el modelo lee cada una con `skill_read`. */
+  skills?: SkillSource;
   /** Cuánto se reutiliza la lista de herramientas antes de volver a pedirla (default 60 s). */
   toolsTtlMs?: number;
   now?: () => Date;
@@ -59,12 +62,14 @@ export type RespondResult = {
 export class Assistant {
   private readonly options: AssistantOptions;
   private readonly policy: ToolPolicy;
+  private readonly tools: ToolProvider;
   private readonly locks = new Map<string, Promise<unknown>>();
   private toolsCache: { at: number; tools: ToolInfo[] } | null = null;
 
   constructor(options: AssistantOptions) {
     this.options = options;
     this.policy = options.policy ?? createToolPolicy();
+    this.tools = options.skills ? withSkillTools(options.tools, options.skills) : options.tools;
   }
 
   async respond(input: RespondInput): Promise<RespondResult> {
@@ -88,18 +93,23 @@ export class Assistant {
   }
 
   /** Lo que entra al prompt: si algo no se puede leer, el turno sigue sin eso. */
-  private async memory(): Promise<Pick<PromptContext, "memory" | "blocks" | "journal">> {
-    const planner = this.options.planner;
-    if (!planner) return {};
-    const [entries, blocks, journal] = await Promise.all([
-      planner.memory.list().catch(() => []),
-      planner.memoryBlocks.list().catch(() => []),
-      planner.journal.recent().catch(() => []),
+  private async memory(): Promise<Pick<PromptContext, "memory" | "blocks" | "journal" | "skills">> {
+    const { planner, skills } = this.options;
+    const [entries, blocks, journal, enabled] = await Promise.all([
+      planner ? planner.memory.list().catch(() => []) : [],
+      planner ? planner.memoryBlocks.list().catch(() => []) : [],
+      planner ? planner.journal.recent().catch(() => []) : [],
+      skills ? skills.enabled().catch(() => []) : [],
     ]);
     return {
-      memory: entries.map((m) => ({ text: m.text, inferred: m.status === "inferred" })),
-      blocks: blocks.map((b) => ({ id: b.id, text: b.text })),
-      journal: journal.map((e) => ({ day: e.day, text: e.text })),
+      ...(planner
+        ? {
+            memory: entries.map((m) => ({ text: m.text, inferred: m.status === "inferred" })),
+            blocks: blocks.map((b) => ({ id: b.id, text: b.text })),
+            journal: journal.map((e) => ({ day: e.day, text: e.text })),
+          }
+        : {}),
+      ...(enabled.length ? { skills: enabled } : {}),
     };
   }
 
@@ -134,7 +144,7 @@ export class Assistant {
         const tool = byName.get(name);
         return tool ? toolTrust(tool) : undefined;
       },
-      callTool: (name, args, options) => this.options.tools.callTool(name, args, options),
+      callTool: (name, args, options) => this.tools.callTool(name, args, options),
       confirmation: input.confirmation,
       unattended: input.unattended,
       signal: input.signal,
@@ -153,7 +163,7 @@ export class Assistant {
     const ttl = this.options.toolsTtlMs ?? 60_000;
     const at = Date.now();
     if (this.toolsCache && at - this.toolsCache.at < ttl) return this.toolsCache.tools;
-    const tools = await this.options.tools.listTools({ signal });
+    const tools = await this.tools.listTools({ signal });
     this.toolsCache = { at, tools };
     return tools;
   }

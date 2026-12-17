@@ -380,6 +380,44 @@ de 10 alias. Un archivo que no valida no corre y aparece en `errors` con su moti
 
 Sin almacén de rutinas las rutas responden 501.
 
+#### Habilidades (`packages/core/src/skills`, `packages/assistant/src/skills.ts`)
+
+Una **habilidad** es una guía en Markdown para un tipo de pedido, con el formato de `SKILL.md` de Agent
+Skills y OpenClaw: un encabezado YAML con `name` (minúsculas, números y guiones, 2 a 40) y `description`
+(10 a 300 caracteres: el asistente la elige por esa frase), y debajo los pasos (hasta 12 000 caracteres, el
+archivo hasta 16 000 bytes). No se aceptan otros campos.
+
+```markdown
+---
+name: post-linkedin
+description: Para escribir, mejorar o acortar una publicación de LinkedIn.
+---
+1. Leé el perfil con linkedin_get_persona…
+```
+
+- **Incluidas**: `post-linkedin`, `resumen-del-dia` y `planificar-semana`, en el código. Se apagan o se
+  reemplazan con una propia del mismo nombre; al borrar la propia vuelve la incluida.
+- **Propias**: `<storageDir>/assistant/skills/<name>.md`, hasta 40. Un archivo que no valida (o cuyo `name`
+  no coincide con el del archivo) no se usa y aparece en `errors`. Las apagadas se guardan en
+  `assistant/skills-settings.json` (`{disabled: []}`).
+- **En el prompt** entra solo la lista de las encendidas (`- nombre: descripción`, hasta 3000 caracteres),
+  con la regla de leer la que encaje antes de responder. El cuerpo se lee con `skill_read` (`{name}`,
+  `readOnlyHint`, `openWorldHint: false`): su resultado es de la persona y no se marca como contenido externo.
+  Lo usan el chat, Telegram, la voz y las rutinas.
+- **Solo el panel las escribe**: no hay herramienta para crear ni cambiar habilidades, así una página o un
+  mensaje no pueden dejar instrucciones guardadas. Una habilidad no suma herramientas ni permisos: publicar
+  sigue pasando por la cola y lo que pide confirmación la sigue pidiendo.
+
+| Ruta | Uso |
+|---|---|
+| `GET /api/skills` | `{skills, errors, template}`; cada una trae `name`, `description`, `markdown`, `source` (`builtin` o `custom`), `enabled` y `overridesBuiltin` |
+| `POST /api/skills` | `{markdown}` crea una propia (201); 400 si no valida, si ya existe, si es el nombre de una incluida o si ya hay 40 |
+| `PUT /api/skills/:name` | `{markdown}` reemplaza una propia o crea la versión propia de una incluida; el nombre no cambia |
+| `PATCH /api/skills/:name` | `{enabled}` |
+| `DELETE /api/skills/:name` | Borra una propia; 400 para una incluida (se apaga) |
+
+Sin almacén de habilidades las rutas responden 501 y el asistente no ve `skill_read`.
+
 Eventos SSE de `POST /api/chat`, en orden: `conversation` (`{id}`, siempre primero), luego `text`
 (`{delta}`), `tool_call`, `tool_result`, `tool_error`, `confirmation_required`, `confirmation_resolved`, y al
 final `done` (`{text, conversation}`) o `error` (`{message}`). Hay un comentario de keep-alive cada 15
