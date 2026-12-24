@@ -1,0 +1,147 @@
+# Avisos de terceros
+
+Avisos de copyright de lo que se usa o se distribuye en la fase 1 (voz). Copiados de la fuente el 24-12-2026. Origen,
+commits y riesgos: `docs/REUTILIZACION.md`. No cubre todavía las dependencias de npm, Node, Debian ni ESP-IDF.
+
+**La imagen `voice` debe llevar una copia de este archivo y el texto de la GPL-3.0; hoy no lleva ninguno.**
+
+## Imagen Docker `voice`
+
+### Licencia MIT
+
+| Componente | Dónde va | Aviso |
+|---|---|---|
+| whisper.cpp y ggml v1.9.6 | `whisper-cli`, `whisper-server` | Copyright (c) 2023-2026 The ggml authors |
+| YaRN (`ggml-cpu/ops.cpp`) | ídem | Copyright (c) 2023 Jeffrey Quesnelle and Bowen Peng. |
+| stb_vorbis 1.22 (se elige MIT) | ídem | Copyright (c) 2017 Sean Barrett |
+| cpp-httplib 0.20.0 | solo `whisper-server` | Copyright (c) 2025 Yuji Hirose. All rights reserved. (cabecera incluida); Copyright (c) 2017 yhirose (`LICENSE` de v0.20.0) |
+| nlohmann/json 3.11.2 | `whisper-server` y `piper` | Copyright (c) 2013-2022 Niels Lohmann |
+| Partes dentro de nlohmann/json | ídem | 2008-2009 Björn Hoehrmann; 2009 Florian Loitsch; 2016-2021 Evan Nemerson; 2018 The Abseil Authors |
+| Modelos Whisper (pesos) | `ggml-*.bin` | Copyright (c) 2022 OpenAI |
+| Piper 2023.11.14-2 | `piper` | Copyright (c) 2022 Michael Hansen |
+| piper-phonemize 1.2.0 | `libpiper_phonemize.so` | Copyright (c) 2023 Michael Hansen |
+| spdlog 1.12.0 | `piper` | Copyright (c) 2016 Gabi Melman. |
+| fmt (copia incluida en spdlog) | `piper` | Copyright (c) 2012 - present, Victor Zverovich |
+| ONNX Runtime 1.14.1 | `libonnxruntime.so` | Copyright (c) Microsoft Corporation |
+| libtashkeel | `libpiper_phonemize.so`, `libtashkeel_model.ort` | Copyright (c) 2023 Musharraf |
+
+Texto común (comparado con el archivo de licencia de cada uno; solo cambian los saltos de línea. De YaRN solo se vio el
+comentario en el código, y de las partes de nlohmann/json, sus cabeceras):
+
+```text
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+fmt agrega esta excepción:
+
+```text
+--- Optional exception to the license ---
+
+As an exception, if, as a result of your compiling your source code, portions
+of this Software are embedded into a machine-executable object form of such
+source code, you may redistribute such embedded portions in such object form
+without including the above copyright and permission notices.
+```
+
+- **miniaudio 0.11.24** (`whisper-cli`, `whisper-server`): dominio público o MIT-0, a elección. Copyright 2025 David Reid.
+  No exige aviso.
+- **ONNX Runtime** incluye a su vez terceros. Sus avisos están en
+  <https://github.com/microsoft/onnxruntime/blob/v1.14.1/ThirdPartyNotices.txt> (5786 líneas): ese archivo debe ir en la
+  imagen. El paquete de Piper no lo trae.
+
+### espeak-ng (GPL-3.0 o posterior)
+
+`libespeak-ng.so.1.52.0.1`, `espeak-ng` y `espeak-ng-data/`, dentro del paquete de Piper.
+
+```text
+Copyright (C) 2005 to 2013 by Jonathan Duddington
+email: jonsd@users.sourceforge.net
+Copyright (C) 2013-2017 Reece H. Dunn
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, see: <http://www.gnu.org/licenses/>.
+```
+
+Aviso tomado de `src/libespeak-ng/speech.c`; otros archivos pueden nombrar a más autores. Texto completo de la licencia y
+fuente: <https://github.com/rhasspy/espeak-ng/tree/0f65aa301e0d6bae5e172cc74197d32a6182200f> (commit deducido por la
+fecha; ver `docs/REUTILIZACION.md`). El repositorio trae también `COPYING.APACHE`, `COPYING.BSD2` y `COPYING.UCD`.
+
+### Voz `es_AR-daniela-high`
+
+Entrenada por larcanio (<https://huggingface.co/larcanio/piper-voices>) con OpenSLR SLR61
+(<https://www.openslr.org/61>), Copyright 2018, 2019 Google, Inc., licencia Creative Commons Attribution-ShareAlike 4.0
+International (<https://creativecommons.org/licenses/by-sa/4.0/>). Ajustada a partir de la voz `en_US-lessac-high`, cuyos
+datos tienen una licencia de investigación que excluye el uso comercial. Aviso propio del autor de la voz: sin verificar.
+
+## Firmware ESP32
+
+### Licencia Apache-2.0
+
+El texto completo está en `LICENSE`, en la raíz de este repo. Ninguno trae archivo `NOTICE`.
+
+| Componente | Aviso |
+|---|---|
+| esp_websocket_client (1.5.0 a 1.9.0) | SPDX-FileCopyrightText: 2015-2025 (1.5.0) o 2015-2026 (1.9.0) Espressif Systems (Shanghai) CO LTD |
+| led_strip 2.5.x | SPDX-FileCopyrightText: 2022-2024 Espressif Systems (Shanghai) CO LTD |
+| esp-dsp (lo trae esp-sr) | Aviso por archivo: sin verificar |
+
+### esp-sr 1.9.x
+
+```text
+ESPRESSIF MIT License
+
+Copyright (c) 2018 <ESPRESSIF SYSTEMS (SHANGHAI) PTE LTD>
+
+Permission is hereby granted for use on all ESPRESSIF SYSTEMS products, in which case,
+it is free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the Software is furnished
+to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+## Código de este repo
+
+`packages/voice-server/src/playback.ts` toma una idea, sin copiar código, de `xinnan-tech/xiaozhi-esp32-server` (MIT,
+Copyright (c) 2025 xinnan-tech). Se cita por cortesía.
+
+## En evaluación (no se distribuyen)
+
+- silero-vad 6.3: MIT, Copyright (c) 2020-present Silero Team.
+- smart-turn (código): BSD-2-Clause, Copyright (c) 2024–2025, Daily. Si se adopta, hay que copiar aquí el texto completo.
