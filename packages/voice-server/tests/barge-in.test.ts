@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
+
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createVoiceServer, type VoiceServer } from "../src/server.js";
+import { createVoiceServer, type VoiceServer, type VoiceServerConfig } from "../src/server.js";
+import { SileroModel } from "../src/silero.js";
 import { TestClient, type Msg } from "./client.js";
 
 const PORT = 18772;
@@ -26,6 +29,53 @@ const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(
  * Reproduce el problema 1.1: el TTS genera 20 s de audio en 1 s y la persona
  * habla a los 1,5 s, cuando el equipo todavía está reproduciendo.
  */
+describe("avisos que no llegan a sonar", () => {
+  let server: VoiceServer | undefined;
+
+  afterEach(async () => {
+    await server?.stop();
+  });
+
+  async function connect(speak: VoiceServerConfig["speak"]): Promise<{ voice: VoiceServer; client: TestClient }> {
+    const voice = createVoiceServer({ port: PORT, authToken: "secret", ...(speak ? { speak } : {}) });
+    server = voice;
+    await voice.start();
+    const client = await TestClient.connect(undefined, URL);
+    client.send({ type: "auth", token: "secret", deviceId: "esp32-01", protocol: 1 });
+    await client.until("state");
+    return { voice, client };
+  }
+
+  it("does not count a notice cut before its first sound, and counts one that was heard", async () => {
+    let delay = 200;
+    const { voice, client } = await connect(async (_text, _session, { signal, onChunk }) => {
+      await wait(delay);
+      if (!signal.aborted) onChunk({ pcm: Buffer.alloc(TTS_RATE / 5, 1), sampleRate: TTS_RATE });
+    });
+    const cut = voice.announce("r1", "Recordatorio: tomar agua");
+    await client.until("announce");
+    client.send({ type: "cancel" });
+    expect(await cut).toBe(0);
+    delay = 0;
+    expect(await voice.announce("r1", "Recordatorio: tomar agua")).toBe(1);
+    client.close();
+  });
+
+  it("does not count a notice when the synthesis fails", async () => {
+    const { voice, client } = await connect(async () => {
+      throw new Error("piper roto");
+    });
+    expect(await voice.announce("r1", "Recordatorio: tomar agua")).toBe(0);
+    client.close();
+  });
+
+  it("fails to start, instead of hanging, when the port is taken", async () => {
+    const { client } = await connect(undefined);
+    await expect(createVoiceServer({ port: PORT, authToken: "secret" }).start()).rejects.toThrow(/EADDRINUSE/);
+    client.close();
+  });
+});
+
 describe("interrumpir mientras el equipo todavía reproduce", () => {
   let server: VoiceServer | undefined;
 
@@ -74,6 +124,28 @@ describe("interrumpir mientras el equipo todavía reproduce", () => {
     client.send({ type: "ping" });
     const after = await client.until("pong");
     expect(after.filter((m) => m.type === "binary")).toHaveLength(0);
+    client.close();
+  });
+
+  it("works the same with the default detector, Silero, and real speech", async () => {
+    const speech = readFileSync(new globalThis.URL("./fixtures/jfk.pcm", import.meta.url));
+    server = createVoiceServer({
+      port: PORT,
+      authToken: "secret",
+      silero: SileroModel.load(),
+      processAudio: async () => "hola",
+      respond: async () => "Una respuesta larga.",
+      speak: async (_text, _session, { onChunk }) => onChunk({ pcm: Buffer.alloc(TTS_RATE * 2 * 20, 1), sampleRate: TTS_RATE }),
+    });
+    await server.start();
+    const client = await TestClient.connect(undefined, URL);
+    client.send({ type: "auth", token: "secret", deviceId: "esp32-01", protocol: 1 });
+    await client.until("state");
+    client.send({ type: "audio_start", sampleRate: MIC_RATE, format: "pcm16", vad: true });
+    stream(client, Buffer.concat([speech, tone(1000, 10)]));
+    await client.until("audio_start");
+    stream(client, speech);
+    await client.until("audio_stop", 2000);
     client.close();
   });
 });

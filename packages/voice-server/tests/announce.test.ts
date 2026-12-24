@@ -42,6 +42,27 @@ describe("offlineNotice", () => {
 });
 
 describe("createAnnouncer", () => {
+  it("un aviso que falla con el equipo libre no traba a los demás ni se pierde", async () => {
+    const said: string[] = [];
+    let claimed = false;
+    let broken = true;
+    const run = createAnnouncer({
+      canAnnounce: () => true,
+      claim: async () => (claimed ? [] : ((claimed = true), ["a", "b"].map((id) => ({ id, kind: "reminder", title: id })))),
+      announce: async (id) => {
+        if (id === "a" && broken) return 0;
+        said.push(id);
+        return 1;
+      },
+    });
+    await run();
+    await run();
+    expect(said).toEqual(["b"]);
+    broken = false;
+    await run();
+    expect(said).toEqual(["b", "a"]);
+  });
+
   it("guarda los avisos que no pudo decir y no empieza dos rondas a la vez", async () => {
     const said: string[] = [];
     let claims = 0;

@@ -149,6 +149,8 @@ el portal con contraseña y el cifrado de flash y NVS están en [SEGURIDAD.md](S
 
 Esto compila en CI, pero no se probó en un equipo real. Hay que verificar:
 
+- **Conversación larga por `wss://`**, hablando encima: el envío y la recepción usan candados separados
+  (`CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK`) sobre la misma sesión TLS. Si se corta o falla, apagalo.
 - **Pines y cableado** de la tabla de arriba con tu placa (sobre todo el GPIO del LED).
 - **Nivel del micrófono**: si el servidor no entiende o satura, ajustá `SP_MIC_SHIFT` (más alto, más ganancia).
 - **Palabra de activación**: que "Hi ESP" despierte a 1–2 metros y no se dispare sola.

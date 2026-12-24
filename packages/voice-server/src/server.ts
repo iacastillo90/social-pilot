@@ -244,10 +244,14 @@ export class VoiceServer {
       this.logger.error('websocket server error', { error: err });
     });
 
-    await new Promise<void>((resolve) => {
-      if (this.wss) {
-        this.wss.on('listening', () => resolve());
-      }
+    const { wss } = this;
+    await new Promise<void>((resolve, reject) => {
+      wss.once('listening', resolve);
+      wss.once('error', reject);
+    }).catch((error: unknown) => {
+      clearInterval(this.heartbeat);
+      this.wss = null;
+      throw error;
     });
   }
 
@@ -584,13 +588,16 @@ export class VoiceServer {
       const action = snapshot.action;
       entry.pendingSpoken ??= new Set();
       if (!action || entry.pendingSpoken.has(action.id) || !this.isIdleDevice(entry)) continue;
-      entry.pendingSpoken.add(action.id);
+      const spoken = entry.pendingSpoken;
+      spoken.add(action.id);
       const more = snapshot.count > 1 ? ` Hay ${snapshot.count} esperando.` : '';
       void this.announceTo(
         entry,
         `pending:${action.id}`,
         `Para aprobar, ${action.summary}.${more} Mantené apretado Aprobar para aprobarla o Rechazar para descartarla.`,
-      );
+      ).then((heard) => {
+        if (!heard) spoken.delete(action.id); // Se vuelve a decir en la próxima revisión.
+      });
     }
   }
 
@@ -896,7 +903,7 @@ export class VoiceServer {
   private createSpeech(
     entry: SocketSession,
     signal: AbortSignal,
-    options: { whole: boolean; onAudioStart?: () => void },
+    options: { whole: boolean; onAudioStart?: () => void; onError?: () => void },
   ): SpeechQueue | undefined {
     const { ws, session } = entry;
     const speak = this.config.speak;
@@ -917,7 +924,10 @@ export class VoiceServer {
         if (ws.readyState === WebSocket.OPEN) ws.send(pcm);
       },
       onAudioEnd: () => this.send(ws, { type: 'audio_end' }),
-      onError: (error) => this.send(ws, { type: 'error', code: 'TTS_ERROR', message: error.message }),
+      onError: (error) => {
+        options.onError?.();
+        this.send(ws, { type: 'error', code: 'TTS_ERROR', message: error.message });
+      },
     });
   }
 
@@ -990,16 +1000,17 @@ export class VoiceServer {
   /**
    * Dice un aviso (un recordatorio vencido) en los dispositivos libres. Si la
    * persona habla encima, se corta como cualquier respuesta. Termina cuando el
-   * aviso dejó de sonar, así dos seguidos no se pisan. Devuelve a cuántos
-   * dispositivos llegó.
+   * aviso dejó de sonar, así dos seguidos no se pisan. Devuelve en cuántos
+   * dispositivos empezó a sonar.
    */
   async announce(id: string, text: string): Promise<number> {
     const targets = this.idleDevices();
-    await Promise.all(targets.map((entry) => this.announceTo(entry, id, text)));
-    return targets.length;
+    const heard = await Promise.all(targets.map((entry) => this.announceTo(entry, id, text)));
+    return heard.filter(Boolean).length;
   }
 
-  private async announceTo(entry: SocketSession, id: string, text: string): Promise<void> {
+  /** Devuelve false si se cortó o falló antes de que sonara algo. */
+  private async announceTo(entry: SocketSession, id: string, text: string): Promise<boolean> {
     this.interrupt(entry);
     const turn = new AbortController();
     entry.turn = turn;
@@ -1008,9 +1019,16 @@ export class VoiceServer {
     this.send(entry.ws, { type: 'announce', id, text });
     this.setState(entry, 'speaking');
     try {
-      const speech = this.createSpeech(entry, turn.signal, { whole: true });
+      let started = false;
+      let failed = false;
+      const speech = this.createSpeech(entry, turn.signal, {
+        whole: true,
+        onAudioStart: () => (started = true),
+        onError: () => (failed = true),
+      });
       await speech?.finish(text);
       await speech?.played();
+      return started || !(failed || turn.signal.aborted);
     } finally {
       if (entry.turn === turn) {
         entry.turn = undefined;

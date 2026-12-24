@@ -39,6 +39,23 @@ async function main(): Promise<void> {
     },
     { logger: logger.child({ component: 'backend' }) },
   );
+
+  // Antes de `initialize`, que arranca whisper-server: una señal temprana lo dejaría huérfano.
+  const cleanups: (() => void | Promise<void>)[] = [() => backend.shutdown()];
+  let shuttingDown = false;
+  const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) process.exit(1); // Segunda señal: salir ya.
+    shuttingDown = true;
+    logger.info('shutting down', { signal });
+    try {
+      for (const cleanup of cleanups.reverse()) await cleanup();
+    } finally {
+      process.exit(0);
+    }
+  };
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+
   await backend.initialize();
 
   // Cada ESP32 puede tener su propio token (Ajustes > Dispositivos); el token compartido sigue sirviendo.
@@ -111,6 +128,7 @@ async function main(): Promise<void> {
     logger,
   });
 
+  cleanups.push(() => server.stop());
   await server.start();
   logger.info('listening', { vad: silero ? 'silero' : 'energy', url: `ws://${config.host}:${config.port}`, auth: secrets.description });
 
@@ -125,29 +143,13 @@ async function main(): Promise<void> {
     announceDue().catch((error: unknown) => logger.error('announcements failed', { error }));
   }, Math.max(1000, config.announceIntervalMs));
   announcer.unref();
+  cleanups.push(() => clearInterval(announcer));
   const pendingWatcher = setInterval(() => void server.refreshPending(), PENDING_POLL_MS);
   pendingWatcher.unref();
+  cleanups.push(() => clearInterval(pendingWatcher));
   const remindersWatcher = setInterval(() => void server.refreshReminders(), REMINDERS_POLL_MS);
   remindersWatcher.unref();
-
-  let shuttingDown = false;
-  const shutdown = async (signal: string): Promise<void> => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    logger.info('shutting down', { signal });
-    clearInterval(announcer);
-    clearInterval(pendingWatcher);
-    clearInterval(remindersWatcher);
-    try {
-      await server.stop();
-      await backend.shutdown();
-    } finally {
-      process.exit(0);
-    }
-  };
-
-  process.once('SIGTERM', () => void shutdown('SIGTERM'));
-  process.once('SIGINT', () => void shutdown('SIGINT'));
+  cleanups.push(() => clearInterval(remindersWatcher));
 }
 
 void main().catch((error: unknown) => {

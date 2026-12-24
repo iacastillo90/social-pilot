@@ -21,6 +21,10 @@ describe("loadSilero", () => {
 });
 
 describe("loadVoiceServerRuntimeConfig", () => {
+  it("rejects a playback lead that does not fit in the device", () => {
+    expect(() => loadVoiceServerRuntimeConfig({ VOICE_PLAYBACK_LEAD_MS: "12000" })).toThrow(/VOICE_PLAYBACK_LEAD_MS inválido/);
+  });
+
   it("rejects an unknown voice detector", () => {
     expect(() => loadVoiceServerRuntimeConfig({ VOICE_VAD: "magic" })).toThrow(/VOICE_VAD inválido/);
   });

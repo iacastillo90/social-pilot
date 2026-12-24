@@ -48,10 +48,13 @@ function parsePort(raw: string | undefined, fallback: number, name: string): num
   return port;
 }
 
-function parseMs(raw: string | undefined, fallback: number, name: string): number {
+/** El ESP32 guarda unos 11 s de audio: con más adelanto se perdería el final de una respuesta larga. */
+const MAX_PLAYBACK_LEAD_MS = 5_000;
+
+function parseMs(raw: string | undefined, fallback: number, name: string, max = 60_000): number {
   if (raw === undefined || raw.trim() === '') return fallback;
   const value = Number(raw);
-  if (!Number.isInteger(value) || value < 0 || value > 60_000) throw new Error(`${name} inválido: ${raw}`);
+  if (!Number.isInteger(value) || value < 0 || value > max) throw new Error(`${name} inválido: ${raw}`);
   return value;
 }
 
@@ -93,7 +96,7 @@ export function loadVoiceServerRuntimeConfig(
     mcpHttpUrl: env.MCP_HTTP_URL?.trim() || 'http://127.0.0.1:8788/mcp',
     allowedOrigins: parseList(env.VOICE_ALLOWED_ORIGINS),
     sttChunkMs: parseMs(env.VOICE_STT_CHUNK_MS, 2000, 'VOICE_STT_CHUNK_MS'),
-    playbackLeadMs: parseMs(env.VOICE_PLAYBACK_LEAD_MS, DEFAULT_PLAYBACK_LEAD_MS, 'VOICE_PLAYBACK_LEAD_MS'),
+    playbackLeadMs: parseMs(env.VOICE_PLAYBACK_LEAD_MS, DEFAULT_PLAYBACK_LEAD_MS, 'VOICE_PLAYBACK_LEAD_MS', MAX_PLAYBACK_LEAD_MS),
     vad: parseVad(env.VOICE_VAD),
     announceIntervalMs: parseMs(env.VOICE_ANNOUNCE_MS, 15000, 'VOICE_ANNOUNCE_MS'),
     maxSessions: parseCount(env.VOICE_MAX_SESSIONS, 16, 'VOICE_MAX_SESSIONS', 256),

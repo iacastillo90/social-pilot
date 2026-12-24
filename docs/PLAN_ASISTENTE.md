@@ -28,7 +28,12 @@ prueba falla en `8aaa3af` porque `audio_stop` nunca llega.
 | 1.3 Transcripción con proceso persistente | Voz (transcripción), cerrada por el orquestador | — | hecha | probado: `whisper-server.test.ts` (servidor falso) y medición con los binarios y modelos reales |
 | 1.4 Fin de frase | Orquestador | 1.1 a 1.3 | hecha | probado: `silero.test.ts` y medición. Voces sintéticas |
 | Origen y licencias de lo reutilizado | Licencias | — | hecha | `docs/REUTILIZACION.md`, `THIRD_PARTY_NOTICES.md` |
-| Revisión de la fase | Revisor | todo lo anterior | pendiente | |
+| Revisión de la fase | Revisor | todo lo anterior | hecha | nada grave; 2 fallos medios corregidos con prueba (ver abajo) |
+
+## Cierre de la fase 1
+
+Node 24.24.0: tipos, lint, 699 pruebas en 93 archivos, build, dashboard, e2e y pruebas de firmware en PC, en verde.
+Cobertura: líneas 89,95 %, sentencias 86,73 %, funciones 85,36 %, ramas 77,74 %. `git diff 8aaa3af` no toca WhatsApp.
 
 ## Mediciones de la fase 1
 
@@ -92,5 +97,12 @@ Los define el orquestador. Un agente que necesite cambiarlos lo propone, no lo h
   probó su trabajo. La 1.4 la hizo entera, porque dependía de las tres.
 - El fin de la reproducción es una estimación del servidor. Si la red retrasa el audio más de unos 200 ms, el final de la
   respuesta puede sonar cuando el turno ya cerró, y hablar encima ahí no lo corta.
+- El Revisor encontró que un aviso cortado antes de sonar se perdía y que `whisper-server` podía quedar huérfano si
+  Node moría durante el arranque. Los dos están corregidos. Con SIGKILL a Node fuera de Docker, whisper sigue vivo.
+- Los avisos que esperan un equipo libre están en memoria: reiniciar la voz los pierde (quedan en el panel). Lo que
+  sonó sin conexión se cuenta una sola vez: si se corta, no se repite.
+- Silero usa cerca del 5 % de un núcleo por micrófono abierto, en el mismo hilo que marca el ritmo del audio. Con muchos
+  equipos a la vez conviene `VOICE_VAD=energy`.
+- Con `wss://` el ESP32 envía y recibe a la vez sobre la misma sesión TLS: falta probarlo en la placa.
 - Decisiones del dueño, en `docs/REUTILIZACION.md`: la voz `es_AR-daniela-high` si hay uso comercial, y la GPL de espeak-ng si
   se distribuye la imagen.

@@ -30,14 +30,14 @@ export type AnnouncerOptions = {
   canAnnounce: () => boolean;
   /** Reclama los avisos vencidos: cada uno se entrega una sola vez. */
   claim: () => Promise<Notice[]>;
-  /** Dice uno y espera a que termine; devuelve a cuántos equipos llegó. */
+  /** Dice uno y espera a que termine; devuelve en cuántos equipos empezó a sonar. */
   announce: (id: string, text: string) => Promise<number>;
 };
 
 /**
  * Dice los avisos vencidos de a uno. Decir uno lleva lo que dura el audio: si en
- * ese tiempo la persona empieza a hablar, los que faltan (ya reclamados) quedan
- * para la próxima vez que haya un equipo libre en lugar de perderse.
+ * ese tiempo la persona empieza a hablar, los que no sonaron (ya reclamados)
+ * quedan para la próxima vez que haya un equipo libre en lugar de perderse.
  */
 export function createAnnouncer(options: AnnouncerOptions): () => Promise<void> {
   const waiting: Notice[] = [];
@@ -48,7 +48,11 @@ export function createAnnouncer(options: AnnouncerOptions): () => Promise<void> 
     try {
       waiting.push(...(await options.claim()));
       for (let next = waiting[0]; next; next = waiting[0]) {
-        if ((await options.announce(next.id, spokenNotice(next))) === 0) return;
+        if ((await options.announce(next.id, spokenNotice(next))) === 0) {
+          // Falló con un equipo libre: pasa al final para no trabar a los demás.
+          if (options.canAnnounce()) waiting.push(...waiting.splice(0, 1));
+          return;
+        }
         waiting.shift();
       }
     } finally {
