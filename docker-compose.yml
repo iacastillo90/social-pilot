@@ -205,8 +205,8 @@ services:
 
   voice:
     <<: *node-hardening
-    # whisper.cpp con el modelo base usa unos 400 MB por transcripción
-    # (VOICE_STT_CONCURRENCY=2 por defecto).
+    # whisper-server queda cargado y transcribe de a uno: unos 310 MB con el modelo base y
+    # 780 MB con small. Con WHISPER_ENGINE=cli es eso mismo por cada transcripción a la vez.
     mem_limit: 2g
     build:
       context: .

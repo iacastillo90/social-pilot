@@ -31,7 +31,7 @@ Completá en `.env` antes del primer arranque:
 | `SOCIAL_PILOT_SECRET_KEY` | `openssl rand -hex 32` | Cifra las credenciales de las redes. Definida, el volumen robado no alcanza para leerlas. Con `NODE_ENV=production` (así arranca la imagen) el backend no arranca si tiene menos de 32 caracteres. **Ponela antes de cargar credenciales**: si la cambiás después, hay que cargarlas de nuevo. Guardala fuera del servidor. |
 | `MCP_HTTP_TOKEN`, `VOICE_AUTH_TOKEN` | `openssl rand -hex 32` | Si usás los perfiles `mcp` o `voice`. |
 | `VOICE_ALLOWED_ORIGINS` | `https://pilot.tudominio.com` | Orígenes de navegador que pueden abrir la voz. |
-| `VOICE_MAX_SESSIONS`, `VOICE_STT_CONCURRENCY` | `16`, `2` | Conexiones de voz abiertas a la vez y transcripciones simultáneas de whisper. Subí la segunda solo con más CPU y memoria (`mem_limit` del servicio `voice`). |
+| `VOICE_MAX_SESSIONS`, `VOICE_STT_CONCURRENCY` | `16`, `2` | Conexiones de voz abiertas a la vez y transcripciones simultáneas de whisper. `whisper-server` atiende de a una, así que subir la segunda solo sirve con `WHISPER_ENGINE=cli`, y pide más CPU y memoria (`mem_limit` del servicio `voice`). |
 | `MINIO_ROOT_PASSWORD` | `openssl rand -hex 24` | Solo si usás MinIO. No tiene valor por defecto. |
 | `TELEGRAM_*` | ver `.env.example` | Opcional: chat con el asistente (cuentas emparejadas con código) y, con las dos listas, aprobaciones solo para esos usuarios y chats. |
 
@@ -129,8 +129,9 @@ se reinicia solo por memoria (`docker compose ps` muestra `OOMKilled`), subí su
 
 Las descargas de la imagen de voz se verifican: el modelo de whisper con el SHA-1 que publica
 whisper.cpp, Piper con su SHA-256 y la voz de Piper desde un commit fijo de su repositorio, con el SHA-256
-que publica Hugging Face. Si cambiás `WHISPER_MODEL`, `PIPER_VERSION` o `PIPER_VOICE`, pasá los hashes
-nuevos con `--build-arg` (`WHISPER_MODEL_SHA1`, `PIPER_SHA256`, `PIPER_VOICE_SHA256` y
+que publica Hugging Face. El SHA-1 de whisper se elige solo según `WHISPER_MODEL`
+(`base`, `small` o `large-v3-turbo-q5_0`). Si cambiás `PIPER_VERSION` o `PIPER_VOICE`, pasá los hashes
+nuevos con `--build-arg` (`PIPER_SHA256`, `PIPER_VOICE_SHA256` y
 `PIPER_VOICE_JSON_SHA256`). Dependabot abre cada semana los PR de
 dependencias, acciones e imágenes base; las versiones mayores de Node, TypeScript, ESLint y Vitest se suben a
 mano. La CI corre `pnpm audit` y frena ante un aviso nuevo.

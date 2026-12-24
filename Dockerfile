@@ -150,6 +150,8 @@ COPY --from=build /app/packages/core/dist packages/core/dist
 COPY --from=build /app/packages/assistant/dist packages/assistant/dist
 COPY --from=build /app/packages/voice-backend/dist packages/voice-backend/dist
 COPY --from=build /app/packages/voice-server/dist packages/voice-server/dist
+COPY packages/voice-server/models packages/voice-server/models
+COPY LICENSE THIRD_PARTY_NOTICES.md ./
 COPY --from=whisper /opt/whisper.cpp/build/bin/whisper-server /opt/whisper/whisper-server
 COPY --from=whisper /opt/whisper.cpp/build/bin/whisper-cli /opt/whisper/whisper-cli
 COPY --from=whisper-model /opt/models/ggml-${WHISPER_MODEL}.bin /opt/whisper/models/ggml-${WHISPER_MODEL}.bin

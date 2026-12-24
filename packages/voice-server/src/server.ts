@@ -21,7 +21,8 @@ import {
 import { SpeechQueue } from './speech.js';
 import { ChunkedTranscriber } from './transcriber.js';
 import type { DeviceApprovals } from './approvals.js';
-import { EnergyVad, type VadOptions } from './vad.js';
+import { SILERO_SAMPLE_RATE, type SileroModel } from './silero.js';
+import { EnergyVad, SileroVad, type VadOptions, type VoiceDetector } from './vad.js';
 import { Semaphore } from './limit.js';
 
 /** Formatos de audio que el servidor sabe decodificar hoy. */
@@ -92,6 +93,8 @@ export interface VoiceServerConfig {
   sttChunkMs?: number;
   /** Ajustes del detector de voz. */
   vad?: Omit<VadOptions, 'sampleRate'>;
+  /** Modelo para detectar la voz a 16 kHz; sin él, o a otra frecuencia, se usa el detector por energía. */
+  silero?: SileroModel | undefined;
   /** Transcribe PCM16 mono; debe respetar `signal`. */
   processAudio?: (audio: Buffer, session: DeviceSession, options: TurnOptions) => Promise<string>;
   /** Respuesta en texto (LLM + herramientas); debe respetar `signal`. */
@@ -158,7 +161,7 @@ type SocketSession = {
   state: VoiceState;
   /** El cliente manda audio continuo y el servidor decide cuándo termina cada frase. */
   vadMode: boolean;
-  vad?: EnergyVad | undefined;
+  vad?: VoiceDetector | undefined;
   preroll: Buffer[];
   prerollBytes: number;
   utterance?: Utterance | undefined;
@@ -623,7 +626,8 @@ export class VoiceServer {
 
     entry.session.audioFormat = msg.format;
     entry.session.sampleRate = rate;
-    entry.vad = new EnergyVad({ ...this.config.vad, sampleRate: rate });
+    const { silero, vad } = this.config;
+    entry.vad = silero && rate === SILERO_SAMPLE_RATE ? new SileroVad(silero, vad) : new EnergyVad({ ...vad, sampleRate: rate });
     entry.vadMode = entry.session.protocol >= 1 && msg.vad === true;
     // Sin VAD del servidor, todo lo que llega es parte de la frase.
     if (!entry.vadMode) this.startUtterance(entry, []);

@@ -14,7 +14,7 @@ import { VoiceBackend } from '@social-pilot/voice-backend';
 
 import { createAnnouncer, offlineNotice } from './announce.js';
 import { createDeviceApprovals } from './approvals.js';
-import { loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets, VOICE_TICKET_SUBJECT } from './runtime.js';
+import { loadSilero, loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets, VOICE_TICKET_SUBJECT } from './runtime.js';
 import { createVoiceServer } from './server.js';
 
 const PENDING_POLL_MS = 10_000;
@@ -52,7 +52,9 @@ async function main(): Promise<void> {
     devices,
   });
   const planner = createPlanner();
+  const silero = loadSilero(config.vad, logger);
   const server = createVoiceServer({
+    silero,
     approvals,
     verifyDeviceToken: async (token, firmware) => {
       const device = await devices.verify(token);
@@ -110,7 +112,7 @@ async function main(): Promise<void> {
   });
 
   await server.start();
-  logger.info('listening', { url: `ws://${config.host}:${config.port}`, auth: secrets.description });
+  logger.info('listening', { vad: silero ? 'silero' : 'energy', url: `ws://${config.host}:${config.port}`, auth: secrets.description });
 
   // Los recordatorios que vencen (los dispara el scheduler de la API) se dicen en
   // voz alta en los dispositivos conectados. Solo se reclaman si hay a quién decírselos.

@@ -2,11 +2,29 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets } from "../src/runtime.js";
+import { loadSilero, loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets } from "../src/runtime.js";
+
+describe("loadSilero", () => {
+  it("falls back to the energy detector, with a warning, when the model cannot be loaded", () => {
+    const warn = vi.fn();
+    expect(loadSilero("silero", { warn }, () => { throw new Error("ENOENT"); })).toBeUndefined();
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("does not load the model when energy is chosen", () => {
+    const load = vi.fn();
+    expect(loadSilero("energy", { warn: vi.fn() }, load)).toBeUndefined();
+    expect(load).not.toHaveBeenCalled();
+  });
+});
 
 describe("loadVoiceServerRuntimeConfig", () => {
+  it("rejects an unknown voice detector", () => {
+    expect(() => loadVoiceServerRuntimeConfig({ VOICE_VAD: "magic" })).toThrow(/VOICE_VAD inválido/);
+  });
+
   it("uses safe defaults for local development", () => {
     expect(loadVoiceServerRuntimeConfig({})).toEqual({
       port: 8790,
@@ -15,6 +33,7 @@ describe("loadVoiceServerRuntimeConfig", () => {
       allowedOrigins: [],
       sttChunkMs: 2000,
       playbackLeadMs: 400,
+      vad: "silero",
       announceIntervalMs: 15000,
       maxSessions: 16,
       maxConcurrentTranscriptions: 2,
@@ -30,6 +49,7 @@ describe("loadVoiceServerRuntimeConfig", () => {
         VOICE_ALLOWED_ORIGINS: "http://localhost:8090, https://panel.example.com",
         VOICE_STT_CHUNK_MS: "0",
         VOICE_PLAYBACK_LEAD_MS: "250",
+        VOICE_VAD: "Energy",
         VOICE_MAX_SESSIONS: "4",
         VOICE_STT_CONCURRENCY: "1",
       }),
@@ -40,6 +60,7 @@ describe("loadVoiceServerRuntimeConfig", () => {
       allowedOrigins: ["http://localhost:8090", "https://panel.example.com"],
       sttChunkMs: 0,
       playbackLeadMs: 250,
+      vad: "energy",
       announceIntervalMs: 15000,
       maxSessions: 4,
       maxConcurrentTranscriptions: 1,

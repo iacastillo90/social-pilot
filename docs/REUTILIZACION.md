@@ -19,8 +19,8 @@ Estados: **en uso** (nuevo en la fase 1), **ya se usaba**, **en evaluación** (s
    en principio mantiene Apache-2.0 para el repo. Pero **quien publique o entregue la imagen distribuye espeak-ng**: debe
    incluir el texto de la GPL y dar acceso al código fuente correspondiente. El paquete no trae ningún archivo de licencia.
    Construirla para uso propio, sin entregarla, no es distribuirla. La CI hoy la construye con `push: false`.
-3. **La imagen no incluye los avisos de terceros.** MIT los exige también en binarios. Falta copiar en el `Dockerfile`
-   `THIRD_PARTY_NOTICES.md`, la GPL-3.0 y el `ThirdPartyNotices.txt` de ONNX Runtime.
+3. **La imagen no incluye todos los avisos de terceros.** MIT los exige también en binarios. El `Dockerfile` ya copia
+   `THIRD_PARTY_NOTICES.md`; faltan la GPL-3.0 y el `ThirdPartyNotices.txt` de ONNX Runtime.
 4. **esp-sr no es MIT normal ni código abierto en sentido estricto.** Solo permite el uso en productos Espressif. Sirve
    para el ESP32-S3; no se puede llevar esa parte a otro chip.
 
@@ -57,7 +57,7 @@ Estados: **en uso** (nuevo en la fase 1), **ya se usaba**, **en evaluación** (s
 No entran con las opciones actuales: `llamafile/sgemm.cpp` (`GGML_LLAMAFILE` apagado) y KleidiAI (apagado). En ARM con SVE
 entraría además una función tomada de OpenVINO (`ggml-cpu/vec.h`); la imagen actual es x86-64.
 
-### Modelos Whisper en formato ggml (`base` ya se usaba; `small` y `large-v3-turbo-q5_0`, en evaluación)
+### Modelos Whisper en formato ggml (`base` ya se usaba y sigue siendo el predeterminado; `small` y `large-v3-turbo-q5_0`, opcionales)
 
 - **Fuente:** pesos de <https://github.com/openai/whisper>, convertidos y publicados en
   `huggingface.co/ggerganov/whisper.cpp`. SHA-1 en `models/README.md` de whisper.cpp v1.9.6:
@@ -67,7 +67,8 @@ entraría además una función tomada de OpenVINO (`ggml-cpu/vec.h`); la imagen 
 - **Licencia:** MIT. El `README.md` de OpenAI (commit `86098128c0b4f24f0e2aa2994de830614b474227`) dice: "Whisper's code and
   model weights are released under the MIT License". La ficha del repo convertido en Hugging Face: sin verificar.
 - **Qué se tomó y qué cambió:** los archivos ya convertidos (y cuantizados, en `q5_0`), sin cambios nuestros.
-- **Alternativa descartada:** ninguna; la elección de tamaño depende de la medición de la fase 1.
+- **Alternativa descartada:** `small` como predeterminado: baja algo los errores, pero tarda unas 3 veces más y usa 2,5
+  veces la memoria (mediciones en `docs/PLAN_ASISTENTE.md`). `large-v3-turbo-q5_0` no se midió.
 
 ### Piper (ya se usaba)
 
@@ -92,17 +93,17 @@ Piper se compiló con la rama `master` de espeak-ng, sin fijar commit. Por la fe
 
 ### Voces de Piper
 
-Licencias según el `MODEL_CARD` de la copia de sherpa-onnx (k2-fsa). Es la misma voz, pero el `.onnx` de daniela tiene otro
-SHA-256 que el del `Dockerfile` (`rhasspy/piper-voices`, commit `614fc090ceb399b07c52e6c9e4c8cc6523a44b9f`), cuya ficha no se
-pudo abrir.
+Licencias según el `MODEL_CARD` de la copia de sherpa-onnx (k2-fsa). La imagen y las mediciones usan los archivos de
+`rhasspy/piper-voices`, commit `614fc090ceb399b07c52e6c9e4c8cc6523a44b9f`; los de daniela coinciden con el SHA-256 del
+`Dockerfile`.
 
 | Voz | Estado | Datos | Base del entrenamiento |
 |---|---|---|---|
 | `es_AR-daniela-high` | ya se usaba, va en la imagen | [OpenSLR 61](https://www.openslr.org/61), CC BY-SA 4.0 | lessac (high) |
-| `es_ES-davefx-medium` | solo para generar frases de medición | CC0 | lessac (medium) |
+| `es_ES-davefx-medium` | mirada, sin usar: no funciona con este Piper | CC0 | lessac (medium) |
 | `es_MX-claude-high` | solo para generar frases de medición | Apache-2.0 | sin verificar (remite a Hugging Face) |
 
-Las dos últimas no se distribuyen. Alternativas miradas para reemplazar a daniela: `es_ES-sharvard-medium` (CC BY 3.0) y
+Solo daniela se distribuye. Alternativas miradas para reemplazar a daniela: `es_ES-sharvard-medium` (CC BY 3.0) y
 `es_MX-ald-medium` (Unlicense) también vienen de lessac, la segunda a través de davefx. `es_ES-carlfm-x_low` (dominio
 público, entrenada desde cero) evita el problema, con calidad muy baja y acento de España.
 
@@ -110,26 +111,41 @@ público, entrenada desde cero) evita el problema, con calidad muy baja y acento
 
 | Pieza | Fuente y versión | Licencia (vista en) | Alternativa descartada |
 |---|---|---|---|
-| esp_websocket_client | [esp-protocols](https://github.com/espressif/esp-protocols), `components/esp_websocket_client`. La versión la fija la tarea 1.2: 1.5.0 (`29f1dec4083cdb9a051fcbb1ca5908e9d4141fa0`) a 1.9.0 (`60a3549a5d84ca3832131fe1386b46623ed5f7db`) | Apache-2.0 (`LICENSE` y SPDX, en ambas) | escribir un cliente propio |
-| esp-sr | [esp-sr](https://github.com/espressif/esp-sr) `~1.9.0`; revisada 1.9.5 (`e99761ab195a1dc7e0477150e7eb2f908862b7c4`) | "ESPRESSIF MIT License", solo productos Espressif (`LICENSE`) | micro-wake-word (Apache-2.0): obligaría a cambiar la detección que ya funciona |
-| esp-dsp | dependencia de esp-sr, `<=1.5.0` | Apache-2.0 (`LICENSE` de `master`; la versión que se resuelva: sin verificar) | — |
-| led_strip | [idf-extra-components](https://github.com/espressif/idf-extra-components) `~2.5.0`; revisada 2.5.6 (`9a664de4ccdc5971b20e648d0174e2afa31cad30`) | Apache-2.0 (`LICENSE` y SPDX) | — |
+| esp_websocket_client | [esp-protocols](https://github.com/espressif/esp-protocols), `components/esp_websocket_client`, fijada en 1.9.0 (`60a3549a5d84ca3832131fe1386b46623ed5f7db`) | Apache-2.0 (`LICENSE` y SPDX) | escribir un cliente propio |
+| esp-sr | [esp-sr](https://github.com/espressif/esp-sr) fijada en 1.9.5 (`e99761ab195a1dc7e0477150e7eb2f908862b7c4`) | "ESPRESSIF MIT License", solo productos Espressif (`LICENSE`) | micro-wake-word (Apache-2.0): obligaría a cambiar la detección que ya funciona |
+| esp-dsp | dependencia de esp-sr, `<=1.5.0`; al compilar se resolvió 1.4.12 | Apache-2.0 (`LICENSE` de `master`; la versión que se resuelva: sin verificar) | — |
+| led_strip | [idf-extra-components](https://github.com/espressif/idf-extra-components) fijada en 2.5.5 (la licencia se revisó en 2.5.6, `9a664de4ccdc5971b20e648d0174e2afa31cad30`) | Apache-2.0 (`LICENSE` y SPDX) | — |
 
-Se usan sin modificar. No hay `dependencies.lock` en el repo, así que la versión exacta depende del día en que se compile.
+Se usan sin modificar. Las versiones directas son exactas en `idf_component.yml`; no hay `dependencies.lock`, así que
+las indirectas (esp-dsp) dependen del día en que se compile.
 La licencia de esp-sr no menciona aparte los modelos de WakeNet; el firmware usa "Hi, ESP" (`WN9_HIESP`).
 
-### Detección de fin de frase (en evaluación, tarea 1.4)
+### Silero VAD (en uso)
+
+- **Fuente:** <https://github.com/snakers4/silero-vad>, v6.3, commit `63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01` (paquete de
+  PyPI 6.3).
+- **Licencia:** MIT (`LICENSE`), código y pesos.
+- **Qué se tomó:** los pesos `silero_vad_16k.safetensors` sin cambios (SHA-256
+  `64cf7fecff23d5f1c4053940a94290b21959efae78b32b6e535f69758591797d`), en `packages/voice-server/models`, y la estructura de la
+  red de `src/silero_vad/tinygrad_model.py`.
+- **Qué cambió:** la red está portada a TypeScript en `packages/voice-server/src/silero.ts`, sin dependencias. En 75 trozos de
+  voz real difiere del modelo ONNX oficial en menos de 0,00001.
+- **Alternativa descartada:** `onnxruntime-node` (MIT): unos 300 MB con binarios nativos para un modelo de 1,2 MB.
+- **Para la prueba:** 2,4 s de `samples/jfk.wav` de whisper.cpp (discurso inaugural de John F. Kennedy, 1961, dominio público
+  por ser obra del gobierno de EE. UU.).
+
+### Smart Turn v3 (evaluado, no adoptado)
 
 | Pieza | Versión | Código | Pesos |
 |---|---|---|---|
-| [silero-vad](https://github.com/snakers4/silero-vad) | v6.3 (`63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01`), igual en PyPI | MIT (`LICENSE`, PyPI) | en el mismo repo (`src/silero_vad/data/`), bajo el mismo `LICENSE` |
 | [smart-turn](https://github.com/pipecat-ai/smart-turn) v3 | `4e12f2bbef04e47c348836f57100885f6973a5ae` | BSD-2-Clause (`LICENSE`) | en Hugging Face: **licencia sin verificar**. El `README.md` del código llama al modelo "truly open model (BSD 2-clause license)" |
 
-Aún no se tomó nada. Alternativa actual: el detector por energía de `packages/voice-server/src/vad.ts`.
+Se midió con los pesos v3.2 que trae el paquete `pipecat-ai` 1.19.0 de PyPI (BSD-2-Clause). No redujo los cortes en las
+pausas y a veces tarda 2 s en cerrar la frase (mediciones en `docs/PLAN_ASISTENTE.md`). No hay nada suyo en el repo.
 
 ## Sin verificar
 
-- Todo lo que está en huggingface.co: fichas de `piper-voices`, de `larcanio`, de los modelos ggml y de smart-turn v3.
+- Las fichas en huggingface.co de `piper-voices`, de `larcanio`, de los modelos ggml y de smart-turn v3.
 - Commit exacto de espeak-ng y de piper-phonemize dentro del binario de Piper.
 - La licencia de lessac y la página de OpenSLR se leyeron con una herramienta que resume páginas, no en el original
   completo. Conviene abrirlas antes de decidir.

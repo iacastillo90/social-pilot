@@ -1,11 +1,14 @@
-import { parseList, resolveAccessToken, VOICE_TICKET_SUBJECT, VOICE_TOKEN_FILE } from '@social-pilot/core';
+import { parseList, resolveAccessToken, VOICE_TICKET_SUBJECT, VOICE_TOKEN_FILE, type Logger } from '@social-pilot/core';
 
 import { DEFAULT_PLAYBACK_LEAD_MS } from './playback.js';
+import { SileroModel } from './silero.js';
 
 export { VOICE_TICKET_SUBJECT, VOICE_TOKEN_FILE };
 
 export const MCP_HTTP_TOKEN_FILE = 'mcp-http.token';
 
+
+const VAD_ENGINES = ['silero', 'energy'] as const;
 
 export type VoiceServerRuntimeConfig = {
   port: number;
@@ -17,6 +20,8 @@ export type VoiceServerRuntimeConfig = {
   sttChunkMs: number;
   /** Audio (ms) que el equipo recibe antes de que le toque sonar. */
   playbackLeadMs: number;
+  /** Cómo se detecta la voz: con el modelo Silero o solo por energía. */
+  vad: (typeof VAD_ENGINES)[number];
   /** Cada cuánto se buscan recordatorios vencidos para decir en voz alta. */
   announceIntervalMs: number;
   /** Conexiones simultáneas aceptadas. */
@@ -57,6 +62,28 @@ function parseCount(raw: string | undefined, fallback: number, name: string, max
   return value;
 }
 
+function parseVad(raw: string | undefined): VoiceServerRuntimeConfig['vad'] {
+  const value = raw?.trim().toLowerCase() || 'silero';
+  const engine = VAD_ENGINES.find((name) => name === value);
+  if (!engine) throw new Error(`VOICE_VAD inválido: ${raw}. Usa ${VAD_ENGINES.join(' o ')}.`);
+  return engine;
+}
+
+/** El modelo de voz, o undefined para usar el detector por energía: sin modelo el asistente sigue escuchando. */
+export function loadSilero(
+  engine: VoiceServerRuntimeConfig['vad'],
+  logger: Pick<Logger, 'warn'>,
+  load: () => SileroModel = () => SileroModel.load(),
+): SileroModel | undefined {
+  if (engine === 'energy') return undefined;
+  try {
+    return load();
+  } catch (error) {
+    logger.warn('silero model unavailable, using the energy detector', { error });
+    return undefined;
+  }
+}
+
 export function loadVoiceServerRuntimeConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): VoiceServerRuntimeConfig {
@@ -67,6 +94,7 @@ export function loadVoiceServerRuntimeConfig(
     allowedOrigins: parseList(env.VOICE_ALLOWED_ORIGINS),
     sttChunkMs: parseMs(env.VOICE_STT_CHUNK_MS, 2000, 'VOICE_STT_CHUNK_MS'),
     playbackLeadMs: parseMs(env.VOICE_PLAYBACK_LEAD_MS, DEFAULT_PLAYBACK_LEAD_MS, 'VOICE_PLAYBACK_LEAD_MS'),
+    vad: parseVad(env.VOICE_VAD),
     announceIntervalMs: parseMs(env.VOICE_ANNOUNCE_MS, 15000, 'VOICE_ANNOUNCE_MS'),
     maxSessions: parseCount(env.VOICE_MAX_SESSIONS, 16, 'VOICE_MAX_SESSIONS', 256),
     maxConcurrentTranscriptions: parseCount(env.VOICE_STT_CONCURRENCY, 2, 'VOICE_STT_CONCURRENCY', 32),

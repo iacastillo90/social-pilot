@@ -187,6 +187,9 @@ Publicación con imagen:
   10 s responde `auth_error` y cierra con 4008 `auth_timeout`; un ping cada 30 s corta al cliente que no
   responde; con `VOICE_MAX_SESSIONS` conexiones abiertas (16) el handshake recibe 503; como mucho
   `VOICE_STT_CONCURRENCY` transcripciones de whisper a la vez (2), las demás esperan su turno.
+- Transcripción: `whisper-server` queda cargado como proceso hijo en `127.0.0.1`, con un puerto libre y una
+  ruta aleatoria, y atiende de a una frase. Si cae, se vuelve a levantar con esperas crecientes; mientras tanto,
+  o con `WHISPER_ENGINE=cli`, se usa `whisper-cli`. Si los dos fallan, el turno termina con un error visible.
 
 #### Protocolo de voz v1 (`packages/voice-server/src/protocol.ts`)
 
@@ -219,16 +222,23 @@ token, el `deviceId` de la sesión es el del registro (el que manda el equipo se
 | `conversation {id}` | Conversación guardada de este turno |
 | `response_delta {text}`, `response_text {text}` | Respuesta mientras se escribe y texto final |
 | `tool {id, name, status}`, `confirmation_required {tool, args}` | Herramientas y acciones que esperan permiso |
-| `audio_start {sampleRate, format}`, binario, `audio_end` | Audio de la respuesta, frase por frase: empieza a sonar mientras el modelo sigue escribiendo |
-| `audio_stop` | Dejar de reproducir ya: la persona habló encima (barge-in) |
-| `metrics {sttMs, firstTextMs, firstAudioMs, totalMs, sttChunks}` | Latencias del turno, medidas desde el fin del habla; también van al log |
+| `audio_start {sampleRate, format}`, binario, `audio_end` | Audio de la respuesta, frase por frase: empieza a sonar mientras el modelo sigue escribiendo. `audio_end` dice que no viene más audio; el equipo todavía puede tener algo por reproducir |
+| `audio_stop` | Dejar de reproducir ya y descartar lo que quede: la persona habló encima (barge-in). No sale más audio de ese turno; un `audio_start` posterior es audio nuevo |
+| `metrics {sttMs, firstTextMs, firstAudioMs, totalMs, sttChunks}` | Latencias del turno, medidas desde el fin del habla; `totalMs` no cuenta la espera a que termine de sonar. También van al log |
 | `announce {id, text}` | El asistente habla por su cuenta (un recordatorio que venció, o qué espera aprobación); sigue `state: speaking` y el audio. Solo a dispositivos libres; se corta con `cancel` o hablando encima |
 | `pending {count, action: {id, type, summary, payloadHash} \| null}` | Solo con token propio: cuántas acciones esperan y la más vieja. Llega al entrar y cuando cambia (revisa cada 10 s); la primera vez que el equipo está libre, la dice en voz alta |
 | `pending_result {id, status}` | La decisión del botón quedó registrada (`approved` o `rejected`) |
 | `device_command {id, name, args}` | Orden de una herramienta del equipo: `set_volume {level}`, `set_brightness {level}` (0 a 100) o `status {}`. Sin `device_result` en 3 s, la herramienta falla |
 | `reminders {now, items: [{id, at, text}]}` | Solo a equipos con `offline_reminders`: los próximos recordatorios (48 h, hasta 16; `at` y `now` en segundos desde 1970, texto de 60 caracteres). Llega al entrar y cuando cambia (revisa cada 30 s) y reemplaza la lista anterior; `now` pone en hora el reloj del equipo |
 
-VAD del servidor (`vad.ts`): energía por tramos de 20 ms contra un piso de ruido adaptativo. Habla tras 60 ms
+Ritmo del audio (`playback.ts`), igual en v0 y v1: el servidor manda la voz a la velocidad en que suena, con
+`VOICE_PLAYBACK_LEAD_MS` (400) de adelanto como máximo más un trozo de hasta 100 ms. El turno sigue en
+`speaking` hasta el fin estimado de la reproducción más 200 ms, y hasta entonces hablar encima manda
+`audio_stop`. El servidor estima ese fin con su reloj: el equipo no lo confirma.
+
+VAD del servidor (`vad.ts`): Silero VAD a 16 kHz en tramos de 32 ms (`silero.ts`, sin dependencias nativas).
+Con `VOICE_VAD=energy`, a otra frecuencia o si el modelo no carga, energía por tramos de 20 ms contra un piso
+de ruido adaptativo. Habla tras 60 ms
 de voz, pausa a los 350 ms de silencio (ahí se transcribe el trozo dicho, `VOICE_STT_CHUNK_MS`, 2000 por
 defecto, 0 lo apaga) y fin de frase a los 750 ms. Guarda 300 ms antes del inicio para no comerse la primera
 sílaba. Si la persona sigue hablando antes de que haya respuesta, lo nuevo se suma a lo anterior.

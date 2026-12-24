@@ -3,7 +3,8 @@
 Avisos de copyright de lo que se usa o se distribuye en la fase 1 (voz). Copiados de la fuente el 24-12-2026. Origen,
 commits y riesgos: `docs/REUTILIZACION.md`. No cubre todavía las dependencias de npm, Node, Debian ni ESP-IDF.
 
-**La imagen `voice` debe llevar una copia de este archivo y el texto de la GPL-3.0; hoy no lleva ninguno.**
+**La imagen `voice` lleva una copia de este archivo. Quien la distribuya debe sumar el texto de la GPL-3.0 y el
+`ThirdPartyNotices.txt` de ONNX Runtime, que hoy no trae.**
 
 ## Imagen Docker `voice`
 
@@ -18,6 +19,7 @@ commits y riesgos: `docs/REUTILIZACION.md`. No cubre todavía las dependencias d
 | nlohmann/json 3.11.2 | `whisper-server` y `piper` | Copyright (c) 2013-2022 Niels Lohmann |
 | Partes dentro de nlohmann/json | ídem | 2008-2009 Björn Hoehrmann; 2009 Florian Loitsch; 2016-2021 Evan Nemerson; 2018 The Abseil Authors |
 | Modelos Whisper (pesos) | `ggml-*.bin` | Copyright (c) 2022 OpenAI |
+| Silero VAD 6.3 (pesos, y red portada en `silero.ts`) | `packages/voice-server` | Copyright (c) 2020-present Silero Team |
 | Piper 2023.11.14-2 | `piper` | Copyright (c) 2022 Michael Hansen |
 | piper-phonemize 1.2.0 | `libpiper_phonemize.so` | Copyright (c) 2023 Michael Hansen |
 | spdlog 1.12.0 | `piper` | Copyright (c) 2016 Gabi Melman. |
@@ -107,8 +109,8 @@ El texto completo está en `LICENSE`, en la raíz de este repo. Ninguno trae arc
 
 | Componente | Aviso |
 |---|---|
-| esp_websocket_client (1.5.0 a 1.9.0) | SPDX-FileCopyrightText: 2015-2025 (1.5.0) o 2015-2026 (1.9.0) Espressif Systems (Shanghai) CO LTD |
-| led_strip 2.5.x | SPDX-FileCopyrightText: 2022-2024 Espressif Systems (Shanghai) CO LTD |
+| esp_websocket_client 1.9.0 | SPDX-FileCopyrightText: 2015-2026 Espressif Systems (Shanghai) CO LTD |
+| led_strip 2.5.5 | SPDX-FileCopyrightText: 2022-2024 Espressif Systems (Shanghai) CO LTD |
 | esp-dsp (lo trae esp-sr) | Aviso por archivo: sin verificar |
 
 ### esp-sr 1.9.x
@@ -141,7 +143,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 `packages/voice-server/src/playback.ts` toma una idea, sin copiar código, de `xinnan-tech/xiaozhi-esp32-server` (MIT,
 Copyright (c) 2025 xinnan-tech). Se cita por cortesía.
 
-## En evaluación (no se distribuyen)
+## Evaluado y no adoptado (no se distribuye)
 
-- silero-vad 6.3: MIT, Copyright (c) 2020-present Silero Team.
-- smart-turn (código): BSD-2-Clause, Copyright (c) 2024–2025, Daily. Si se adopta, hay que copiar aquí el texto completo.
+- smart-turn (código): BSD-2-Clause, Copyright (c) 2024–2025, Daily.

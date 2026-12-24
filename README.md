@@ -71,7 +71,7 @@ docker compose --profile minio up --build -d
 ```
 
 El perfil `voice` levanta `mcp-http` y `freellmapi` junto con el servidor de voz. La imagen incluye
-`whisper.cpp` y el modelo `ggml-base` para transcribir el PCM del dispositivo sin depender del
+`whisper.cpp` (como servidor local, con el modelo `ggml-base` ya cargado) para transcribir el PCM del dispositivo sin depender del
 micrófono del host, y `Piper` con la voz `es_AR-daniela-high` para devolver la respuesta como audio
 frase por frase mientras el modelo escribe. Con el protocolo v1 el servidor detecta cuándo terminaste de
 hablar (VAD), transcribe por trozos y corta el audio si hablas encima (barge-in); cada turno deja sus
