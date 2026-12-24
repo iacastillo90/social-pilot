@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createVoiceServer, type VoiceServer } from "../src/server.js";
 import { TestClient, type Msg } from "./client.js";
 
-const PORT = 18771;
+const PORT = 18772;
 const URL = `ws://127.0.0.1:${PORT}`;
 const MIC_RATE = 16000;
 const TTS_RATE = 22050;

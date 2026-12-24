@@ -12,7 +12,7 @@ import {
 } from '@social-pilot/core';
 import { VoiceBackend } from '@social-pilot/voice-backend';
 
-import { offlineNotice, spokenNotice } from './announce.js';
+import { createAnnouncer, offlineNotice } from './announce.js';
 import { createDeviceApprovals } from './approvals.js';
 import { loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets, VOICE_TICKET_SUBJECT } from './runtime.js';
 import { createVoiceServer } from './server.js';
@@ -64,6 +64,7 @@ async function main(): Promise<void> {
     authToken: secrets.authToken,
     allowedOrigins: config.allowedOrigins,
     sttChunkMs: config.sttChunkMs,
+    playbackLeadMs: config.playbackLeadMs,
     maxSessions: config.maxSessions,
     maxConcurrentTranscriptions: config.maxConcurrentTranscriptions,
     // El dashboard entra con un pase corto que firma la API con el mismo secreto.
@@ -113,14 +114,13 @@ async function main(): Promise<void> {
 
   // Los recordatorios que vencen (los dispara el scheduler de la API) se dicen en
   // voz alta en los dispositivos conectados. Solo se reclaman si hay a quién decírselos.
+  const announceDue = createAnnouncer({
+    canAnnounce: () => server.canAnnounce(),
+    claim: () => planner.notifications.claim('voice'),
+    announce: (id, text) => server.announce(id, text),
+  });
   const announcer = setInterval(() => {
-    if (!server.canAnnounce()) return;
-    planner.notifications
-      .claim('voice')
-      .then(async (pending) => {
-        for (const notification of pending) await server.announce(notification.id, spokenNotice(notification));
-      })
-      .catch((error: unknown) => logger.error('announcements failed', { error }));
+    announceDue().catch((error: unknown) => logger.error('announcements failed', { error }));
   }, Math.max(1000, config.announceIntervalMs));
   announcer.unref();
   const pendingWatcher = setInterval(() => void server.refreshPending(), PENDING_POLL_MS);

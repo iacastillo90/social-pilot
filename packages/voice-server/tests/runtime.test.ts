@@ -14,6 +14,7 @@ describe("loadVoiceServerRuntimeConfig", () => {
       mcpHttpUrl: "http://127.0.0.1:8788/mcp",
       allowedOrigins: [],
       sttChunkMs: 2000,
+      playbackLeadMs: 400,
       announceIntervalMs: 15000,
       maxSessions: 16,
       maxConcurrentTranscriptions: 2,
@@ -28,6 +29,7 @@ describe("loadVoiceServerRuntimeConfig", () => {
         MCP_HTTP_URL: "http://mcp-http:8788/mcp",
         VOICE_ALLOWED_ORIGINS: "http://localhost:8090, https://panel.example.com",
         VOICE_STT_CHUNK_MS: "0",
+        VOICE_PLAYBACK_LEAD_MS: "250",
         VOICE_MAX_SESSIONS: "4",
         VOICE_STT_CONCURRENCY: "1",
       }),
@@ -37,6 +39,7 @@ describe("loadVoiceServerRuntimeConfig", () => {
       mcpHttpUrl: "http://mcp-http:8788/mcp",
       allowedOrigins: ["http://localhost:8090", "https://panel.example.com"],
       sttChunkMs: 0,
+      playbackLeadMs: 250,
       announceIntervalMs: 15000,
       maxSessions: 4,
       maxConcurrentTranscriptions: 1,
@@ -47,6 +50,7 @@ describe("loadVoiceServerRuntimeConfig", () => {
     expect(() => loadVoiceServerRuntimeConfig({ VOICE_PORT: "0" })).toThrow(/VOICE_PORT/);
     expect(() => loadVoiceServerRuntimeConfig({ VOICE_PORT: "abc" })).toThrow(/VOICE_PORT/);
     expect(() => loadVoiceServerRuntimeConfig({ VOICE_STT_CHUNK_MS: "-5" })).toThrow(/VOICE_STT_CHUNK_MS/);
+    expect(() => loadVoiceServerRuntimeConfig({ VOICE_PLAYBACK_LEAD_MS: "mucho" })).toThrow(/VOICE_PLAYBACK_LEAD_MS/);
     expect(() => loadVoiceServerRuntimeConfig({ VOICE_MAX_SESSIONS: "0" })).toThrow(/VOICE_MAX_SESSIONS/);
     expect(() => loadVoiceServerRuntimeConfig({ VOICE_STT_CONCURRENCY: "1.5" })).toThrow(/VOICE_STT_CONCURRENCY/);
   });

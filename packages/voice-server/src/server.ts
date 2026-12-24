@@ -4,6 +4,7 @@ import { isValidConversationId, type ToolProvider, type TurnEvent } from '@socia
 import { createLogger, isOriginAllowed, safeTokenEqual, type Logger } from '@social-pilot/core';
 
 import { createDeviceTools } from './device-tools.js';
+import { systemClock, type Clock } from './playback.js';
 import {
   DEVICE_CAPABILITIES,
   PROTOCOL_FEATURES,
@@ -31,6 +32,11 @@ const MAX_SAMPLE_RATE = 48000;
 const MAX_DEVICE_REMINDERS = 16;
 /** Largo del texto de un recordatorio en el equipo (lo usa para registrarlo; sin conexión suena una campana). */
 const MAX_REMINDER_TEXT = 60;
+/**
+ * Un aviso o una respuesta que ya está entera se sintetiza en trozos largos:
+ * uno corto entra en una sola síntesis y uno largo no se genera todo de golpe.
+ */
+const WHOLE_TEXT_SPLIT = { minChars: 240, maxChars: 480 };
 
 /** Opciones de un turno: `signal` se aborta si la persona vuelve a hablar o se desconecta. */
 export type TurnOptions = { signal: AbortSignal };
@@ -94,6 +100,10 @@ export interface VoiceServerConfig {
   onSessionEnd?: (session: DeviceSession) => void;
   /** Sintetiza texto y transmite PCM 16-bit; `signal` cancela por barge-in. */
   speak?: (text: string, session: DeviceSession, options: SpeakOptions) => Promise<void>;
+  /** Audio que el equipo recibe antes de que le toque sonar (default 400 ms). */
+  playbackLeadMs?: number;
+  /** Reloj del servidor; solo lo cambian las pruebas. */
+  clock?: Clock;
   /** Latencias de cada turno (para registrarlas). */
   onMetrics?: (metrics: TurnMetrics, session: DeviceSession) => void;
   /**
@@ -152,7 +162,10 @@ type SocketSession = {
   preroll: Buffer[];
   prerollBytes: number;
   utterance?: Utterance | undefined;
-  /** Cancela el turno en curso: STT, LLM, herramientas y síntesis. */
+  /**
+   * Cancela el turno en curso: STT, LLM, herramientas y síntesis. Sigue en curso
+   * hasta que el equipo termina de reproducir, no solo hasta que se manda el audio.
+   */
   turn?: AbortController | undefined;
   /** El turno en curso ya mandó audio. */
   turnSpoke: boolean;
@@ -183,10 +196,6 @@ type SocketSession = {
   authTimer?: ReturnType<typeof setTimeout> | undefined;
 };
 
-function now(): number {
-  return performance.now();
-}
-
 export class VoiceServer {
   private wss: WebSocketServer | null = null;
   private sessions = new Map<WebSocket, SocketSession>();
@@ -194,10 +203,12 @@ export class VoiceServer {
   private readonly sttLimit: Semaphore;
   private heartbeat: ReturnType<typeof setInterval> | undefined;
   private readonly logger: Logger;
+  private readonly clock: Clock;
 
   constructor(config: VoiceServerConfig) {
     this.config = config;
     this.logger = config.logger ?? createLogger({ service: 'voice' });
+    this.clock = config.clock ?? systemClock;
     this.sttLimit = new Semaphore(config.maxConcurrentTranscriptions ?? VOICE_LIMITS.maxConcurrentTranscriptions);
   }
 
@@ -318,7 +329,8 @@ export class VoiceServer {
       case 'wake_word_detected':
         if (!entry.session.authenticated) break;
         this.send(ws, { type: 'ready' });
-        this.setState(entry, 'listening');
+        // Mientras suena algo sigue en `speaking`: lo corta el audio_start que viene después.
+        if (!entry.turn) this.setState(entry, 'listening');
         break;
       case 'audio_start':
         if (!entry.session.authenticated) break;
@@ -335,7 +347,7 @@ export class VoiceServer {
           break;
         }
         this.interrupt(entry);
-        void this.runTurn(entry, { confirmation: msg.decision, speechEndAt: now() });
+        void this.runTurn(entry, { confirmation: msg.decision, speechEndAt: this.clock.now() });
         break;
       case 'cancel':
         if (!entry.session.authenticated) break;
@@ -595,6 +607,7 @@ export class VoiceServer {
         code: 'UNSUPPORTED_FORMAT',
         message: `Formato de audio no soportado: ${String(msg.format)}. Usá ${SUPPORTED_FORMATS.join(', ')}.`,
       });
+      this.setState(entry, 'idle');
       return;
     }
     const rate = msg.sampleRate;
@@ -604,6 +617,7 @@ export class VoiceServer {
         code: 'INVALID_SAMPLE_RATE',
         message: `sampleRate debe ser un entero entre ${MIN_SAMPLE_RATE} y ${MAX_SAMPLE_RATE}.`,
       });
+      this.setState(entry, 'idle');
       return;
     }
 
@@ -659,7 +673,7 @@ export class VoiceServer {
     }
 
     const maxMs = this.config.maxUtteranceMs ?? 30_000;
-    if (entry.vadMode && entry.utterance && now() - entry.utterance.startedAt > maxMs) {
+    if (entry.vadMode && entry.utterance && this.clock.now() - entry.utterance.startedAt > maxMs) {
       this.endUtterance(entry);
     }
   }
@@ -697,7 +711,7 @@ export class VoiceServer {
       minChunkBytes: Math.round((this.config.sttChunkMs ?? 2000) * bytesPerMs),
       transcribe: (pcm, signal) => this.transcribe(pcm, session, signal),
     });
-    entry.utterance = { controller, transcriber, bytes: 0, startedAt: now(), cutAtPause: false };
+    entry.utterance = { controller, transcriber, bytes: 0, startedAt: this.clock.now(), cutAtPause: false };
     for (const chunk of preroll) {
       entry.utterance.bytes += chunk.length;
       transcriber.append(chunk);
@@ -720,7 +734,7 @@ export class VoiceServer {
     entry.vad?.reset();
     if (!utterance) return;
     if (silentTail && utterance.cutAtPause) utterance.transcriber.dropSegment();
-    void this.runTurn(entry, { utterance, speechEndAt: now() });
+    void this.runTurn(entry, { utterance, speechEndAt: this.clock.now() });
   }
 
   private transcribe(pcm: Buffer, session: DeviceSession, signal: AbortSignal): Promise<string> {
@@ -753,7 +767,8 @@ export class VoiceServer {
     const { ws, session } = entry;
     const v1 = session.protocol >= 1;
 
-    this.cancelTurn(entry);
+    // Puede haber otro sonando (p. ej. la respuesta a un botón apretado a mitad de la frase).
+    this.interrupt(entry);
     const turn = new AbortController();
     entry.turn = turn;
     entry.turnText = '';
@@ -765,6 +780,7 @@ export class VoiceServer {
     let firstText: number | null = null;
     let firstAudio: number | null = null;
     let sttChunks = 0;
+    let speech: SpeechQueue | undefined;
     this.setState(entry, 'thinking');
 
     try {
@@ -775,7 +791,7 @@ export class VoiceServer {
         sttChunks = result.chunks;
       }
       if (signal.aborted) return;
-      const sttDone = now();
+      const sttDone = this.clock.now();
 
       if (utterance && entry.carryText) text = `${entry.carryText} ${text}`.trim();
       entry.carryText = '';
@@ -788,24 +804,13 @@ export class VoiceServer {
       if (v1) this.send(ws, { type: 'conversation', id: session.conversationId });
 
       if (!this.config.respond) throw new Error('El asistente no está configurado.');
-      const speak = this.config.speak;
-      const speech =
-        v1 && speak
-          ? new SpeechQueue({
-              speak: (sentence, options) => speak(sentence, session, options),
-              signal,
-              onAudioStart: (sampleRate) => {
-                firstAudio ??= now();
-                entry.turnSpoke = true;
-                this.send(ws, { type: 'audio_start', sampleRate, format: 'pcm16' });
-                this.setState(entry, 'speaking');
-              },
-              onChunk: (pcm) => {
-                if (ws.readyState === WebSocket.OPEN) ws.send(pcm);
-              },
-              onError: (error) => this.send(ws, { type: 'error', code: 'TTS_ERROR', message: error.message }),
-            })
-          : undefined;
+      speech = this.createSpeech(entry, signal, {
+        // El protocolo 0 no transmite el texto: se habla la respuesta entera.
+        whole: !v1,
+        onAudioStart: () => {
+          firstAudio = this.clock.now();
+        },
+      });
 
       const response = await this.config.respond(text, session, {
         signal,
@@ -815,7 +820,7 @@ export class VoiceServer {
           ? {
               onText: (delta: string) => {
                 if (signal.aborted || !delta) return;
-                firstText ??= now();
+                firstText ??= this.clock.now();
                 this.send(ws, { type: 'response_delta', text: delta });
                 speech?.push(delta);
               },
@@ -826,17 +831,11 @@ export class VoiceServer {
           : {}),
       });
       if (signal.aborted) return;
-      firstText ??= now();
+      firstText ??= this.clock.now();
       this.send(ws, { type: 'response_text', text: response });
 
       if (speech) {
         await speech.finish(response);
-        if (signal.aborted) return;
-        if (speech.audioStarted) this.send(ws, { type: 'audio_end' });
-      } else if (speak) {
-        await this.streamSpeech(entry, response, signal, () => {
-          firstAudio ??= now();
-        });
         if (signal.aborted) return;
       }
 
@@ -844,7 +843,7 @@ export class VoiceServer {
         sttMs: Math.round(sttDone - t0),
         firstTextMs: Math.round(firstText - t0),
         firstAudioMs: firstAudio === null ? null : Math.round(firstAudio - t0),
-        totalMs: Math.round(now() - t0),
+        totalMs: Math.round(this.clock.now() - t0 - (speech?.pausedMs ?? 0)),
         sttChunks,
       };
       if (v1) this.send(ws, { type: 'metrics', ...metrics });
@@ -856,7 +855,9 @@ export class VoiceServer {
         code: 'PROCESSING_ERROR',
         message: error instanceof Error ? error.message : String(error),
       });
+      await speech?.abandon();
     } finally {
+      await speech?.played();
       if (entry.turn === turn) {
         entry.turn = undefined;
         entry.turnSpoke = false;
@@ -884,33 +885,36 @@ export class VoiceServer {
     }
   }
 
-  /** Sintetiza un texto entero (respuesta del protocolo 0 o un aviso). */
-  private async streamSpeech(entry: SocketSession, text: string, signal: AbortSignal, onFirstAudio: () => void): Promise<void> {
+  /**
+   * Voz de un turno o de un aviso, al ritmo en que suena. `whole`: el texto ya
+   * está completo. Devuelve undefined si no hay síntesis configurada.
+   */
+  private createSpeech(
+    entry: SocketSession,
+    signal: AbortSignal,
+    options: { whole: boolean; onAudioStart?: () => void },
+  ): SpeechQueue | undefined {
     const { ws, session } = entry;
     const speak = this.config.speak;
-    if (!speak) return;
-    let audioStarted = false;
-
-    const onChunk = ({ pcm, sampleRate }: { pcm: Buffer; sampleRate: number }): void => {
-      if (signal.aborted) return;
-      if (!audioStarted) {
-        this.send(ws, { type: 'audio_start', sampleRate, format: 'pcm16' });
-        audioStarted = true;
+    if (!speak) return undefined;
+    return new SpeechQueue({
+      speak: (text, speakOptions) => speak(text, session, speakOptions),
+      signal,
+      split: options.whole ? WHOLE_TEXT_SPLIT : undefined,
+      leadMs: this.config.playbackLeadMs,
+      clock: this.clock,
+      onAudioStart: (sampleRate) => {
+        options.onAudioStart?.();
         entry.turnSpoke = true;
-        onFirstAudio();
-      }
-      if (ws.readyState === WebSocket.OPEN) ws.send(pcm);
-    };
-
-    try {
-      await speak(text, session, { signal, onChunk });
-    } catch (error) {
-      if (!signal.aborted) {
-        this.send(ws, { type: 'error', code: 'TTS_ERROR', message: error instanceof Error ? error.message : String(error) });
-      }
-    } finally {
-      if (audioStarted && !signal.aborted) this.send(ws, { type: 'audio_end' });
-    }
+        this.send(ws, { type: 'audio_start', sampleRate, format: 'pcm16' });
+        this.setState(entry, 'speaking');
+      },
+      onChunk: (pcm) => {
+        if (ws.readyState === WebSocket.OPEN) ws.send(pcm);
+      },
+      onAudioEnd: () => this.send(ws, { type: 'audio_end' }),
+      onError: (error) => this.send(ws, { type: 'error', code: 'TTS_ERROR', message: error.message }),
+    });
   }
 
   /**
@@ -981,7 +985,8 @@ export class VoiceServer {
 
   /**
    * Dice un aviso (un recordatorio vencido) en los dispositivos libres. Si la
-   * persona habla encima, se corta como cualquier respuesta. Devuelve a cuántos
+   * persona habla encima, se corta como cualquier respuesta. Termina cuando el
+   * aviso dejó de sonar, así dos seguidos no se pisan. Devuelve a cuántos
    * dispositivos llegó.
    */
   async announce(id: string, text: string): Promise<number> {
@@ -991,6 +996,7 @@ export class VoiceServer {
   }
 
   private async announceTo(entry: SocketSession, id: string, text: string): Promise<void> {
+    this.interrupt(entry);
     const turn = new AbortController();
     entry.turn = turn;
     entry.turnSpoke = false;
@@ -998,7 +1004,9 @@ export class VoiceServer {
     this.send(entry.ws, { type: 'announce', id, text });
     this.setState(entry, 'speaking');
     try {
-      await this.streamSpeech(entry, text, turn.signal, () => undefined);
+      const speech = this.createSpeech(entry, turn.signal, { whole: true });
+      await speech?.finish(text);
+      await speech?.played();
     } finally {
       if (entry.turn === turn) {
         entry.turn = undefined;

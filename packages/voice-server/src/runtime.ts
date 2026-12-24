@@ -1,5 +1,7 @@
 import { parseList, resolveAccessToken, VOICE_TICKET_SUBJECT, VOICE_TOKEN_FILE } from '@social-pilot/core';
 
+import { DEFAULT_PLAYBACK_LEAD_MS } from './playback.js';
+
 export { VOICE_TICKET_SUBJECT, VOICE_TOKEN_FILE };
 
 export const MCP_HTTP_TOKEN_FILE = 'mcp-http.token';
@@ -13,6 +15,8 @@ export type VoiceServerRuntimeConfig = {
   allowedOrigins: string[];
   /** Trozo mínimo (ms) para transcribir mientras la persona habla; 0 lo desactiva. */
   sttChunkMs: number;
+  /** Audio (ms) que el equipo recibe antes de que le toque sonar. */
+  playbackLeadMs: number;
   /** Cada cuánto se buscan recordatorios vencidos para decir en voz alta. */
   announceIntervalMs: number;
   /** Conexiones simultáneas aceptadas. */
@@ -62,6 +66,7 @@ export function loadVoiceServerRuntimeConfig(
     mcpHttpUrl: env.MCP_HTTP_URL?.trim() || 'http://127.0.0.1:8788/mcp',
     allowedOrigins: parseList(env.VOICE_ALLOWED_ORIGINS),
     sttChunkMs: parseMs(env.VOICE_STT_CHUNK_MS, 2000, 'VOICE_STT_CHUNK_MS'),
+    playbackLeadMs: parseMs(env.VOICE_PLAYBACK_LEAD_MS, DEFAULT_PLAYBACK_LEAD_MS, 'VOICE_PLAYBACK_LEAD_MS'),
     announceIntervalMs: parseMs(env.VOICE_ANNOUNCE_MS, 15000, 'VOICE_ANNOUNCE_MS'),
     maxSessions: parseCount(env.VOICE_MAX_SESSIONS, 16, 'VOICE_MAX_SESSIONS', 256),
     maxConcurrentTranscriptions: parseCount(env.VOICE_STT_CONCURRENCY, 2, 'VOICE_STT_CONCURRENCY', 32),

@@ -23,3 +23,36 @@ export function offlineNotice(texts: readonly string[]): string | null {
   const list = more > 0 ? `${shown.join('; ')} y ${more} más` : `${shown.slice(0, -1).join('; ')} y ${shown.at(-1)}`;
   return `Mientras no tenía conexión sonaron ${items.length} recordatorios: ${list}.`;
 }
+
+type Notice = { id: string; kind: string; title: string };
+
+export type AnnouncerOptions = {
+  canAnnounce: () => boolean;
+  /** Reclama los avisos vencidos: cada uno se entrega una sola vez. */
+  claim: () => Promise<Notice[]>;
+  /** Dice uno y espera a que termine; devuelve a cuántos equipos llegó. */
+  announce: (id: string, text: string) => Promise<number>;
+};
+
+/**
+ * Dice los avisos vencidos de a uno. Decir uno lleva lo que dura el audio: si en
+ * ese tiempo la persona empieza a hablar, los que faltan (ya reclamados) quedan
+ * para la próxima vez que haya un equipo libre en lugar de perderse.
+ */
+export function createAnnouncer(options: AnnouncerOptions): () => Promise<void> {
+  const waiting: Notice[] = [];
+  let running = false;
+  return async () => {
+    if (running || !options.canAnnounce()) return;
+    running = true;
+    try {
+      waiting.push(...(await options.claim()));
+      for (let next = waiting[0]; next; next = waiting[0]) {
+        if ((await options.announce(next.id, spokenNotice(next))) === 0) return;
+        waiting.shift();
+      }
+    } finally {
+      running = false;
+    }
+  };
+}

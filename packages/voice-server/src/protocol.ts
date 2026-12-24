@@ -76,6 +76,10 @@ export type TurnMetrics = {
   sttMs: number;
   firstTextMs: number | null;
   firstAudioMs: number | null;
+  /**
+   * Hasta que quedó sintetizada toda la respuesta. No cuenta lo que se esperó a
+   * que sonara lo anterior ni el resto de la reproducción.
+   */
   totalMs: number;
   /** Trozos de audio transcritos mientras la persona hablaba. */
   sttChunks: number;
@@ -94,6 +98,7 @@ export type ServerMessage =
   | { type: 'tool'; id: string; name: string; status: 'running' | 'ok' | 'error' }
   | { type: 'confirmation_required'; tool: string; args: Record<string, unknown> }
   | { type: 'audio_start'; sampleRate: number; format: 'pcm16' }
+  /** No viene más audio de este turno; el equipo todavía puede estar reproduciendo. */
   | { type: 'audio_end' }
   /** v1: dejar de reproducir ya (la persona interrumpió). */
   | { type: 'audio_stop' }
