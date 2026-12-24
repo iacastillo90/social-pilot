@@ -1,5 +1,6 @@
+# Versiones exactas: las que resolvió y compiló la CI con ESP-IDF 5.3.2. Cómo subirlas, en el README.
 dependencies:
   idf: ">=5.3.0,<5.4.0"
-  espressif/esp-sr: "~1.9.0"
-  espressif/esp_websocket_client: "^1.2.3"
-  espressif/led_strip: "~2.5.0"
+  espressif/esp-sr: "==1.9.5"
+  espressif/esp_websocket_client: "==1.9.0"
+  espressif/led_strip: "==2.5.5"

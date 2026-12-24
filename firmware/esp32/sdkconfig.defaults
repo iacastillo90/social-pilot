@@ -27,3 +27,6 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
 
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+
+# El micrófono se manda con un mutex propio: no espera mientras se procesa lo que llega del servidor.
+CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK=y
