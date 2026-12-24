@@ -1,9 +1,10 @@
-import type { VoiceBackendConfig } from './types.js';
+import { WHISPER_MODELS, WHISPER_RUNNERS, type VoiceBackendConfig } from './types.js';
 import { loadConfig as loadCoreConfig } from '@social-pilot/core';
 
 const DEFAULT_CONFIG: VoiceBackendConfig = {
   stt: {
     engine: 'whisper-cpp',
+    runner: 'server',
     model: 'base',
     language: 'es-AR',
     silenceThreshold: 0.01,
@@ -26,11 +27,26 @@ const DEFAULT_CONFIG: VoiceBackendConfig = {
   logLevel: 'info',
 };
 
+/** Un valor vacío usa el valor por defecto; uno desconocido falla en vez de elegir otro sin avisar. */
+function parseChoice<T extends string>(name: string, choices: readonly T[]): T | undefined {
+  const value = process.env[name]?.trim();
+  if (!value) return undefined;
+  const choice = choices.find((item) => item === value);
+  if (!choice) throw new Error(`${name} inválido: "${value}". Valores posibles: ${choices.join(', ')}.`);
+  return choice;
+}
+
 export function loadVoiceConfig(overrides?: Partial<VoiceBackendConfig>): VoiceBackendConfig {
   const coreConfig = loadCoreConfig() as Record<string, unknown>;
   
   const coreLogLevel = coreConfig.logLevel as VoiceBackendConfig['logLevel'] | undefined;
   const sttEnv: Partial<VoiceBackendConfig['stt']> = {};
+  const model = parseChoice('WHISPER_MODEL', WHISPER_MODELS);
+  if (model) sttEnv.model = model;
+  const runner = parseChoice('WHISPER_ENGINE', WHISPER_RUNNERS);
+  if (runner) sttEnv.runner = runner;
+  if (process.env.WHISPER_SERVER_BIN) sttEnv.serverBinaryPath = process.env.WHISPER_SERVER_BIN;
+  if (process.env.WHISPER_MODELS_DIR) sttEnv.modelsDir = process.env.WHISPER_MODELS_DIR;
   if (process.env.WHISPER_CPP_BIN) sttEnv.binaryPath = process.env.WHISPER_CPP_BIN;
   if (process.env.WHISPER_MODEL_PATH) sttEnv.modelPath = process.env.WHISPER_MODEL_PATH;
   const whisperTimeout = Number(process.env.WHISPER_TIMEOUT_MS);

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import type { VoiceBackendConfig, STTResult } from '../types.js';
+import { abortError, DEFAULT_TIMEOUT_MS, languageCode, resolveModelPath } from './common.js';
 
 export interface WhisperCppSTTOptions {
   config: VoiceBackendConfig['stt'];
@@ -12,7 +13,6 @@ export interface WhisperCppSTTOptions {
 }
 
 const DEFAULT_BINARY = 'whisper-cli';
-const DEFAULT_TIMEOUT_MS = 120_000;
 
 /**
  * STT sobre el binario de whisper.cpp. A diferencia del binding nativo, el
@@ -30,28 +30,17 @@ export class WhisperCppSTT {
   async initialize(): Promise<void> {
     if (this.ready) return;
 
-    await assertAccessible(this.binaryPath(), 'binario de whisper.cpp (WHISPER_CPP_BIN)');
-    await assertAccessible(this.modelPath(), 'modelo de Whisper (WHISPER_MODEL_PATH)');
+    // Un nombre sin ruta se busca en el PATH al ejecutarlo.
+    const binary = this.binaryPath();
+    if (path.basename(binary) !== binary) {
+      await assertAccessible(binary, 'binario de whisper.cpp (WHISPER_CPP_BIN)');
+    }
+    await assertAccessible(resolveModelPath(this.options.config), 'modelo de Whisper (WHISPER_MODEL_PATH)');
     this.ready = true;
   }
 
   private binaryPath(): string {
-    return this.options.config.binaryPath ?? process.env.WHISPER_CPP_BIN ?? DEFAULT_BINARY;
-  }
-
-  private modelPath(): string {
-    const modelPath = this.options.config.modelPath ?? process.env.WHISPER_MODEL_PATH;
-    if (!modelPath) {
-      throw new Error('Falta el modelo de Whisper: definí WHISPER_MODEL_PATH o stt.modelPath.');
-    }
-    return modelPath;
-  }
-
-  private languageCode(): string {
-    const language = this.options.config.language;
-    if (language.startsWith('es')) return 'es';
-    if (language.startsWith('en')) return 'en';
-    return language;
+    return this.options.config.binaryPath || process.env.WHISPER_CPP_BIN || DEFAULT_BINARY;
   }
 
   async transcribeBuffer(pcm: Buffer, sampleRate = 16000, signal?: AbortSignal): Promise<STTResult> {
@@ -70,9 +59,9 @@ export class WhisperCppSTT {
       await runCommand(
         this.binaryPath(),
         [
-          '-m', this.modelPath(),
+          '-m', resolveModelPath(this.options.config),
           '-f', wavPath,
-          '-l', this.languageCode(),
+          '-l', languageCode(this.options.config.language),
           '-oj',
           '-of', outputBase,
           '-np',
@@ -200,12 +189,6 @@ function runCommand(command: string, args: string[], timeoutMs: number, signal?:
       }
     });
   });
-}
-
-function abortError(): Error {
-  const error = new Error('Transcripción cancelada');
-  error.name = 'AbortError';
-  return error;
 }
 
 export function createWhisperCppSTT(options: WhisperCppSTTOptions): WhisperCppSTT {

@@ -211,6 +211,11 @@ services:
     build:
       context: .
       target: voice
+      args:
+        # Al cambiar el modelo hay que reconstruir la imagen (`up --build`). El SHA-1 se
+        # elige solo según el modelo; WHISPER_MODEL_SHA1 es únicamente para reemplazarlo.
+        WHISPER_MODEL: ${WHISPER_MODEL:-base}
+        WHISPER_MODEL_SHA1: ${WHISPER_MODEL_SHA1:-}
     profiles: ["voice"]
     env_file:
       - path: .env
@@ -223,8 +228,11 @@ services:
       # El micrófono del dashboard entra por nginx (/voice) desde la URL pública.
       VOICE_ALLOWED_ORIGINS: ${VOICE_ALLOWED_ORIGINS:-${PUBLIC_URL:-http://localhost:${DASHBOARD_PORT:-8090}}}
       MCP_HTTP_URL: http://mcp-http:8788/mcp
+      WHISPER_ENGINE: ${WHISPER_ENGINE:-server}
+      WHISPER_SERVER_BIN: /opt/whisper/whisper-server
       WHISPER_CPP_BIN: /opt/whisper/whisper-cli
-      WHISPER_MODEL_PATH: /opt/whisper/models/ggml-base.bin
+      WHISPER_MODEL: ${WHISPER_MODEL:-base}
+      WHISPER_MODEL_PATH: /opt/whisper/models/ggml-${WHISPER_MODEL:-base}.bin
       PIPER_BIN: /opt/piper/piper
       PIPER_MODELS_DIR: /opt/piper/models
       PIPER_VOICE: ${PIPER_VOICE:-es_AR-daniela-high}
