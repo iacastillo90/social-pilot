@@ -13,6 +13,8 @@
 static const char *TAG = "voz";
 
 #define MAX_TEXT_FRAME (16 * 1024)
+#define RECONNECT_MS 3000
+#define RECONNECT_REJECTED_MS 60000 /* token rechazado: insistir cada 3 s no lo arregla */
 
 static esp_websocket_client_handle_t s_ws;
 static sp_vc_cb_t s_cb;
@@ -21,6 +23,7 @@ static sp_reminder_t s_rem_buf[SP_REM_MAX]; /* solo la usa la tarea del socket *
 static char *s_text;       /* mensaje de texto en armado (puede llegar en partes) */
 static size_t s_text_len;
 static bool s_text_overflow;
+static bool s_online;     /* hubo conexión desde el último aviso de corte */
 static uint8_t s_cont_op;  /* tipo del último marco, para las continuaciones */
 
 static void emit(sp_vc_event_type_t type, sp_state_t state)
@@ -96,10 +99,12 @@ static void handle_text(const char *json, size_t len)
     const cJSON *type = cJSON_GetObjectItemCaseSensitive(msg, "type");
     const char *t = cJSON_IsString(type) ? type->valuestring : "";
     if (strcmp(t, "auth_ok") == 0) {
+        esp_websocket_client_set_reconnect_timeout(s_ws, RECONNECT_MS);
         emit(SP_VC_AUTH_OK, SP_STATE_UNKNOWN);
     } else if (strcmp(t, "auth_error") == 0) {
         const cJSON *reason = cJSON_GetObjectItemCaseSensitive(msg, "reason");
         ESP_LOGE(TAG, "El servidor rechazó el token: %s", cJSON_IsString(reason) ? reason->valuestring : "?");
+        esp_websocket_client_set_reconnect_timeout(s_ws, RECONNECT_REJECTED_MS);
         emit(SP_VC_AUTH_ERROR, SP_STATE_UNKNOWN);
     } else if (strcmp(t, "state") == 0) {
         const cJSON *state = cJSON_GetObjectItemCaseSensitive(msg, "state");
@@ -174,12 +179,15 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     case WEBSOCKET_EVENT_CONNECTED:
         ESP_LOGI(TAG, "Conectado al servidor de voz");
         s_text_len = 0;
+        s_online = true;
         emit(SP_VC_CONNECTED, SP_STATE_UNKNOWN);
         break;
     case WEBSOCKET_EVENT_DISCONNECTED:
     case WEBSOCKET_EVENT_CLOSED:
         ESP_LOGW(TAG, "Desconectado del servidor de voz");
-        sp_audio_play_stop();
+        /* También llega con cada reintento fallido: ahí no hay voz que cortar, pero puede sonar la campana. */
+        if (s_online) sp_audio_play_stop();
+        s_online = false;
         emit(SP_VC_DISCONNECTED, SP_STATE_UNKNOWN);
         break;
     case WEBSOCKET_EVENT_DATA:
@@ -206,7 +214,8 @@ esp_err_t sp_vc_start(const char *url, sp_vc_cb_t cb)
     const esp_websocket_client_config_t cfg = {
         .uri = url,
         .crt_bundle_attach = esp_crt_bundle_attach, /* solo se usa con wss:// */
-        .reconnect_timeout_ms = 3000,
+        .reconnect_timeout_ms = RECONNECT_MS,
+        .enable_close_reconnect = true, /* si el servidor cierra bien (se reinicia), también hay que volver */
         .network_timeout_ms = 10000,
         .buffer_size = 4096,
         .task_stack = 6 * 1024,
