@@ -19,7 +19,7 @@
     "start:http": "node dist/http-main.js"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@social-pilot/adapters": "workspace:*",
     "@social-pilot/core": "workspace:*",
     "zod": "^4.6.7"
