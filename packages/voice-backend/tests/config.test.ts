@@ -1,16 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { loadVoiceConfig } from "../src/config.js";
+import { resolveModelPath } from "../src/stt/common.js";
 
 describe("loadVoiceConfig", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("sin variables usa whisper base y Piper con la voz en español", () => {
-    for (const key of ["WHISPER_CPP_BIN", "WHISPER_MODEL_PATH", "WHISPER_TIMEOUT_MS", "PIPER_BIN", "PIPER_MODELS_DIR", "PIPER_VOICE", "PIPER_RATE"]) {
+    for (const key of ["WHISPER_ENGINE", "WHISPER_MODEL", "WHISPER_SERVER_BIN", "WHISPER_CPP_BIN", "WHISPER_MODEL_PATH", "WHISPER_TIMEOUT_MS", "PIPER_BIN", "PIPER_MODELS_DIR", "PIPER_VOICE", "PIPER_RATE"]) {
       vi.stubEnv(key, "");
     }
     const config = loadVoiceConfig();
-    expect(config.stt).toMatchObject({ engine: "whisper-cpp", model: "base", language: "es-AR" });
+    expect(config.stt).toMatchObject({ engine: "whisper-cpp", runner: "server", model: "base", language: "es-AR" });
     expect(config.stt.binaryPath).toBeUndefined();
     expect(config.tts).toMatchObject({ engine: "piper", voice: "es_AR-daniela-high", rate: 1 });
     expect(config.audio).toEqual({ sampleRate: 16000, channels: 1 });
@@ -35,6 +36,34 @@ describe("loadVoiceConfig", () => {
     const config = loadVoiceConfig();
     expect(config.stt.timeoutMs).toBeUndefined();
     expect(config.tts.rate).toBe(1);
+  });
+
+  it("elige motor y modelo de whisper, y falla claro si no existen", () => {
+    vi.stubEnv("WHISPER_ENGINE", "cli");
+    vi.stubEnv("WHISPER_MODEL", "large-v3-turbo-q5_0");
+    vi.stubEnv("WHISPER_SERVER_BIN", "/opt/whisper/whisper-server");
+    expect(loadVoiceConfig().stt).toMatchObject({
+      runner: "cli",
+      model: "large-v3-turbo-q5_0",
+      serverBinaryPath: "/opt/whisper/whisper-server",
+    });
+    vi.stubEnv("WHISPER_MODEL", "enorme");
+    expect(() => loadVoiceConfig()).toThrow(/WHISPER_MODEL inválido: "enorme".*base, small, large-v3-turbo-q5_0/);
+    vi.stubEnv("WHISPER_MODEL", "small");
+    vi.stubEnv("WHISPER_ENGINE", "gpu");
+    expect(() => loadVoiceConfig()).toThrow(/WHISPER_ENGINE inválido: "gpu".*server, cli/);
+  });
+
+  it("busca el archivo del modelo elegido, salvo que haya una ruta explícita", () => {
+    vi.stubEnv("WHISPER_MODEL", "small");
+    vi.stubEnv("WHISPER_MODELS_DIR", "/models");
+    vi.stubEnv("WHISPER_MODEL_PATH", "");
+    expect(resolveModelPath(loadVoiceConfig().stt)).toBe("/models/ggml-small.bin");
+    vi.stubEnv("WHISPER_MODEL_PATH", "/otro/modelo.bin");
+    expect(resolveModelPath(loadVoiceConfig().stt)).toBe("/otro/modelo.bin");
+    vi.stubEnv("WHISPER_MODEL_PATH", "");
+    vi.stubEnv("WHISPER_MODELS_DIR", "");
+    expect(() => resolveModelPath(loadVoiceConfig().stt)).toThrow(/Falta el modelo/);
   });
 
   it("lo que pasa el código gana sobre el entorno", () => {

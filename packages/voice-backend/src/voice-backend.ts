@@ -27,7 +27,8 @@ import {
 } from '@social-pilot/core';
 
 import { loadVoiceConfig } from './config.js';
-import { createWhisperCppSTT, type WhisperCppSTT } from './stt/whisper-cpp.js';
+import { createSpeechToText } from './stt/index.js';
+import type { WhisperCppSTT } from './stt/whisper-cpp.js';
 import { createPiperTTS, type PiperSpeakOptions, type PiperTTS } from './tts/piper.js';
 import type { EventCallback, STTResult, TTSResult, VoiceBackendConfig, VoiceBackendEvent } from './types.js';
 
@@ -129,12 +130,7 @@ export class VoiceBackend {
     await mcp.connect();
     this.mcp = mcp;
 
-    this.stt =
-      this.deps.stt ??
-      createWhisperCppSTT({
-        config: this.config.stt,
-        onError: (err) => this.emit({ type: 'error', message: `STT: ${err.message}` }),
-      });
+    this.stt = this.deps.stt ?? createSpeechToText({ config: this.config.stt, logger: this.logger });
     this.tts =
       this.deps.tts ??
       createPiperTTS({
