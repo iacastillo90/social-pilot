@@ -3,7 +3,7 @@ import type { Planner } from "@social-pilot/core";
 import { Conversation, summarize, type ConversationChannel, type ConversationLimits, type ConversationSummary } from "./conversation.js";
 import type { LlmClient, ToolDefinition } from "./llm/types.js";
 import { createToolPolicy, toolTrust, withOverrides, type ToolDecision, type ToolPolicy } from "./policy.js";
-import { buildSystemPrompt, type PromptContext } from "./prompt.js";
+import { buildSystemPrompt, dialectFromEnv, type AssistantDialect, type PromptContext } from "./prompt.js";
 import { withSkillTools, type SkillSource } from "./skills.js";
 import { ConversationNotFoundError, type ConversationRepository } from "./store.js";
 import { toToolDefinition, type ToolInfo, type ToolProvider } from "./tools.js";
@@ -15,6 +15,8 @@ export type AssistantOptions = {
   repository: ConversationRepository;
   policy?: ToolPolicy;
   timeZone?: string;
+  /** Cómo habla: español neutro (default) o rioplatense. Sin esto, ASSISTANT_DIALECT. */
+  dialect?: AssistantDialect;
   limits?: Partial<ConversationLimits>;
   maxToolRounds?: number;
   systemPrompt?: (context: PromptContext) => string;
@@ -146,7 +148,7 @@ export class Assistant {
 
     const reply = await runTurn({
       conversation,
-      systemPrompt: promptFor({ now: now(), timeZone: this.options.timeZone ?? "UTC", channel: record.channel, ...memory }),
+      systemPrompt: promptFor({ now: now(), timeZone: this.options.timeZone ?? "UTC", channel: record.channel, dialect: this.options.dialect ?? dialectFromEnv(), ...memory }),
       userText: input.text || (input.confirmation === "approve" ? "Sí, confirmo." : "No, cancelalo."),
       llm: this.options.llm,
       tools: visible,

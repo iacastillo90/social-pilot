@@ -30,6 +30,7 @@ describe("pnpm doctor", () => {
     expect(levels({ VOICE_BIND: "0.0.0.0" })).toContain("error Voz");
     expect(levels({ TIKTOK_ACCESS_TOKEN: "t", TIKTOK_PRIVACY: "TODOS" })).toContain("error TikTok");
     expect(levels({ EMAIL_IMAP_HOST: "imap.example.com" })).toContain("error Correo");
+    expect(levels({ ASSISTANT_DIALECT: "klingon" })).toContain("aviso Asistente");
     expect(levels({ NODE_ENV: "production", EMAIL_ALLOW_INSECURE: "true" })).toContain("error Correo");
   });
 });

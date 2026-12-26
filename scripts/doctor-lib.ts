@@ -84,6 +84,10 @@ export function diagnose(env: Env): Finding[] {
   if (set(env, "WEB_SEARCH_URL") && !/^https?:\/\//.test(env.WEB_SEARCH_URL!)) out.push({ level: "error", area: "Búsqueda web", text: "WEB_SEARCH_URL no es una URL." });
   together(env, out, "MinIO", ["MINIO_ENDPOINT", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY"]);
   together(env, out, "Correo", ["EMAIL_IMAP_HOST", "EMAIL_SMTP_HOST", "EMAIL_USER", "EMAIL_PASSWORD"], ["EMAIL_FROM"]);
+  const dialect = env.ASSISTANT_DIALECT?.trim().toLowerCase();
+  if (dialect && dialect !== "neutro" && dialect !== "rioplatense") {
+    out.push({ level: "aviso", area: "Asistente", text: "ASSISTANT_DIALECT solo acepta neutro o rioplatense: queda en neutro." });
+  }
   if (env.EMAIL_ALLOW_INSECURE === "true") {
     out.push({ level: production ? "error" : "aviso", area: "Correo", text: "EMAIL_ALLOW_INSECURE manda la contraseña sin cifrar: solo para GreenMail local." });
   }
