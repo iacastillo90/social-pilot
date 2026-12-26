@@ -182,3 +182,13 @@ Copyright (c) 2025 xinnan-tech). Se cita por cortesía.
 
 Trivy y `aquasecurity/trivy-action` (Apache-2.0, Copyright Aqua Security Software Ltd.) se usan solo en la CI para
 revisar las imágenes y generar su SBOM. No se distribuyen ni entran en ninguna imagen.
+
+## Voz Kokoro en español (opcional)
+
+Kokoro v1.0 (hexgrad/Kokoro-82M), modelo y voces `ef_dora`, `em_alex` y `em_santa`, licencia Apache-2.0, Copyright
+hexgrad. Se usa la conversión a ONNX que publica k2-fsa/sherpa-onnx en su release `tts-models`
+(`kokoro-multi-lang-v1_0` y `kokoro-int8-multi-lang-v1_0`, cada una con su `LICENSE` Apache-2.0). El modelo no se
+distribuye en este repo ni en la imagen: se indica con `TTS_MODEL_DIR`. Ese archivo también trae `espeak-ng-data`
+(GPL-3.0): no se usa ni hace falta extraerlo, porque los fonemas del español salen de
+`packages/voice-backend/src/tts/spanish-phonemes.ts`, que es código propio.
+

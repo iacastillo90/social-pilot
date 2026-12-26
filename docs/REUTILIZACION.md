@@ -242,3 +242,46 @@ No se agrega dependencia y no se copió código; la licencia de promptfoo no se 
   `asr-models`, MIT por OpenAI) para comparar en el mismo motor. El proyecto sigue usando whisper.cpp.
 - **Riesgo:** el binario de `sherpa-onnx-linux-x64` pesa unos 35 MB y pnpm instala las dependencias opcionales por
   defecto. Quien no quiera bajarlo puede instalar con `--no-optional`.
+
+## Fase 8: voz Kokoro en español en el mismo proceso (26-12-2026)
+
+| Pieza | Versión | Licencia | Para qué | Cómo entra |
+|---|---|---|---|---|
+| Kokoro v1.0 (hexgrad/Kokoro-82M), ONNX de sherpa-onnx | `kokoro-multi-lang-v1_0` (fp32) y `kokoro-int8-multi-lang-v1_0` | Apache-2.0 (modelo y voces) | Voz más natural en español: `ef_dora`, `em_alex`, `em_santa` | Fuera del repo y de la imagen; `TTS_ENGINE=kokoro` y `TTS_MODEL_DIR` |
+| `sherpa-onnx-node` | 2.0.4 (ya estaba, PR #78) | Apache-2.0 | `OfflineTts` con Kokoro, cargado con `import()` solo con `TTS_ENGINE=kokoro` | Dependencia opcional de `@social-pilot/voice-backend` |
+
+- **Fuente:** release `tts-models` de <https://github.com/k2-fsa/sherpa-onnx> (Hugging Face está bloqueado en este
+  entorno). Los dos archivos traen `LICENSE` Apache-2.0 y su README apunta a `Kokoro-82M`; los metadatos del modelo
+  dan los números de voz (`ef_dora`=28, `em_alex`=29, `em_santa`=53) y la fuente de la conversión,
+  `thewh1teagle/kokoro-onnx`. Kokoro-82M se publica como Apache-2.0, voces incluidas; la ficha de Hugging Face no se
+  pudo releer hoy. Ninguna voz en español trae otra licencia en lo bajado.
+- **Sin espeak-ng:** sherpa-onnx 2.x ya no lo usa (es GPL-3.0) y para el español pide los fonemas hechos. Por eso
+  `packages/voice-backend/src/tts/spanish-phonemes.ts` (propio) pasa el texto a IPA con reglas del español neutro
+  (seseo, yeísmo, dígrafos, b/d/g suaves, diptongos y acento por tildes) y los números a palabras. El
+  `espeak-ng-data` que viene en el archivo no se usa.
+- **Piper sigue por defecto.** Kokoro se elige con `TTS_ENGINE=kokoro`; `TTS_VOICE`, `TTS_SPEED` y `TTS_THREADS`
+  son opcionales. Si están los dos modelos, se usa el fp32, que aquí fue más rápido.
+
+**Medición** (26-12-2026, `sherpa-onnx-node` 2.0.4, 2 hilos, CPU x86 de 4 núcleos **compartida con otros tres
+agentes**, carga media entre 2,4 y 3,1). Cinco frases en español neutro, la misma frase de calentamiento antes,
+tiempo hasta el primer audio (TTFA) desde que se llama a `speak` y factor de tiempo real (RTF = tiempo de síntesis /
+duración del audio; menos de 1 es más rápido que el habla). Piper se midió con el mismo método: la voz
+`vits-piper-es_MX-claude-high` del mismo release (dataset HirCoir, Apache-2.0), en sherpa-onnx y con los mismos
+fonemas.
+
+| Motor y voz | Carga | TTFA mediana (mín–máx) | RTF |
+|---|---|---|---|
+| Kokoro fp32, `ef_dora` | 1,9 s | 1,78 s (0,95–1,99) | 0,46 |
+| Kokoro fp32, `em_alex` | 1,6 s | 1,55 s (0,78–2,41) | 0,47 |
+| Kokoro int8, `ef_dora` | 2,0 s | 3,91 s (1,92–4,89) | 1,10 |
+| Kokoro int8, `em_alex` | 2,0 s | 5,13 s (2,73–5,63) | 1,39 |
+| Piper `es_MX-claude-high` (sherpa-onnx) | 1,0 s | 0,39 s (0,17–0,46) | 0,10 |
+
+- El audio sale por oración: el primer trozo llega cuando termina la primera oración, por eso el TTFA crece con
+  su largo. Con el int8 el RTF pasa de 1 y una respuesta larga tendría huecos: en esta CPU no conviene.
+- **Inteligibilidad:** las 15 muestras (Kokoro int8 con las dos voces y Piper) se transcribieron con Parakeet TDT
+  0.6B v3 y salieron iguales al texto, salvo comas y «24» en vez de «veinticuatro». No es una prueba de naturalidad:
+  nadie las escuchó todavía.
+- **Conclusión:** Kokoro fp32 sirve como opción si se acepta 1,5 a 2 s más de espera antes de la primera frase;
+  Piper sigue siendo el default para respuestas rápidas. Las muestras WAV quedaron fuera del repo.
+

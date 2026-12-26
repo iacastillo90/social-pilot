@@ -66,8 +66,9 @@ function abortError(): Error {
 }
 
 /**
- * Busca en la carpeta `model*.onnx` (prefiere el int8), `voices.bin`, `tokens.txt` y un
- * `lexicon*.txt`. Falla nombrando lo que falta.
+ * Busca en la carpeta `model*.onnx`, `voices.bin`, `tokens.txt` y un `lexicon*.txt`. Falla
+ * nombrando lo que falta. Si están los dos modelos prefiere `model.onnx` (fp32): en una CPU x86
+ * de 4 núcleos fue unas 2,4 veces más rápido que `model.int8.onnx` (ver docs/REUTILIZACION.md).
  */
 export async function findKokoroFiles(dir: string): Promise<KokoroModelFiles> {
   let entries: string[];
@@ -78,7 +79,7 @@ export async function findKokoroFiles(dir: string): Promise<KokoroModelFiles> {
   }
   const models = entries.filter((name) => name.startsWith('model') && name.endsWith('.onnx'));
   const files = {
-    model: models.find((name) => name.includes('int8')) ?? models[0],
+    model: models.find((name) => name === 'model.onnx') ?? models[0],
     voices: entries.includes('voices.bin') ? 'voices.bin' : undefined,
     tokens: entries.includes('tokens.txt') ? 'tokens.txt' : undefined,
     lexicon: entries.find((name) => name.startsWith('lexicon') && name.endsWith('.txt')),

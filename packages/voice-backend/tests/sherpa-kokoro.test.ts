@@ -59,14 +59,19 @@ describe("findKokoroFiles", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("encuentra los archivos y prefiere el modelo int8", async () => {
+  it("encuentra los archivos y prefiere el modelo fp32, que es el más rápido en CPU", async () => {
     for (const name of MODEL_FILES) await writeFile(path.join(dir, name), "simulado");
     expect(await findKokoroFiles(dir)).toEqual({
-      model: path.join(dir, "model.int8.onnx"),
+      model: path.join(dir, "model.onnx"),
       voices: path.join(dir, "voices.bin"),
       tokens: path.join(dir, "tokens.txt"),
       lexicon: path.join(dir, "lexicon-us-en.txt"),
     });
+  });
+
+  it("con solo el int8 usa ese", async () => {
+    for (const name of MODEL_FILES.filter((file) => file !== "model.onnx")) await writeFile(path.join(dir, name), "simulado");
+    expect((await findKokoroFiles(dir)).model).toBe(path.join(dir, "model.int8.onnx"));
   });
 
   it("una carpeta incompleta falla nombrando lo que falta", async () => {
@@ -87,7 +92,7 @@ describe("SherpaKokoroTTS", () => {
       const chunks: TTSAudioChunk[] = [];
       const result = await tts.speak("Hola, ¿cómo estás? Mañana hay reunión.", { onChunk: (chunk) => chunks.push(chunk) });
 
-      expect(loader).toHaveBeenCalledWith(expect.objectContaining({ model: path.join(dir, "model.int8.onnx") }), 3);
+      expect(loader).toHaveBeenCalledWith(expect.objectContaining({ model: path.join(dir, "model.onnx") }), 3);
       expect(chunks).toHaveLength(2);
       expect(chunks.every((chunk) => chunk.sampleRate === 24000 && chunk.pcm.length === 4800)).toBe(true);
       expect(chunks[0]?.pcm.readInt16LE(0)).toBe(Math.round(0.5 * 32767));
