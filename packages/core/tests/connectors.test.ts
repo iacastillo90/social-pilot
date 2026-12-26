@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   ActionService,
+  assertConnectorAddress,
   connectorToolName,
   createApprovalsStore,
   createAuditLog,
@@ -17,6 +18,7 @@ import {
   summarizeConnectorCall,
   validateConnectorUrl,
   type ConnectorCallPayload,
+  type ConnectorLookup,
 } from "@social-pilot/core";
 
 let dir: string;
@@ -45,6 +47,62 @@ describe("validateConnectorUrl", () => {
     expect(() => validateConnectorUrl("https://metadata.google.internal/")).toThrow(/no se puede/);
     expect(() => validateConnectorUrl("ftp://localhost/")).toThrow(/https/);
     expect(() => validateConnectorUrl("no es url")).toThrow(/válida/);
+  });
+
+  it("rejects link-local and metadata addresses hidden inside IPv6, by https too", () => {
+    for (const bad of [
+      "https://[::ffff:a9fe:a9fe]/mcp", // 169.254.169.254 mapeada
+      "https://[::ffff:169.254.169.254]/mcp",
+      "https://[64:ff9b::a9fe:a9fe]/mcp", // NAT64
+      "https://[::ffff:0:a9fe:a9fe]/mcp", // traducida
+      "https://[::a9fe:a9fe]/mcp", // compatible
+      "https://[fe90::1]/mcp", // fe80::/10 no es solo fe80:
+      "https://[febf::1]/mcp",
+      "https://[fd00:ec2::254]/mcp", // metadatos de AWS por IPv6
+      "https://100.100.100.200/mcp", // metadatos de Alibaba
+      "https://2852039166/mcp", // 169.254.169.254 escrita como número
+    ]) {
+      expect(() => validateConnectorUrl(bad), bad).toThrow(/no se puede/);
+    }
+    // Una IPv6 de verdad pública sigue sirviendo por https.
+    expect(() => validateConnectorUrl("https://[2606:4700::1111]/mcp")).not.toThrow();
+  });
+});
+
+describe("assertConnectorAddress", () => {
+  const resolvesTo =
+    (...addresses: string[]): ConnectorLookup =>
+    async () =>
+      addresses.map((address) => ({ address, family: address.includes(":") ? 6 : 4 }));
+
+  it("rejects a public name that resolves to an internal address (DNS rebinding)", async () => {
+    for (const ip of ["10.0.0.5", "127.0.0.1", "169.254.169.254", "::1", "::ffff:a9fe:a9fe", "64:ff9b::a9fe:a9fe", "fd12::1"]) {
+      await expect(assertConnectorAddress("https://mcp.example.com/mcp", resolvesTo("93.184.216.34", ip)), ip).rejects.toThrow(
+        /mcp\.example\.com/,
+      );
+    }
+    await expect(assertConnectorAddress("https://mcp.example.com/mcp", resolvesTo("93.184.216.34", "2606:4700::1111"))).resolves.toBeUndefined();
+  });
+
+  it("lets names of the own network resolve to the own network, but never to link-local or metadata", async () => {
+    for (const url of ["http://gmail-bridge:8000/mcp", "http://nas.local/mcp", "http://localhost:3001/mcp", "https://casa.home.arpa/mcp"]) {
+      await expect(assertConnectorAddress(url, resolvesTo("192.168.1.20", "::1")), url).resolves.toBeUndefined();
+      await expect(assertConnectorAddress(url, resolvesTo("192.168.1.20", "169.254.169.254")), url).rejects.toThrow(/no se puede/);
+      await expect(assertConnectorAddress(url, resolvesTo("::ffff:a9fe:a9fe")), url).rejects.toThrow(/no se puede/);
+    }
+  });
+
+  it("does not resolve IP literals and still applies the URL rules", async () => {
+    const lookup = async (): Promise<never> => {
+      throw new Error("no debería resolver");
+    };
+    await expect(assertConnectorAddress("http://127.0.0.1:3000/mcp", lookup)).resolves.toBeUndefined();
+    await expect(assertConnectorAddress("https://10.0.0.5/mcp", lookup)).resolves.toBeUndefined();
+    await expect(assertConnectorAddress("https://[::ffff:a9fe:a9fe]/mcp", lookup)).rejects.toThrow(/no se puede/);
+  });
+
+  it("fails visibly when the name does not resolve", async () => {
+    await expect(assertConnectorAddress("https://mcp.example.com/mcp", resolvesTo())).rejects.toThrow(/no se pudo resolver/i);
   });
 });
 

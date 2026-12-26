@@ -18,7 +18,15 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { ConnectorHub, connectorResultText, createToolPolicy, toolTrust, withConnectors, type ToolProvider } from "../src/index.js";
+import {
+  ConnectorHub,
+  connectorResultText,
+  createStreamableHttpConnect,
+  createToolPolicy,
+  toolTrust,
+  withConnectors,
+  type ToolProvider,
+} from "../src/index.js";
 
 type FakeCalendar = { url: string; events: string[]; authHeaders: (string | undefined)[]; close: () => Promise<void> };
 
@@ -243,6 +251,45 @@ describe("ConnectorHub with a real MCP server over Streamable HTTP", () => {
     const [down] = await hub.status({ fresh: true });
     expect(down!.state).toBe("error");
     expect(down!.error).toBeTruthy();
+  });
+});
+
+describe("connecting to a connector checks where its name points", () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), "hub-dns-"));
+  });
+  afterEach(async () => {
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it("refuses a public name that resolves to the own network before opening any connection", async () => {
+    const looked: string[] = [];
+    const connect = createStreamableHttpConnect({
+      lookup: async (hostname) => {
+        looked.push(hostname);
+        return [{ address: "169.254.169.254", family: 4 }];
+      },
+    });
+    await expect(connect("https://mcp.example.com/mcp", "tok")).rejects.toThrow(/no se puede usar como conector/);
+    expect(looked).toEqual(["mcp.example.com"]);
+
+    const store = createConnectorStore({ storageDir: dir });
+    await store.create({ id: "rebind", name: "Rebind", url: "https://rebind.example.com/mcp" });
+    const hub = new ConnectorHub({
+      store,
+      credentials: createCredentialsStore(dir, undefined),
+      queue: async () => {
+        throw new Error("no debería encolar");
+      },
+      connect: createStreamableHttpConnect({ lookup: async () => [{ address: "10.0.0.5", family: 4 }] }),
+    });
+    // El conector queda en error y las herramientas propias siguen.
+    expect((await withConnectors(own, hub).listTools()).map((t) => t.name)).toEqual(["plan_list"]);
+    const [status] = await hub.status({ fresh: true });
+    expect(status).toMatchObject({ id: "rebind", state: "error" });
+    expect(status!.error).toMatch(/dirección interna \(10\.0\.0\.5\)/);
+    await hub.close();
   });
 });
 

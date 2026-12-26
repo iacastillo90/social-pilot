@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import {
+  assertConnectorAddress,
   connectorToolName,
   defaultConnectorDecision,
   splitConnectorToolName,
@@ -9,6 +10,7 @@ import {
   type Connector,
   type ConnectorCallPayload,
   type ConnectorDecision,
+  type ConnectorLookup,
   type ConnectorStore,
   type CredentialsStore,
   type PendingAction,
@@ -80,8 +82,21 @@ export function connectorResultText(result: { content?: unknown; structuredConte
   return text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX)}…` : text;
 }
 
-/** Sesión real con el SDK oficial por Streamable HTTP, con el token como Bearer. */
-export const connectStreamableHttp: ConnectRemote = async (url, token) => {
+/**
+ * Sesión real con el SDK oficial por Streamable HTTP, con el token como Bearer.
+ * Antes de conectar revisa a qué IP apunta el nombre (`assertConnectorAddress`);
+ * `lookup` se inyecta en las pruebas para no tocar el DNS real.
+ */
+export function createStreamableHttpConnect(options: { lookup?: ConnectorLookup | undefined } = {}): ConnectRemote {
+  return async (url, token) => {
+    await assertConnectorAddress(url, options.lookup);
+    return openStreamableHttp(url, token);
+  };
+}
+
+export const connectStreamableHttp: ConnectRemote = createStreamableHttpConnect();
+
+async function openStreamableHttp(url: string, token: string | undefined): Promise<RemoteSession> {
   const client = new Client({ name: "social-pilot", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL(url), {
     requestInit: { headers: token ? { Authorization: `Bearer ${token}` } : {}, redirect: "error" },
@@ -114,7 +129,7 @@ export const connectStreamableHttp: ConnectRemote = async (url, token) => {
       await client.close();
     },
   };
-};
+}
 
 /** Errores del protocolo que no dicen si la herramienta alcanzó a hacer algo. */
 const IN_DOUBT = new Set<number>([ErrorCode.RequestTimeout, ErrorCode.ConnectionClosed, ErrorCode.InternalError]);

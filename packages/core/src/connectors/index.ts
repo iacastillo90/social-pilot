@@ -1,9 +1,11 @@
+import dns from "node:dns";
 import { isIP } from "node:net";
 
 import { z } from "zod";
 
 import { loadConfig } from "../config/index.js";
 import { JsonCollection } from "../planner/collection.js";
+import { embeddedIpv4, isPrivateIp } from "../web/index.js";
 
 /**
  * Conectores: servidores MCP de terceros (GitHub, Notion, un Gmail propio…) que
@@ -93,6 +95,35 @@ export function summarizeConnectorCall(connectorName: string, tool: string, args
 }
 
 const PRIVATE_V4 = [/^10\./, /^127\./, /^192\.168\./, /^172\.(1[6-9]|2\d|3[01])\./, /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./];
+/** Servicios de metadatos de la nube que no caen en link-local: AWS por IPv6 y Alibaba. */
+const METADATA_IPS: readonly string[] = ["fd00:ec2::254", "100.100.100.200"];
+
+/** Forma canónica de una IPv6 (`fd00:ec2:0::254` → `fd00:ec2::254`). */
+function canonicalIpv6(ip: string): string {
+  return new URL(`http://[${ip.split("%")[0] ?? ip}]`).hostname.slice(1, -1);
+}
+
+/**
+ * Link-local (169.254.0.0/16, fe80::/10) o metadatos de la nube, también cuando
+ * la IPv4 va metida en una IPv6 (`[::ffff:a9fe:a9fe]`, NAT64 `[64:ff9b::a9fe:a9fe]`),
+ * porque la pila o una pasarela NAT64 la entregan a esa IPv4.
+ */
+function isForbiddenIp(ip: string): boolean {
+  const v4 = isIP(ip) === 4 ? ip : embeddedIpv4(ip);
+  if (v4 !== undefined) return /^169\.254\./.test(v4) || METADATA_IPS.includes(v4);
+  if (isIP(ip) !== 6) return false;
+  const v6 = canonicalIpv6(ip.toLowerCase());
+  return /^fe[89ab][0-9a-f]:/.test(v6) || METADATA_IPS.includes(v6);
+}
+
+/** Nombre que por sí mismo dice "mi red": localhost, un contenedor sin puntos o un dominio local. */
+function isLocalName(host: string): boolean {
+  return host === "localhost" || host.endsWith(".localhost") || !host.includes(".") || /\.(local|lan|internal|home\.arpa)$/.test(host);
+}
+
+function connectorHost(url: URL): string {
+  return url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+}
 
 /**
  * Dirección de un conector: https a cualquier host, o http solo dentro de la red
@@ -107,8 +138,8 @@ export function validateConnectorUrl(raw: string): string {
     throw new ConnectorInputError("La dirección del conector no es una URL válida.");
   }
   if (url.username || url.password) throw new ConnectorInputError("No pongas usuario ni clave en la URL: usa el campo de token.");
-  const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (/^169\.254\./.test(host) || /^fe80:/i.test(host) || host === "metadata.google.internal") {
+  const host = connectorHost(url);
+  if (isForbiddenIp(host) || host === "metadata.google.internal") {
     throw new ConnectorInputError("Esa dirección no se puede usar como conector.");
   }
   if (url.protocol === "https:") return url.toString();
@@ -121,6 +152,43 @@ export function validateConnectorUrl(raw: string): string {
     (ipKind === 0 && (!host.includes(".") || /\.(local|lan|internal|home\.arpa)$/.test(host)));
   if (!local) throw new ConnectorInputError("Por internet el conector va por https; http solo dentro de tu red.");
   return url.toString();
+}
+
+/** `dns.lookup` con `all: true`, inyectable para las pruebas. */
+export type ConnectorLookup = (hostname: string, options: { all: true }) => Promise<{ address: string; family: number }[]>;
+
+const systemLookup: ConnectorLookup = (hostname, options) => dns.promises.lookup(hostname, options);
+
+/**
+ * Se llama justo antes de conectar: vuelve a aplicar `validateConnectorUrl` (por
+ * si el conector se guardó antes de una regla nueva) y resuelve el nombre.
+ * - Ninguna IP puede ser link-local ni de metadatos.
+ * - Un nombre público (con puntos, fuera de .local, .lan, .internal o
+ *   .home.arpa) tiene que resolver solo a IPs públicas: si no, alguien cambió el
+ *   DNS para meterse en la red propia. Para un servidor de la casa se usa su IP
+ *   o su nombre local, que siguen aceptados.
+ * Queda una ventana entre esta resolución y la del cliente HTTP (ver SECURITY.md).
+ */
+export async function assertConnectorAddress(raw: string, lookup: ConnectorLookup = systemLookup): Promise<void> {
+  const url = new URL(validateConnectorUrl(raw));
+  const host = connectorHost(url);
+  if (isIP(host)) return;
+  let addresses: { address: string }[];
+  try {
+    addresses = await lookup(host, { all: true });
+  } catch (error) {
+    throw new ConnectorInputError(`No se pudo resolver ${host}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (addresses.length === 0) throw new ConnectorInputError(`No se pudo resolver ${host}.`);
+  const local = isLocalName(host);
+  for (const { address } of addresses) {
+    if (isForbiddenIp(address)) throw new ConnectorInputError(`${host} apunta a ${address}: esa dirección no se puede usar como conector.`);
+    if (!local && isPrivateIp(address)) {
+      throw new ConnectorInputError(
+        `${host} apunta a una dirección interna (${address}). Para un servidor de tu red usa su IP o su nombre local.`,
+      );
+    }
+  }
 }
 
 export type ConnectorStoreOptions = { storageDir?: string | undefined; now?: () => Date };
