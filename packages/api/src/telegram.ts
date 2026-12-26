@@ -17,7 +17,7 @@ import {
 
 import type { ApprovalExecutor } from "./executor.js";
 import { formatPairingCode, PairingLimitError, PAIRING_CODE_TTL_MS, type TelegramAccessStore } from "./telegram-access.js";
-import { decodeWithFfmpeg, VOICE_NOTE_MAX_BYTES, VOICE_NOTE_MAX_SECONDS, VOICE_SAMPLE_RATE, type TelegramVoiceDeps } from "./telegram-voice.js";
+import { VOICE_NOTE_MAX_BYTES, VOICE_NOTE_MAX_SECONDS, type TelegramVoiceDeps } from "./telegram-voice.js";
 
 /**
  * Bot de Telegram: aprobaciones y conversación.
@@ -550,8 +550,7 @@ export function createTelegramBot(deps: TelegramDeps) {
     if (!response.ok) throw new TelegramApiError(`Telegram: no se pudo descargar la nota de voz (${response.status})`);
     const audio = Buffer.from(await response.arrayBuffer());
     if (audio.length > VOICE_NOTE_MAX_BYTES) throw new TelegramApiError("Telegram: la nota es muy grande");
-    const pcm = await (stt.decode ?? decodeWithFfmpeg)(audio, controller.signal);
-    return stt.transcribe(pcm, VOICE_SAMPLE_RATE, controller.signal);
+    return stt.transcribeNote(audio, controller.signal);
   }
 
   /** Botones Sí y No de una confirmación del asistente. */

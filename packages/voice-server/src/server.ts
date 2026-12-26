@@ -1,3 +1,5 @@
+import http from 'node:http';
+
 import { WebSocketServer, WebSocket } from 'ws';
 import type { RawData } from 'ws';
 import { isValidConversationId, type ToolProvider, type TurnEvent } from '@social-pilot/assistant';
@@ -78,6 +80,15 @@ export interface VoiceServerConfig {
   verifyDeviceToken?: (token: string, firmware: string | undefined) => Promise<{ id: string } | undefined>;
   /** Valida un pase de corta duración (el del dashboard); devuelve true si sirve. */
   verifyTicket?: (ticket: string) => boolean;
+  /**
+   * `POST /transcribe`: la API manda una nota de voz (por ejemplo de Telegram) y
+   * recibe el texto. Apagado si falta. `authorize` valida el pase del encabezado
+   * Authorization; `run` decodifica y transcribe. Nada se guarda.
+   */
+  transcribeFile?: {
+    authorize: (bearer: string) => boolean;
+    run: (audio: Buffer, signal: AbortSignal) => Promise<string>;
+  } | undefined;
   /**
    * Orígenes de navegador aceptados. El ESP32 no manda Origin y siempre entra;
    * una página web siempre lo manda, así que con la lista vacía ninguna entra.
@@ -207,6 +218,7 @@ type SocketSession = {
 
 export class VoiceServer {
   private wss: WebSocketServer | null = null;
+  private http: http.Server | null = null;
   private sessions = new Map<WebSocket, SocketSession>();
   private config: VoiceServerConfig;
   private readonly sttLimit: Semaphore;
@@ -224,9 +236,10 @@ export class VoiceServer {
   async start(): Promise<void> {
     const allowedOrigins = this.config.allowedOrigins ?? [];
     const maxSessions = this.config.maxSessions ?? VOICE_LIMITS.maxSessions;
+    const httpServer = http.createServer((req, res) => void this.handleHttp(req, res));
+    this.http = httpServer;
     this.wss = new WebSocketServer({
-      port: this.config.port,
-      host: this.config.host ?? '0.0.0.0',
+      server: httpServer,
       maxPayload: this.config.maxMessageBytes ?? VOICE_LIMITS.maxMessageBytes,
       // Una página web ajena no puede abrir el socket: el navegador siempre manda Origin.
       verifyClient: (info: { origin?: string }, done: (ok: boolean, code?: number, message?: string) => void) => {
@@ -250,15 +263,68 @@ export class VoiceServer {
       this.logger.error('websocket server error', { error: err });
     });
 
-    const { wss } = this;
     await new Promise<void>((resolve, reject) => {
-      wss.once('listening', resolve);
-      wss.once('error', reject);
+      httpServer.once('error', reject);
+      httpServer.listen(this.config.port, this.config.host ?? '0.0.0.0', () => {
+        httpServer.off('error', reject);
+        httpServer.on('error', (err: Error) => this.logger.error('websocket server error', { error: err }));
+        resolve();
+      });
     }).catch((error: unknown) => {
       clearInterval(this.heartbeat);
+      this.wss?.close();
       this.wss = null;
+      this.http = null;
       throw error;
     });
+  }
+
+  /** Puerto en el que quedó escuchando (útil con port 0). */
+  port(): number {
+    const address = this.http?.address();
+    return typeof address === 'object' && address ? address.port : this.config.port;
+  }
+
+  /** Lo que no es WebSocket: solo `POST /transcribe` si está prendido; lo demás, 426 como antes. */
+  private async handleHttp(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const reply = (status: number, body: Record<string, unknown> | string) => {
+      if (res.headersSent) return;
+      const json = typeof body !== 'string';
+      res.writeHead(status, { 'Content-Type': json ? 'application/json' : 'text/plain', Connection: 'close' });
+      res.end(json ? JSON.stringify(body) : body);
+    };
+    const path = (req.url ?? '').split('?')[0];
+    const transcribe = this.config.transcribeFile;
+    if (path !== '/transcribe' || !transcribe) return reply(426, 'Upgrade Required');
+    if (req.method !== 'POST') return reply(405, { error: 'method_not_allowed' });
+    const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
+    if (!bearer || !transcribe.authorize(bearer)) return reply(401, { error: 'unauthorized' });
+    const declared = Number(req.headers['content-length'] ?? 0);
+    if (declared > TRANSCRIBE_MAX_BYTES) return reply(413, { error: 'too_large' });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    try {
+      for await (const chunk of req) {
+        size += (chunk as Buffer).length;
+        if (size > TRANSCRIBE_MAX_BYTES) return reply(413, { error: 'too_large' });
+        chunks.push(chunk as Buffer);
+      }
+    } catch {
+      return reply(400, { error: 'bad_request' });
+    }
+    if (size === 0) return reply(400, { error: 'empty' });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TRANSCRIBE_TIMEOUT_MS);
+    res.on('close', () => controller.abort());
+    try {
+      const text = await this.sttLimit.run(() => transcribe.run(Buffer.concat(chunks), controller.signal), controller.signal);
+      reply(200, { text });
+    } catch (error) {
+      this.logger.warn('transcribe failed', { error: error instanceof Error ? error.message : String(error) });
+      reply(controller.signal.aborted ? 504 : 500, { error: 'transcribe_failed' });
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private handleConnection(ws: WebSocket): void {
@@ -1122,8 +1188,18 @@ export class VoiceServer {
       this.wss?.close(() => resolve());
     });
     this.wss = null;
+    await new Promise<void>((resolve) => {
+      if (!this.http) return resolve();
+      this.http.closeAllConnections?.();
+      this.http.close(() => resolve());
+    });
+    this.http = null;
   }
 }
+
+/** Nota de voz más grande que esto no se transcribe (unos 2 minutos de Opus). */
+export const TRANSCRIBE_MAX_BYTES = 2 * 1024 * 1024;
+const TRANSCRIBE_TIMEOUT_MS = 120_000;
 
 function parseCapabilities(value: unknown): DeviceCapability[] {
   if (!Array.isArray(value)) return [];
