@@ -279,9 +279,9 @@ fonemas.
 
 - El audio sale por oración: el primer trozo llega cuando termina la primera oración, por eso el TTFA crece con
   su largo. Con el int8 el RTF pasa de 1 y una respuesta larga tendría huecos: en esta CPU no conviene.
-- **Inteligibilidad:** las 15 muestras (Kokoro int8 con las dos voces y Piper) se transcribieron con Parakeet TDT
-  0.6B v3 y salieron iguales al texto, salvo comas y «24» en vez de «veinticuatro». No es una prueba de naturalidad:
-  nadie las escuchó todavía.
+- **Inteligibilidad:** las 25 muestras (Kokoro fp32 e int8 con las dos voces, y Piper) se transcribieron con
+  Parakeet TDT 0.6B v3 y salieron iguales al texto, salvo comas y cifras («24», «9»). No es una prueba de
+  naturalidad: nadie las escuchó todavía.
 - **Conclusión:** Kokoro fp32 sirve como opción si se acepta 1,5 a 2 s más de espera antes de la primera frase;
   Piper sigue siendo el default para respuestas rápidas. Las muestras WAV quedaron fuera del repo.
 
