@@ -66,6 +66,24 @@ describe.skipIf(!host)("correo contra GreenMail", () => {
     const third = await source.fetchNew(again.cursor);
     expect(third.messages.map((m) => m.subject)).toEqual(["Tercero"]);
   });
+
+  it("la primera lectura empieza por lo reciente, no por el correo más viejo", async () => {
+    const user = `vieja-${Date.now()}@localhost`;
+    const sender = createSmtpSender(account("remitente@localhost"));
+    await sender.send({ to: [user], subject: "Para crear la casilla", text: "x" });
+    // Un correo de hace 90 días, agregado directo a la casilla con su fecha.
+    const { ImapFlow } = await import("imapflow");
+    const client = new ImapFlow({ host: host!, port: 3143, secure: false, auth: { user, pass: "simulado" }, logger: false, doSTARTTLS: false });
+    await client.connect();
+    const old = Buffer.from("From: viejo@example.com\r\nTo: " + user + "\r\nSubject: Viejo\r\nMessage-ID: <viejo-1@example.com>\r\n\r\nde hace meses\r\n");
+    await client.append("INBOX", old, [], new Date(Date.now() - 90 * 86_400_000));
+    await client.logout();
+    await sender.send({ to: [user], subject: "Nuevo", text: "y" });
+    const recent = await createImapSource({ ...account(user), firstSyncDays: 30 }).fetchNew();
+    expect(recent.messages.map((m) => m.subject)).toEqual(["Para crear la casilla", "Nuevo"]);
+    const all = await createImapSource(account(user)).fetchNew();
+    expect(all.messages.map((m) => m.subject)).toContain("Viejo");
+  });
 });
 
 describe("respuesta de correo aprobada", () => {
