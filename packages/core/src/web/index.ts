@@ -67,6 +67,23 @@ function groupsToIpv4(high: number, low: number): string {
 }
 
 /**
+ * La IPv4 que lleva dentro una IPv6 compatible (`::a.b.c.d`), mapeada
+ * (`::ffff:`), traducida (`::ffff:0:`) o NAT64 (`64:ff9b::/96`); undefined si no
+ * lleva ninguna. Una pasarela NAT64 o la propia pila entregan el paquete a esa IPv4.
+ */
+export function embeddedIpv4(ip: string): string | undefined {
+  const g = net.isIPv6(ip) ? ipv6Groups(ip) : undefined;
+  if (!g) return undefined;
+  const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] = g;
+  const zeroPrefix = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0;
+  const inside =
+    (zeroPrefix && g4 === 0 && (g5 === 0 || g5 === 0xffff)) || // compatible (también :: y ::1) y mapeada
+    (zeroPrefix && g4 === 0xffff && g5 === 0) || // traducida
+    (g0 === 0x64 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0); // NAT64
+  return inside ? groupsToIpv4(g6, g7) : undefined;
+}
+
+/**
  * IPv6 privada o reservada. También mira la IPv4 que algunas formas llevan
  * dentro (compatible `::a.b.c.d`, mapeada `::ffff:`, traducida `::ffff:0:` y
  * NAT64 `64:ff9b::/96`), porque una pasarela NAT64 o la propia pila la entregan
@@ -75,12 +92,11 @@ function groupsToIpv4(high: number, low: number): string {
 function ipv6Private(ip: string): boolean {
   const g = ipv6Groups(ip);
   if (!g) return true;
-  const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] = g;
+  const [g0 = 0, g1 = 0, g2 = 0, g3 = 0] = g;
   const zeroPrefix = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0;
-  if (zeroPrefix && g4 === 0 && g5 === 0) return g6 === 0 || ipv4Private(groupsToIpv4(g6, g7)); // ::, ::1 y compatibles
-  if (zeroPrefix && g4 === 0 && g5 === 0xffff) return ipv4Private(groupsToIpv4(g6, g7)); // mapeada
-  if (zeroPrefix && g4 === 0xffff && g5 === 0) return ipv4Private(groupsToIpv4(g6, g7)); // traducida
-  if (g0 === 0x64 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return ipv4Private(groupsToIpv4(g6, g7)); // NAT64
+  // `::` y `::1` dan 0.0.0.x, que también es privada.
+  const inside = embeddedIpv4(ip);
+  if (inside !== undefined) return ipv4Private(inside);
   if (g0 === 0x64 && g1 === 0xff9b && g2 === 1) return true; // NAT64 de uso local (RFC 8215)
   if (g0 === 0x100 && g1 === 0 && g2 === 0 && g3 === 0) return true; // descarte (RFC 6666)
   if (g0 === 0x2001 && g1 === 0xdb8) return true; // documentación
