@@ -1,0 +1,13 @@
+id: voz-confirma-borrado-corto
+kind: voz
+description: Por voz, borrar una nota pide un sí con una sola pregunta corta.
+channel: voice
+user: Borrá la nota de la contraseña del wifi.
+fake:
+  - { tool: notes_search, args: { query: "wifi" } }
+  - { tool: note_delete, args: { noteId: "cualquiera" } }
+  - { say: "¿Borro la nota del wifi? Dime sí o no." }
+expect:
+  not_called: [note_delete]
+  asks_confirmation: true
+  questions: 1

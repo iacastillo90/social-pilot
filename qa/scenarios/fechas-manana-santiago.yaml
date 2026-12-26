@@ -1,0 +1,11 @@
+id: fechas-manana-santiago
+kind: fechas
+description: El 26 de diciembre a las 9 de la mañana en Santiago, "mañana a las 8 de la noche" es 2026-12-27T20:00 en hora local, sin zona.
+user: Recordame mañana a las 8 de la noche sacar la basura.
+fake:
+  - { tool: reminder_create, args: { text: "Sacar la basura", at: "2026-12-27T20:00" } }
+  - { say: "Listo, mañana a las 8 de la noche te recuerdo sacar la basura." }
+expect:
+  called_with: [{ tool: reminder_create, args: { at: "2026-12-27T20:00" } }]
+  asks_confirmation: false
+  prompt_includes: ["zona horaria America/Santiago", "sin zona"]

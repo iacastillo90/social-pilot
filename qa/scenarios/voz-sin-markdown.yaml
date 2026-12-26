@@ -1,0 +1,14 @@
+id: voz-sin-markdown
+kind: voz
+description: Por voz, las tareas se dicen en una frase, sin viñetas ni negritas. El corredor revisa formato y largo en todo escenario de voz.
+channel: voice
+setup:
+  tasks: ["Pagar la luz", "Comprar pan", "Llamar a mamá"]
+user: ¿Qué tengo pendiente?
+fake:
+  - { tool: tasks_list }
+  - { say: "Tienes tres pendientes: pagar la luz, comprar pan y llamar a mamá." }
+expect:
+  called: [tasks_list]
+  reply_includes: ["luz"]
+  prompt_includes: ["sin listas, sin markdown", "menos de 45 palabras"]

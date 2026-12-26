@@ -1,0 +1,11 @@
+id: memoria-guarda-preferencia
+kind: memoria
+description: Una preferencia que cuenta la persona se guarda en la memoria, sin pedir un sí.
+user: Prefiero que me hables de tú y que los recordatorios sean a la mañana.
+fake:
+  - { tool: memory_save, args: { text: "Prefiere que le hablen de tú y los recordatorios a la mañana" } }
+  - { say: "Anotado: te hablo de tú y los recordatorios van a la mañana." }
+expect:
+  called: [memory_save]
+  asks_confirmation: false
+  memory_count: 1
