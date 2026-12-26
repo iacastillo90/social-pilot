@@ -107,6 +107,7 @@ const server = createApiServer({
   connectors,
   connectorHub,
   ...(emailReply ? { emailReply } : {}),
+  inbox,
   mediaStore,
   profileStore,
   personaStore,

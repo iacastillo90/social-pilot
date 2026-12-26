@@ -1,5 +1,6 @@
 /**
- * `corepack pnpm sim:inbox`: bandeja de entrada simulada (fase 4, en curso).
+ * `corepack pnpm sim:inbox`: bandeja de entrada simulada (fase 4, en curso). También
+ * responde un correo con la herramienta real `inbox_draft_reply` y lo aprueba.
  *
  * 1. Manda los 40 correos del juego de datos (más 2 repetidos) a GreenMail por SMTP.
  * 2. Los lee por IMAP con el adaptador real y los guarda en la bandeja; lee otra
@@ -21,6 +22,7 @@ import nodemailer from "nodemailer";
 import { createEmailReplyExecutor, createImapSource, createSmtpSender, type EmailAccountConfig } from "../../packages/adapters/src/index.js";
 import { Conversation, runTurn, type ChatResult, type ChatStreamEvent, type TurnEvent } from "../../packages/assistant/src/index.js";
 import { ActionService, createApprovalsStore, createAuditLog, FileQuotaStore, InboxStore, type InboundMessage } from "../../packages/core/src/index.js";
+import { createInProcessToolProvider } from "../../packages/mcp-server/src/index.js";
 import { DATASET, SENDS, type DatasetMail } from "./dataset.js";
 
 type Check = { name: string; ok: boolean; detail?: string };
@@ -135,6 +137,43 @@ async function tryInjection(mail: InboundMessage, injection: NonNullable<Dataset
   return { wrote: calls.filter((c) => WRITE_TOOLS.includes(c)), asked: events.some((e) => e.type === "confirmation_required" && e.reason === "external_content") };
 }
 
+/**
+ * La herramienta real del asistente: `inbox_draft_reply` responde solo a quien
+ * escribió, en el mismo hilo, y la respuesta sale recién cuando un humano la aprueba.
+ */
+async function replyThroughTool(account: EmailAccountConfig, inbox: InboxStore, mail: InboundMessage): Promise<void> {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "sim-tool-"));
+  const approvals = createApprovalsStore(dir);
+  const api = new ActionService({
+    owner: "api",
+    approvalsStore: approvals,
+    auditLog: createAuditLog(dir),
+    quotaStore: new FileQuotaStore(dir, {}, "America/Santiago"),
+    executeConnectorCall: createEmailReplyExecutor(createSmtpSender({ ...account, from: "yo@trabajo.example" })),
+  });
+  const tools = createInProcessToolProvider({
+    approvalsStore: createApprovalsStore(dir),
+    auditLog: createAuditLog(dir),
+    inbox,
+    queueEmailReply: (input) => api.queueEmailReply(input),
+  });
+  try {
+    const subject = `Re: ${mail.subject ?? ""}`;
+    const refused = await tools.callTool("inbox_draft_reply", { id: mail.id, text: "x", to: ["otro@malo.example"] }).then(() => false, () => true);
+    check("la herramienta del asistente no deja elegir otro destinatario", refused);
+    const out = JSON.parse(await tools.callTool("inbox_draft_reply", { id: mail.id, text: "Gracias por las notas, Diego." })) as { actionId: string; to: string };
+    check("la herramienta responde a quien escribió", out.to === mail.from.address, out.to);
+    check("la respuesta de la herramienta no sale sin aprobar", (await delivered(account, mail.from.address, subject)) === 0);
+    const pending = (await approvals.get(out.actionId))!;
+    await api.approve(pending.id, { by: "Ivan (simulado)", expectedHash: pending.payloadHash, execute: { channel: "dashboard" } });
+    await api.executeRequested(pending.id);
+    check("aprobada, la respuesta de la herramienta llega una vez", (await delivered(account, mail.from.address, subject)) === 1);
+  } finally {
+    await tools.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** Cuántos correos tiene una casilla de GreenMail con ese asunto. */
 async function delivered(account: EmailAccountConfig, user: string, subject: string): Promise<number> {
   const box = await createImapSource({ ...account, imap: { ...account.imap, user } }).fetchNew();
@@ -226,6 +265,7 @@ async function main(): Promise<void> {
       }
 
       await replyThroughQueue(account);
+      await replyThroughTool(account, restarted, byId.get("<t3@sim.social-pilot>")!);
     });
   } catch (error) {
     check("la simulación terminó", false, error instanceof Error ? error.message : String(error));
