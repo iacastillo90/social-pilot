@@ -384,6 +384,19 @@ describe("MCP Server", () => {
       expect(executeAudit).toBeDefined();
     });
 
+    it("does not let a model publish early what the human approved for a later time", async () => {
+      const fakeAdapter = new FakeAdapter();
+      const handlers = createTestHandlers(fakeAdapter as Adapter);
+      const { actionId } = (await handlers.linkedin_draft_post({ text: "Para mañana", visibility: "PUBLIC" })).structuredContent as {
+        actionId: string;
+      };
+      await approvalsStore.approve(actionId, { scheduledFor: new Date(Date.now() + 3_600_000).toISOString() });
+
+      await expect(handlers.linkedin_execute_approved({ actionId })).rejects.toThrow(/programada/);
+      expect(fakeAdapter.calls).toHaveLength(0);
+      expect((await approvalsStore.get(actionId))?.status).toBe("approved");
+    });
+
     it("executed action cannot publish again", async () => {
       const fakeAdapter = new FakeAdapter();
       const handlers = createTestHandlers(fakeAdapter as Adapter);

@@ -138,6 +138,22 @@ export async function readMultipart(
   }
 }
 
+/**
+ * Cabeceras de seguridad de toda respuesta de la API (OWASP Secure Headers).
+ * La API solo responde JSON, medios y una redirección: nada debe cargarse como
+ * página, en un marco ni mandar el Referer (la vuelta de OAuth trae `code`).
+ */
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; sandbox",
+};
+
+export function setSecurityHeaders(res: http.ServerResponse): void {
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+}
+
 export function send(res: http.ServerResponse, status: number, body: unknown): void {
   const data = JSON.stringify(body);
   res.writeHead(status, {

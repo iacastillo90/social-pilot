@@ -7,7 +7,7 @@ import type { Assistant, ConversationRepository, RoutineEngine } from "@social-p
 import { bearerToken, safeTokenEqual, type ActionService, type Logger } from "@social-pilot/core";
 
 import type { ApprovalExecutor } from "./executor.js";
-import { HttpError, send, statusOf, type Route, type RouteRequest } from "./http.js";
+import { HttpError, send, setSecurityHeaders, statusOf, type Route, type RouteRequest } from "./http.js";
 import { actionRoutes, draftRoutes } from "./routes/actions.js";
 import { chatRoutes } from "./routes/chat.js";
 import { connectorRoutes } from "./routes/connectors.js";
@@ -95,6 +95,7 @@ function createApi(deps: ApiDependencies): { handler: http.RequestListener; ctx:
     // Cada respuesta lleva su id: un error interno se busca en el registro por ese id.
     const requestId = crypto.randomUUID();
     res.setHeader("X-Request-Id", requestId);
+    setSecurityHeaders(res);
     route(req, res).catch((error: unknown) => {
       // Una respuesta en streaming ya mandó sus cabeceras: solo queda cerrarla.
       if (res.headersSent) {
