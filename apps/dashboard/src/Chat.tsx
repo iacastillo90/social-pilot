@@ -417,7 +417,11 @@ const STATUS_LABEL: Partial<Record<Action["status"], [string, "ok" | "warn" | "b
 function ActionCard({ action, toast, onChanged }: { action: Action | undefined; toast: ToastFn; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   if (!action) return null;
-  const [label, tone] = STATUS_LABEL[action.status] ?? [action.status, "mute"];
+  const [label, tone] = action.uncertain ? (["Resultado incierto", "warn"] as const) : (STATUS_LABEL[action.status] ?? [action.status, "mute"]);
+  const isMessage = action.type === "send_message";
+  const approval: [() => Promise<unknown>, string] = isMessage
+    ? [() => api.approve(action), "Publicación aprobada"]
+    : [() => api.approveAndRun(action), "Publicada"];
   const act = async (fn: () => Promise<unknown>, done: string) => {
     setBusy(true);
     try {
@@ -426,6 +430,7 @@ function ActionCard({ action, toast, onChanged }: { action: Action | undefined; 
       onChanged();
     } catch (e) {
       toast((e as Error).message, { tone: "error" });
+      onChanged(); // Puede haber quedado aprobada, fallida o incierta.
     } finally {
       setBusy(false);
     }
@@ -439,8 +444,8 @@ function ActionCard({ action, toast, onChanged }: { action: Action | undefined; 
       <p className="post-text">{action.payload.text}</p>
       {action.status === "pending" ? (
         <div className="row">
-          <button type="button" className="btn primary sm" disabled={busy} onClick={() => void act(() => api.approve(action), "Publicación aprobada")}>
-            Aprobar
+          <button type="button" className="btn primary sm" disabled={busy} onClick={() => void act(...approval)}>
+            {isMessage ? "Aprobar" : "Aprobar y publicar"}
           </button>
           <button type="button" className="btn ghost sm danger" disabled={busy} onClick={() => void act(() => api.reject(action), "Publicación rechazada")}>
             Rechazar

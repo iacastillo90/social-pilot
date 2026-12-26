@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import {
   ActionService,
   createApprovalsStore,
@@ -12,6 +13,7 @@ import {
   createConnectorStore,
   createCredentialsStore,
   FileQuotaStore,
+  UncertainResultError,
 } from "@social-pilot/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -134,6 +136,45 @@ describe("ConnectorHub with a real MCP server over Streamable HTTP", () => {
     const executed = await service.execute(pending!.id, "dashboard");
     expect(executed.result).toEqual({ externalId: "cal/create_event", text: "Creado: Dentista" });
     expect(calendar.events).toEqual(["Reunión lunes", "Dentista"]);
+  });
+
+  it("an approved call that times out goes out once and ends uncertain; an expired session still reconnects", async () => {
+    let connections = 0;
+    let expired = false;
+    const calls: string[] = [];
+    const session = () => ({
+      listTools: async () => {
+        if (expired) throw new Error("session not found");
+        return [{ name: "create_event", inputSchema: {} }, { name: "refuse", inputSchema: {} }];
+      },
+      callTool: async (name: string) => {
+        calls.push(name);
+        if (name === "refuse") throw new McpError(ErrorCode.InvalidParams, "título inválido");
+        throw new McpError(ErrorCode.RequestTimeout, "Request timed out");
+      },
+      close: async () => undefined,
+    });
+    const store = createConnectorStore({ storageDir: dir });
+    const flaky = new ConnectorHub({
+      store,
+      credentials: { connectorToken: async () => undefined },
+      queue: (input) => service.queueConnectorCall(input),
+      connect: async () => {
+        connections += 1;
+        expired = false;
+        return session();
+      },
+    });
+    const payload = { connector: "cal", connectorName: "Calendario", tool: "create_event", args: {}, summary: "" };
+    await expect(flaky.execute(payload)).rejects.toBeInstanceOf(UncertainResultError);
+    expect(calls).toEqual(["create_event"]);
+
+    await flaky.listTools();
+    expired = true;
+    const before = connections;
+    await expect(flaky.execute({ ...payload, tool: "refuse" })).rejects.not.toBeInstanceOf(UncertainResultError);
+    expect(connections).toBe(before + 1);
+    expect(calls).toEqual(["create_event", "refuse"]);
   });
 
   it("applies per-tool decisions from Ajustes and re-checks them before running an approved call", async () => {

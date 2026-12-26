@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import {
   connectorToolName,
   defaultConnectorDecision,
@@ -11,6 +12,7 @@ import {
   type ConnectorStore,
   type CredentialsStore,
   type PendingAction,
+  UncertainResultError,
 } from "@social-pilot/core";
 
 import type { ToolAnnotations, ToolCallOptions, ToolInfo, ToolProvider } from "./tools.js";
@@ -112,6 +114,14 @@ export const connectStreamableHttp: ConnectRemote = async (url, token) => {
   };
 };
 
+/** Errores del protocolo que no dicen si la herramienta alcanzó a hacer algo. */
+const IN_DOUBT = new Set<number>([ErrorCode.RequestTimeout, ErrorCode.ConnectionClosed, ErrorCode.InternalError]);
+
+/** El servidor contestó que no: la llamada no quedó en el aire. */
+function isRemoteRejection(error: unknown): boolean {
+  return error instanceof McpError && !IN_DOUBT.has(error.code);
+}
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -172,6 +182,23 @@ export class ConnectorHub implements ToolProvider {
       } catch {
         throw first;
       }
+    }
+  }
+
+  /**
+   * Llama una sola vez a una herramienta que puede escribir. Antes pide la lista,
+   * que se puede repetir sin efecto y renueva una sesión vencida; la llamada no se
+   * repite nunca. Si se corta o no contesta, el resultado es incierto.
+   */
+  private async callOnce(connector: Connector, tool: string, args: Record<string, unknown>, options: { signal?: AbortSignal | undefined } = {}): Promise<{ text: string; isError: boolean }> {
+    await this.remoteTools(connector, { signal: options.signal, fresh: true });
+    const { session } = await this.session(connector);
+    try {
+      return await session.callTool(tool, args, { signal: options.signal, timeoutMs: this.timeoutMs });
+    } catch (error) {
+      await this.drop(connector.id);
+      if (isRemoteRejection(error)) throw error;
+      throw new UncertainResultError(`Resultado incierto: ${connector.name} no respondió (${errorText(error)})`, { cause: error });
     }
   }
 
@@ -244,7 +271,7 @@ export class ConnectorHub implements ToolProvider {
   }
 
   async callTool(name: string, args: Record<string, unknown>, options: ToolCallOptions = {}): Promise<string> {
-    const { connector, tool, decision } = await this.resolve(name);
+    const { connector, tool, remote, decision } = await this.resolve(name);
     if (decision === "approve") {
       const action = await this.options.queue({ connector: connector.id, connectorName: connector.name, tool, args });
       return [
@@ -252,21 +279,26 @@ export class ConnectorHub implements ToolProvider {
         summarizeConnectorCall(connector.name, tool, args),
       ].join("\n");
     }
-    const result = await this.withSession(connector, (session) => session.callTool(tool, args, { signal: options.signal, timeoutMs: this.timeoutMs }));
+    // Solo una lectura se puede repetir si se cae la sesión.
+    const result =
+      remote?.annotations?.readOnlyHint === true
+        ? await this.withSession(connector, (session) => session.callTool(tool, args, { signal: options.signal, timeoutMs: this.timeoutMs }))
+        : await this.callOnce(connector, tool, args, { signal: options.signal });
     if (result.isError) throw new Error(result.text);
     return result.text;
   }
 
   /**
    * Ejecuta una llamada que un humano ya aprobó. Revisa de nuevo que el conector
-   * siga prendido y la herramienta no se haya prohibido desde que se encoló.
+   * siga prendido y la herramienta no se haya prohibido desde que se encoló. La
+   * llamada sale una sola vez, aunque falle.
    */
   async execute(payload: ConnectorCallPayload): Promise<{ text: string }> {
     const connector = await this.options.store.get(payload.connector);
     if (!connector) throw new Error(`El conector ${payload.connectorName} ya no existe.`);
     if (!connector.enabled) throw new Error(`El conector ${connector.name} está apagado.`);
     if (connector.tools[payload.tool] === "deny") throw new Error(`La herramienta ${payload.tool} de ${connector.name} ya no está permitida.`);
-    const result = await this.withSession(connector, (session) => session.callTool(payload.tool, payload.args, { timeoutMs: this.timeoutMs }));
+    const result = await this.callOnce(connector, payload.tool, payload.args);
     if (result.isError) throw new Error(result.text);
     return { text: result.text };
   }

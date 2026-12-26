@@ -21,6 +21,15 @@ export class PublishError extends Error {
   override name = "PublishError";
 }
 
+/**
+ * El pedido salió hacia la red o el conector y no se sabe si tuvo efecto (se cortó
+ * la conexión, no respondió a tiempo o contestó un error del servidor). Nunca se
+ * reintenta solo: repetirlo podría enviar lo mismo dos veces.
+ */
+export class UncertainResultError extends PublishError {
+  override name = "UncertainResultError";
+}
+
 export class ActionNotFoundError extends NotFoundError {
   override name = "ActionNotFoundError";
   constructor(id: string) {

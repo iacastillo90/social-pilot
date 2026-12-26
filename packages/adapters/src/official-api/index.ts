@@ -1,3 +1,4 @@
+import { sendFinal } from "../networks/http.js";
 import type { OfficialApiAdapter, PublishPostInput, PublishPostResult } from "../interfaces.js";
 
 /**
@@ -269,16 +270,18 @@ export class OfficialApiAdapterImpl implements OfficialApiAdapter {
     while (attempts < maxRetries) {
       attempts++;
 
-      const res = await fetchImpl(postsUrl, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${this.accessToken}`,
-          "Content-Type": "application/json",
-          "X-Restli-Protocol-Version": "2.0.0",
-          "Linkedin-Version": apiVersion,
-        },
-        body: JSON.stringify(postPayload),
-      });
+      const res = await sendFinal("LinkedIn", () =>
+        fetchImpl(postsUrl, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${this.accessToken}`,
+            "Content-Type": "application/json",
+            "X-Restli-Protocol-Version": "2.0.0",
+            "Linkedin-Version": apiVersion,
+          },
+          body: JSON.stringify(postPayload),
+        }),
+      );
 
       if (res.status === 401 && attempts === 1) {
         try {

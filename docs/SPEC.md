@@ -34,7 +34,8 @@ Referencias: [Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/co
 1. La aprobación es humana y real, no un parámetro. Ninguna herramienta MCP recibe `confirm=true` ni equivalente.
 2. Toda herramienta que produce un efecto crea una acción pendiente con: `id`, `type`, `payload`, hash SHA-256 del payload, `expiresAt`, `status: "pending"`.
 3. Solo un humano aprueba. Las vías son la CLI `scripts/approve.ts` y el dashboard web (`packages/api` + `apps/dashboard`), que envía el hash que el humano vio; si no coincide, la decisión se rechaza. El servidor MCP no puede aprobar ni rechazar. Desde el dashboard el humano también puede editar el texto de una acción pendiente (`PUT /api/actions/:id`, con el hash que vio): el hash se recalcula, la acción sigue `pending` y hay que aprobarla con el hash nuevo. El MCP no puede editar. Al aprobar, el humano puede fijar `scheduledFor` (hasta 30 días): la acción queda `approved` y la API la ejecuta a esa hora con el mismo hash; el vencimiento se extiende hasta una hora después de esa hora. `unschedule` quita la hora: la acción sigue aprobada y vuelve a Hoy para publicarla a mano. El MCP no puede programar.
-4. `linkedin_execute_approved` solo ejecuta acciones con estado `approved`, dentro del TTL y cuyo payload sigue coincidiendo con el hash aprobado. La acción pasa a `executing` (bloqueo persistente entre procesos), se consume el cupo de su red, se llama a la API oficial de esa red y solo con respuesta exitosa queda `executed` con el id real (URN en LinkedIn). Si la red falla, queda `failed`, se devuelve el cupo y se audita el error.
+4. `linkedin_execute_approved` solo ejecuta acciones con estado `approved`, dentro del TTL y cuyo payload sigue coincidiendo con el hash aprobado. La acción pasa a `executing` (bloqueo persistente entre procesos), se consume el cupo de su red, se llama a la API oficial de esa red y solo con respuesta exitosa queda `executed` con el id real (URN en LinkedIn). Si la red falla, queda `failed`, se devuelve el cupo y se audita el error. Si no se sabe si salió (se cortó la conexión o la red contestó 5xx), queda `failed` con `uncertain: true` y el cupo cuenta como usado; nada la reintenta.
+   - **Aprobar y ejecutar**: el panel, el botón de Telegram y el del dispositivo aprueban y piden ejecutar en la misma decisión (`executeRequestedAt` y `requestedFrom`, guardados con la aprobación). La ejecuta solo la API (`packages/api/src/executor.ts`), que mira la cola cada 0,5 s; el servidor de voz deja el pedido y no tiene credenciales. Un pedido que no empezó en 15 minutos, o cuya red no está conectada, se retira: la acción sigue `approved` y se ejecuta a mano. Lo aprobado sin ese pedido (la CLI, o antes de que existiera) nunca sale solo. Los mensajes de WhatsApp quedan afuera (`runsOnApproval`): aprobarlos no los envía.
 5. Nunca simular éxito. Si falta OAuth, red, permiso o implementación, se devuelve un error visible; no se inventan URNs, IDs ni resultados.
 6. Cupos configurables por acción, con zona horaria explícita y corte antes de consumir. `draft_post` comprueba el cupo sin consumirlo; la ejecución lo consume. Los borradores de mensajes y perfil consumen su cupo al generarse.
 7. Auditoría append-only de cada transición: pendiente, aprobada, rechazada, ejecutada, bloqueada por cupo, expirada o error.
@@ -101,7 +102,7 @@ Todas las rutas exigen `Authorization: Bearer <token>` (salvo `/api/health` y `/
 | `GET /api/actions` (`?status=`, `?network=`), `POST /api/posts`, `PUT /api/actions/:id` | Cola de publicación; `POST /api/posts` acepta `network`, `imageMediaId` y `videoMediaId` |
 | `POST /api/messages` (`to`, `text`) | Mensaje de WhatsApp pendiente |
 | `GET /api/public-media/:id?exp=&sig=` | Imagen para Instagram, sin token: enlace HMAC-SHA256 de 1 h, solo `post_image` |
-| `POST /api/actions/:id/{approve,reject,execute,unschedule}` | Decisiones humanas |
+| `POST /api/actions/:id/{approve,reject,execute,unschedule}` | Decisiones humanas. `approve` con `execute: true` también ejecuta y responde 200 con la acción como quedó: hay que mirar `status`, `uncertain` y `error`. 400 para WhatsApp |
 | `GET /api/drafts`, `POST /api/drafts/:id/{done,undone}` | Borradores de mensaje y perfil |
 | `POST /api/media` (multipart `kind` + `file`), `GET /api/media`, `GET|DELETE /api/media/:id` | Materiales |
 | `GET|PUT /api/profile`, `PUT /api/profile/desired`, `POST /api/profile/cv/:mediaId` | Perfil |
@@ -136,7 +137,10 @@ Datos y operación:
   un corte de luz deja la versión vieja o la nueva. Los archivos nuevos se crean con permisos 600.
 - Una acción guarda `executingSince` al empezar a publicarse. Si sigue en `executing` 15 minutos después
   (el servidor se cayó a mitad), la API la pasa a `failed` con un aviso y lo deja en la auditoría. No se
-  reintenta sola: puede que la red haya publicado, y el humano revisa antes de volver a intentar.
+  reintenta sola: puede que la red haya publicado, y el humano revisa antes de volver a intentar. Lo que
+  ejecutaba la propia API (`executingBy: "api"`) se cierra así apenas vuelve a arrancar, sin esperar.
+- Una llamada a un conector que puede escribir sale una sola vez: antes se pide la lista de herramientas, que
+  renueva la sesión si venció, y la llamada no se repite aunque falle. Solo las lecturas se repiten.
 - Las tareas periódicas (publicaciones programadas, recordatorios y la recuperación anterior) nunca
   arrancan otra vez mientras la anterior sigue corriendo.
 - La API, la voz y el MCP por HTTP escriben registros en JSON por línea (`time`, `level`, `service`, `msg`
@@ -227,7 +231,7 @@ token, el `deviceId` de la sesión es el del registro (el que manda el equipo se
 | `metrics {sttMs, firstTextMs, firstAudioMs, totalMs, sttChunks}` | Latencias del turno, medidas desde el fin del habla; `totalMs` no cuenta la espera a que termine de sonar. También van al log |
 | `announce {id, text}` | El asistente habla por su cuenta (un recordatorio que venció, o qué espera aprobación); sigue `state: speaking` y el audio. Solo a dispositivos libres; se corta con `cancel` o hablando encima |
 | `pending {count, action: {id, type, summary, payloadHash} \| null}` | Solo con token propio: cuántas acciones esperan y la más vieja. Llega al entrar y cuando cambia (revisa cada 10 s); la primera vez que el equipo está libre, la dice en voz alta |
-| `pending_result {id, status}` | La decisión del botón quedó registrada (`approved` o `rejected`) |
+| `pending_result {id, status}` | La decisión del botón quedó registrada (`approved` o `rejected`). Si se aprobó para ejecutar, llega otra vez con cómo terminó (`executed`, `failed`, `uncertain` o `not_started`) y el equipo lo dice con `announce` |
 | `device_command {id, name, args}` | Orden de una herramienta del equipo: `set_volume {level}`, `set_brightness {level}` (0 a 100) o `status {}`. Sin `device_result` en 3 s, la herramienta falla |
 | `reminders {now, items: [{id, at, text}]}` | Solo a equipos con `offline_reminders`: los próximos recordatorios (48 h, hasta 16; `at` y `now` en segundos desde 1970, texto de 60 caracteres). Llega al entrar y cuando cambia (revisa cada 30 s) y reemplaza la lista anterior; `now` pone en hora el reloj del equipo |
 
@@ -246,8 +250,10 @@ sílaba. Si la persona sigue hablando antes de que haya respuesta, lo nuevo se s
 Aprobación desde el dispositivo (T7 y T8, `approvals.ts`): el servidor de voz lee la cola y aprueba o
 rechaza con el mismo `ActionService` que el dashboard, con `by: "<nombre> (dispositivo)"` y el hash que
 se le dijo, así que queda en la auditoría y falla si la acción cambió o venció. Nunca crea ni modifica
-acciones, y aprobar no publica: la ejecución sigue en el dashboard o el scheduler. El firmware pide
-mantener apretado el botón, sin conversación abierta, después de oír la acción.
+acciones ni las ejecuta: aprobar deja el pedido y la API la ejecuta. Antes de decidir, la voz dice qué hace el
+botón ("aprobarla y publicarla ahora"); al terminar, dice el resultado en el equipo donde se aprobó, en cuanto
+esté libre (hasta 24 h después). El firmware pide mantener apretado el botón, sin conversación abierta,
+después de oír la acción.
 
 Herramientas del equipo (fase 10, `device-tools.ts`): en los turnos de un equipo que declaró capacidades,
 el modelo ve además `device_set_volume`, `device_set_brightness` (cada una solo si el equipo la declaró) y
@@ -507,12 +513,13 @@ aprobado espera.
     bajos; el idioma como `es` o `es_AR`; cada valor sin saltos de línea. Si el texto libre falla por la
     ventana (código 131047) o la plantilla no existe en ese idioma (códigos 132xxx), el error dice qué hacer.
     No se usa el protocolo de WhatsApp Web (va contra sus términos).
-- **Telegram** (`packages/api/src/telegram.ts`): no publica. Hace dos cosas con `TELEGRAM_BOT_TOKEN`:
+- **Telegram** (`packages/api/src/telegram.ts`): no es una red donde publicar. Hace dos cosas con `TELEGRAM_BOT_TOKEN`:
   - **Aprobaciones**: con `TELEGRAM_ALLOWED_CHAT_IDS` y `TELEGRAM_ALLOWED_USER_IDS` (van juntas: una sola es
-    un error de configuración) el bot avisa cada acción pendiente en texto plano con botones Aprobar y
-    Rechazar. Una pulsación cuenta solo si viene de un usuario permitido en un chat permitido y si el prefijo
+    un error de configuración) el bot avisa cada acción pendiente en texto plano con botones Aprobar y publicar
+    (Aprobar y ejecutar en un conector; Aprobar a secas en WhatsApp, que no se envía) y Rechazar. Una pulsación cuenta solo si viene de un usuario permitido en un chat permitido y si el prefijo
     del hash del botón coincide con la acción actual; entonces decide con el hash completo y queda auditada
-    como "<nombre> (Telegram)". Los avisos se cierran cuando la acción se decide en cualquier canal.
+    como "<nombre> (Telegram)". Los avisos se cierran cuando la acción se decide en cualquier canal, y el
+    resultado llega como mensaje nuevo al chat donde se aprobó. Un aviso de antes, con el botón Aprobar, solo aprueba.
   - **Conversación**: en un chat privado, un usuario de `TELEGRAM_ALLOWED_USER_IDS` o una cuenta emparejada
     habla con el mismo asistente del chat (canal `telegram`, misma memoria, herramientas y política; el
     prompt le pide texto sin markdown). Cada chat tiene su conversación hasta `/nueva`; `/ayuda` explica qué

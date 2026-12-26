@@ -3,8 +3,23 @@ import path from "node:path";
 
 import { loadConfig } from "../config/index.js";
 import { ActionNotFoundError, ActionStateError } from "../errors.js";
-import { computePayloadHash, readJsonFile, withFileLock, writeJsonFile } from "../storage/index.js";
+import { computePayloadHash, readJsonFile, watchDataFile, withFileLock, writeJsonFile } from "../storage/index.js";
 import type { ActionType, PendingActionStatus } from "../types.js";
+
+/** Dónde aprobó la persona, para informarle ahí mismo cómo terminó. */
+export type DecisionOrigin = {
+  channel: "dashboard" | "telegram" | "voice";
+  /** Chat de Telegram o id del dispositivo de voz. */
+  ref?: string;
+};
+
+/**
+ * Tipos que se ejecutan al aprobarlos. Los mensajes de WhatsApp quedan afuera a
+ * propósito: aprobarlos no los envía, se envían desde el panel o a su hora.
+ */
+export function runsOnApproval(action: { type: ActionType }): boolean {
+  return action.type === "publish_post" || action.type === "connector_call";
+}
 
 export type PendingAction = {
   id: string;
@@ -26,9 +41,21 @@ export type PendingAction = {
   scheduledFor?: string;
   /** Cuándo empezó a publicarse. Sirve para detectar una publicación interrumpida. */
   executingSince?: string;
+  /** Proceso que la ejecuta: al reiniciarse sabe que esas quedaron a medias. */
+  executingBy?: string;
+  /**
+   * La persona pidió aprobar y ejecutar. Sin este dato (las aprobadas antes de que
+   * existiera, o solo aprobadas) nada la ejecuta por su cuenta.
+   */
+  executeRequestedAt?: string;
+  requestedFrom?: DecisionOrigin;
+  /** Cuándo se le contó el resultado a la persona en `requestedFrom`. */
+  outcomeReportedAt?: string;
   executedAt?: string;
   result?: unknown;
   error?: string;
+  /** Falló sin saber si llegó a salir. Hay que revisar antes de pedirla de nuevo. */
+  uncertain?: boolean;
 };
 
 export type CreatePendingActionInput = {
@@ -51,6 +78,11 @@ export type DecisionOptions = {
    * una hora después, porque el humano eligió esa hora de forma explícita.
    */
   scheduledFor?: string;
+  /**
+   * Solo para approve: ejecutarla ya, y desde dónde lo pidió la persona. Se ignora
+   * si lleva hora programada o si su tipo no se ejecuta al aprobar (`runsOnApproval`).
+   */
+  execute?: DecisionOrigin;
 };
 
 /** Margen después de la hora programada para que el programador alcance a publicar. */
@@ -81,19 +113,29 @@ export interface ApprovalsStore {
    * integridad del hash y la pasa a "executing" de forma persistente, de modo que
    * ningún otro proceso pueda ejecutarla en paralelo.
    */
-  claimForExecution(id: string): Promise<PendingAction>;
+  claimForExecution(id: string, owner?: string): Promise<PendingAction>;
   /** Cierra una acción "executing" como ejecutada con el resultado real. */
   completeExecution(id: string, result: unknown): Promise<PendingAction>;
   /** Cierra una acción "executing" como fallida con el error visible. */
-  failExecution(id: string, error: string): Promise<PendingAction>;
+  failExecution(id: string, error: string, options?: { uncertain?: boolean }): Promise<PendingAction>;
+  /**
+   * Retira el pedido de ejecutar una acción que no llegó a empezar y deja el
+   * motivo. Sigue aprobada: la persona puede ejecutarla desde el panel.
+   */
+  dropExecutionRequest(id: string, error: string): Promise<PendingAction>;
+  /** Anota que ya se le contó el resultado a la persona. */
+  markOutcomeReported(id: string): Promise<PendingAction>;
+  /** Avisa cuando la cola cambia, también si la cambió otro proceso. */
+  watch(onChange: () => void): () => void;
   /** Atajo: reserva y marca ejecutada sin resultado (compatibilidad). */
   markExecuted(id: string): Promise<PendingAction>;
   /**
    * Cierra como fallidas las acciones que siguen "executing" desde antes de
    * `olderThanMs`: el proceso que publicaba se cayó. No se reintentan solas porque
-   * no se sabe si la red alcanzó a publicar; el humano revisa y decide.
+   * no se sabe si la red alcanzó a publicar; el humano revisa y decide. Con
+   * `owner`, solo las que empezó ese proceso.
    */
-  recoverInterrupted(olderThanMs: number, now?: Date): Promise<PendingAction[]>;
+  recoverInterrupted(olderThanMs: number, now?: Date, owner?: string): Promise<PendingAction[]>;
 }
 
 /** Texto que ve el humano en una publicación interrumpida. */
@@ -201,9 +243,11 @@ class FileApprovalsStore implements ApprovalsStore {
         const until = new Date(Math.max(new Date(action.expiresAt).getTime(), at.getTime() + SCHEDULE_GRACE_MS));
         schedule = { scheduledFor: at.toISOString(), expiresAt: until.toISOString() };
       }
+      const run = options.execute && options.scheduledFor === undefined && runsOnApproval(action);
       return {
         ...action,
         ...schedule,
+        ...(run ? { executeRequestedAt: now.toISOString(), requestedFrom: options.execute } : {}),
         status: "approved",
         approvedAt: now.toISOString(),
         ...(options.by ? { approvedBy: options.by } : {}),
@@ -256,7 +300,7 @@ class FileApprovalsStore implements ApprovalsStore {
     });
   }
 
-  async claimForExecution(id: string): Promise<PendingAction> {
+  async claimForExecution(id: string, owner?: string): Promise<PendingAction> {
     return this.mutate(id, (action, now) => {
       if (action.status !== "approved") {
         throw new ActionStateError(`Cannot execute action: action is in "${action.status}" status. Only "approved" actions can be executed.`);
@@ -267,7 +311,8 @@ class FileApprovalsStore implements ApprovalsStore {
       if (computePayloadHash(action.payload) !== action.payloadHash) {
         throw new ActionStateError(`Cannot execute action: payload hash does not match the approved hash`);
       }
-      return { ...action, status: "executing", executingSince: now.toISOString() };
+      const { error: _previous, ...rest } = action;
+      return { ...rest, status: "executing", executingSince: now.toISOString(), ...(owner ? { executingBy: owner } : {}) };
     });
   }
 
@@ -276,19 +321,37 @@ class FileApprovalsStore implements ApprovalsStore {
       if (action.status !== "executing") {
         throw new ActionStateError(`Cannot complete action: action is in "${action.status}" status`);
       }
-      const { executingSince: _started, ...rest } = action;
+      const { executingSince: _started, executingBy: _owner, ...rest } = action;
       return { ...rest, status: "executed", executedAt: now.toISOString(), result };
     });
   }
 
-  async failExecution(id: string, error: string): Promise<PendingAction> {
+  async failExecution(id: string, error: string, options: { uncertain?: boolean } = {}): Promise<PendingAction> {
     return this.mutate(id, (action) => {
       if (action.status !== "executing") {
         throw new ActionStateError(`Cannot fail action: action is in "${action.status}" status`);
       }
-      const { executingSince: _started, ...rest } = action;
-      return { ...rest, status: "failed", error };
+      const { executingSince: _started, executingBy: _owner, ...rest } = action;
+      return { ...rest, status: "failed", error, ...(options.uncertain ? { uncertain: true } : {}) };
     });
+  }
+
+  async dropExecutionRequest(id: string, error: string): Promise<PendingAction> {
+    return this.mutate(id, (action) => {
+      if (action.status !== "approved" || !action.executeRequestedAt) {
+        throw new ActionStateError(`Cannot drop execution request: action is in "${action.status}" status`);
+      }
+      const { executeRequestedAt: _requested, ...rest } = action;
+      return { ...rest, error };
+    });
+  }
+
+  async markOutcomeReported(id: string): Promise<PendingAction> {
+    return this.mutate(id, (action, now) => ({ ...action, outcomeReportedAt: now.toISOString() }));
+  }
+
+  watch(onChange: () => void): () => void {
+    return watchDataFile(this.filePath, onChange);
   }
 
   async markExecuted(id: string): Promise<PendingAction> {
@@ -299,18 +362,24 @@ class FileApprovalsStore implements ApprovalsStore {
     await this.claimForExecution(id);
     return this.completeExecution(id, null);
   }
-  async recoverInterrupted(olderThanMs: number, now: Date = new Date()): Promise<PendingAction[]> {
+  async recoverInterrupted(olderThanMs: number, now: Date = new Date(), owner?: string): Promise<PendingAction[]> {
     const cutoff = now.getTime() - olderThanMs;
     return withFileLock(this.filePath, async () => {
       const actions = await this.read();
       const recovered: PendingAction[] = [];
       const next = actions.map((action) => {
         if (action.status !== "executing") return action;
+        if (owner !== undefined && action.executingBy !== owner) return action;
         // Acciones de antes de executingSince: se toma la aprobación como inicio.
         const started = Date.parse(action.executingSince ?? action.approvedAt ?? action.createdAt);
         if (Number.isNaN(started) || started > cutoff) return action;
-        const { executingSince: _started, ...rest } = action;
-        const failed: PendingAction = { ...rest, status: "failed", error: INTERRUPTED_ERROR };
+        const { executingSince: _started, executingBy: _owner, ...rest } = action;
+        const failed: PendingAction = {
+          ...rest,
+          status: "failed",
+          error: INTERRUPTED_ERROR,
+          ...(runsOnApproval(action) ? { uncertain: true } : {}),
+        };
         recovered.push(failed);
         return failed;
       });

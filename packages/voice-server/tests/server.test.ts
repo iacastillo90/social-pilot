@@ -92,6 +92,54 @@ describe("VoiceServer (protocolo ESP32-S3)", () => {
     client.close();
   });
 
+  it("dice qué pasa al aprobar y después cuenta el resultado en el mismo equipo, una vez", async () => {
+    const action = { id: "act_1", type: "publish_post", summary: "una publicación: Hola", payloadHash: "h1" };
+    let pending = true;
+    let results: { id: string; status: "executed"; text: string }[] = [];
+    const approvals = {
+      next: vi.fn(async () => (pending ? { count: 1, action } : { count: 0, action: null })),
+      decide: vi.fn(async () => {
+        pending = false;
+        return "approved" as const;
+      }),
+      outcomes: vi.fn(async (deviceId: string) => (deviceId === "dev_living" ? results : [])),
+      reported: vi.fn(async () => {
+        results = [];
+      }),
+    };
+    server = createVoiceServer({
+      port: PORT,
+      authToken: "secret",
+      verifyDeviceToken: async (token: string) => ({ id: token === "spd_living" ? "dev_living" : "dev_cocina" }),
+      approvals,
+    });
+    await server.start();
+    const other = await TestClient.connect();
+    other.send({ type: "auth", token: "spd_cocina", deviceId: "x", protocol: 1 });
+    await other.until("announce");
+    const device = await TestClient.connect();
+    device.send({ type: "auth", token: "spd_living", deviceId: "x", protocol: 1 });
+    expect((await device.until("announce")).at(-1)?.text).toBe(
+      "Para aprobar, una publicación: Hola. Mantené apretado Aprobar para aprobarla y publicarla ahora, o Rechazar para descartarla.",
+    );
+    device.send({ type: "decide_pending", id: "act_1", decision: "approve", payloadHash: "h1" });
+    expect((await device.until("pending_result")).at(-1)).toMatchObject({ status: "approved" });
+    await vi.waitFor(() => expect(server.canAnnounce()).toBe(true));
+
+    results = [{ id: "act_1", status: "executed", text: "Listo: se publicó en LinkedIn." }];
+    await vi.waitFor(async () => {
+      await server.refreshOutcomes();
+      expect(approvals.reported).toHaveBeenCalledWith("act_1");
+    });
+    const messages = await device.until("announce");
+    expect(messages.find((m) => m.type === "pending_result")).toMatchObject({ id: "act_1", status: "executed" });
+    expect(messages.at(-1)).toMatchObject({ id: "result:act_1", text: "Listo: se publicó en LinkedIn." });
+    await server.refreshOutcomes();
+    expect(approvals.reported).toHaveBeenCalledTimes(1);
+    device.close();
+    other.close();
+  });
+
   it("flujo completo: wake word → audio → transcripción → respuesta", async () => {
     const fakeAudio = Buffer.alloc(3200, 1);
     server = createVoiceServer({

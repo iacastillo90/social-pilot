@@ -50,7 +50,7 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
   const items = useMemo<Item[]>(() => {
     const list: Item[] = [];
     for (const a of actions.data ?? []) {
-      const waiting = a.status === "pending" || (a.status === "approved" && !a.scheduledFor);
+      const waiting = a.status === "pending" || (a.status === "approved" && !a.scheduledFor && !a.executeRequestedAt);
       if (!waiting) continue;
       if (a.type === "publish_post" || a.type === "send_message") list.push({ key: `a:${a.id}`, kind: "post", at: a.createdAt, action: a });
       if (a.type === "connector_call") list.push({ key: `a:${a.id}`, kind: "connector", at: a.createdAt, action: a });
@@ -150,16 +150,16 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
     } else if (a.type === "connector_call") {
       const label = a.payload.connectorName ?? "el conector";
       later(`a:${a.id}`, `Se ejecutará en ${label} en 5 segundos.`, async () => {
-        const approved = a.status === "approved" ? a : await api.approve(a, who);
-        await api.execute(approved);
+        await (a.status === "approved" ? api.execute(a) : api.approveAndRun(a, who));
         toast(`Hecho en ${label}`);
       });
     } else {
       const label = NETWORK_LABEL[networkOf(a)];
       const isMessage = a.type === "send_message";
       later(`a:${a.id}`, isMessage ? `Se enviará por ${label} en 5 segundos.` : `Se publicará en ${label} en 5 segundos.`, async () => {
-        const approved = a.status === "approved" ? a : await api.approve(a, who);
-        await api.execute(approved);
+        if (a.status === "approved") await api.execute(a);
+        else if (isMessage) await api.execute(await api.approve(a, who));
+        else await api.approveAndRun(a, who);
         toast(isMessage ? `Enviado por ${label}` : `Publicada en ${label}`);
       });
     }

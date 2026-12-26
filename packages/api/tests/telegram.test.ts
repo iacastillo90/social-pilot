@@ -2,11 +2,19 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ActionService, createApprovalsStore, createAuditLog, FileQuotaStore } from "@social-pilot/core";
+import {
+  ActionService,
+  createApprovalsStore,
+  createAuditLog,
+  createLogger,
+  FileQuotaStore,
+  UncertainResultError,
+  type NetworkPublisher,
+} from "@social-pilot/core";
 
-import { createTelegramBot, telegramConfigFromEnv } from "@social-pilot/api";
+import { createApprovalExecutor, createTelegramBot, telegramConfigFromEnv } from "@social-pilot/api";
 
 type Call = { method: string; body: Record<string, unknown> };
 
@@ -32,6 +40,7 @@ describe("aprobaciones por Telegram", () => {
   let approvalsStore: ReturnType<typeof createApprovalsStore>;
   let service: ActionService;
   let telegram: ReturnType<typeof fakeTelegram>;
+  let facebook: NetworkPublisher | undefined;
 
   const config = { token: "123:abc", allowedChatIds: ["555"], allowedUserIds: ["42"] };
 
@@ -40,6 +49,7 @@ describe("aprobaciones por Telegram", () => {
       config,
       approvalsStore,
       service,
+      executor: createApprovalExecutor({ service, approvalsStore, logger: createLogger({ service: "test", level: "error", write: () => undefined }) }),
       storageDir: dir,
       timeZone: "America/Santiago",
       fetchFn: telegram.fn,
@@ -55,7 +65,8 @@ describe("aprobaciones por Telegram", () => {
   beforeEach(async () => {
     dir = await fs.mkdtemp(path.join(os.tmpdir(), "telegram-test-"));
     approvalsStore = createApprovalsStore(dir);
-    service = new ActionService({ approvalsStore, auditLog: createAuditLog(dir), quotaStore: new FileQuotaStore(dir, {}, "America/Santiago") });
+    service = new ActionService({ approvalsStore, auditLog: createAuditLog(dir), quotaStore: new FileQuotaStore(dir, {}, "America/Santiago"), resolveNetworkPublisher: async () => facebook });
+    facebook = undefined;
     telegram = fakeTelegram();
   });
 
@@ -88,7 +99,7 @@ describe("aprobaciones por Telegram", () => {
     expect(sent?.body.parse_mode).toBeUndefined();
     expect(String(sent?.body.text)).toContain("Publicación en Facebook");
     expect(String(sent?.body.text)).toContain("Hola *mundo*");
-    expect(JSON.stringify(sent?.body.reply_markup)).toContain(`a:${action.id}:${action.payloadHash.slice(0, 16)}`);
+    expect(JSON.stringify(sent?.body.reply_markup)).toContain(`x:${action.id}:${action.payloadHash.slice(0, 16)}`);
   });
 
   it("aprueba con el hash completo y deja la decisión auditada con el nombre", async () => {
@@ -136,11 +147,91 @@ describe("aprobaciones por Telegram", () => {
     expect(await b.pollOnce()).toEqual(["stale"]);
   });
 
+  const texts = (method: string) => telegram.calls.filter((c) => c.method === method).map((c) => String(c.body.text));
+
+  it("aprobar y publicar: sale una vez y el resultado llega al mismo chat", async () => {
+    const publish = vi.fn(async () => ({ externalId: "9", url: "https://www.facebook.com/9" }));
+    facebook = { publish };
+    const action = await service.draftPost({ text: "Hola", visibility: "PUBLIC", network: "facebook" });
+    const b = bot();
+    await b.notifyPending();
+    expect(JSON.stringify(telegram.calls.at(-1)?.body.reply_markup)).toContain("Aprobar y publicar");
+    const data = `x:${action.id}:${action.payloadHash.slice(0, 16)}`;
+    telegram.updates.push(press(1, data), press(2, data));
+    expect(await b.pollOnce()).toEqual(["approved", "stale"]);
+    await b.idle();
+
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(await approvalsStore.get(action.id)).toMatchObject({ status: "executed", approvedBy: "Iván (Telegram)", requestedFrom: { channel: "telegram", ref: "555" } });
+    const result = telegram.calls.filter((c) => c.method === "sendMessage").at(-1);
+    expect(result?.body.chat_id).toBe("555");
+    expect(String(result?.body.text)).toMatch(/^Listo: se publicó en Facebook\.\nhttps:\/\/www\.facebook\.com\/9/);
+    expect(await b.reportOutcomes()).toBe(0);
+  });
+
+  it("cuenta por qué no salió y no reintenta un resultado incierto", async () => {
+    const publish = vi.fn(async (): Promise<never> => {
+      throw new UncertainResultError("Resultado incierto: se cortó");
+    });
+    facebook = { publish };
+    const doubtful = await service.draftPost({ text: "uno", visibility: "PUBLIC", network: "facebook" });
+    const offline = await service.draftPost({ text: "dos", visibility: "PUBLIC" });
+    const b = bot();
+    telegram.updates.push(press(1, `x:${doubtful.id}:${doubtful.payloadHash.slice(0, 16)}`), press(2, `x:${offline.id}:${offline.payloadHash.slice(0, 16)}`));
+    await b.pollOnce();
+    await b.idle();
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(texts("sendMessage").some((t) => t.startsWith("No sé si salió en Facebook"))).toBe(true);
+    expect(texts("sendMessage").some((t) => t.startsWith("Quedó aprobada, pero no salió en LinkedIn: falta conectarla en Ajustes."))).toBe(true);
+    // Sin conectar sigue aprobada, y conectarla después no la dispara sola.
+    expect(await approvalsStore.get(offline.id)).toMatchObject({ status: "approved" });
+    expect(await service.listExecuteRequests()).toEqual([]);
+  });
+
+  it("si Telegram falla al avisar, el resultado se cuenta en la vuelta siguiente", async () => {
+    facebook = { publish: async () => ({ externalId: "9" }) };
+    const action = await service.draftPost({ text: "Hola", visibility: "PUBLIC", network: "facebook" });
+    await service.approve(action.id, { by: "Iván (Telegram)", execute: { channel: "telegram", ref: "555" } });
+    await service.executeRequested(action.id);
+    const working = telegram.fn;
+    telegram.fn = (async () => new Response("{}", { status: 500 })) as typeof fetch;
+    await expect(bot().reportOutcomes()).rejects.toThrow("sendMessage");
+    telegram.fn = working;
+    expect(await bot().reportOutcomes()).toBe(1);
+    expect(await bot().reportOutcomes()).toBe(0);
+  });
+
+  it("un botón viejo, que decía Aprobar, solo aprueba; y WhatsApp conserva ese botón", async () => {
+    const publish = vi.fn(async () => ({ externalId: "9" }));
+    facebook = { publish };
+    const post = await service.draftPost({ text: "viejo", visibility: "PUBLIC", network: "facebook" });
+    const message = await service.draftMessage({ to: "56912345678", text: "Hola" });
+    const b = bot();
+    await b.notifyPending();
+    const messageNotice = telegram.calls.filter((c) => c.method === "sendMessage" && String(c.body.text).includes("WhatsApp")).at(-1);
+    expect(messageNotice?.body.reply_markup).toEqual({
+      inline_keyboard: [
+        [
+          { text: "Aprobar", callback_data: `a:${message.id}:${message.payloadHash.slice(0, 16)}` },
+          { text: "Rechazar", callback_data: `r:${message.id}:${message.payloadHash.slice(0, 16)}` },
+        ],
+      ],
+    });
+    // Ni siquiera un botón armado a mano con `x` envía un WhatsApp.
+    telegram.updates.push(press(1, `a:${post.id}:${post.payloadHash.slice(0, 16)}`), press(2, `x:${message.id}:${message.payloadHash.slice(0, 16)}`));
+    expect(await b.pollOnce()).toEqual(["approved", "approved"]);
+    await b.idle();
+    expect(publish).not.toHaveBeenCalled();
+    expect((await approvalsStore.get(message.id))?.status).toBe("approved");
+    expect(texts("editMessageText").filter((t) => t.includes("Se publica desde el panel o a la hora programada."))).toHaveLength(2);
+  });
+
   it("no muestra el token en los errores", async () => {
     const failing = createTelegramBot({
       config,
       approvalsStore,
       service,
+      executor: createApprovalExecutor({ service, approvalsStore, logger: createLogger({ service: "test", level: "error", write: () => undefined }) }),
       storageDir: dir,
       fetchFn: (async () => {
         throw new Error("connect ECONNREFUSED https://telegram.test/bot123:abc/getUpdates");

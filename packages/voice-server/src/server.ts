@@ -20,7 +20,7 @@ import {
 } from './protocol.js';
 import { SpeechQueue } from './speech.js';
 import { ChunkedTranscriber } from './transcriber.js';
-import type { DeviceApprovals } from './approvals.js';
+import { approvalPrompt, type DeviceApprovals } from './approvals.js';
 import { SILERO_SAMPLE_RATE, type SileroModel } from './silero.js';
 import { EnergyVad, SileroVad, type VadOptions, type VoiceDetector } from './vad.js';
 import { Semaphore } from './limit.js';
@@ -187,6 +187,8 @@ type SocketSession = {
   pendingKey?: string;
   /** Acciones que ya se le dijeron en voz alta. */
   pendingSpoken?: Set<string>;
+  /** Resultados que ya se le dijeron o se le están diciendo. */
+  outcomesSpeaking?: Set<string>;
   /** Respondió al último ping. */
   alive: boolean;
   /** Órdenes al equipo que esperan su `device_result`. */
@@ -590,14 +592,41 @@ export class VoiceServer {
       if (!action || entry.pendingSpoken.has(action.id) || !this.isIdleDevice(entry)) continue;
       const spoken = entry.pendingSpoken;
       spoken.add(action.id);
-      const more = snapshot.count > 1 ? ` Hay ${snapshot.count} esperando.` : '';
       void this.announceTo(
         entry,
         `pending:${action.id}`,
-        `Para aprobar, ${action.summary}.${more} Mantené apretado Aprobar para aprobarla o Rechazar para descartarla.`,
+        approvalPrompt(action, snapshot.count),
       ).then((heard) => {
         if (!heard) spoken.delete(action.id); // Se vuelve a decir en la próxima revisión.
       });
+    }
+  }
+
+  /**
+   * Dice en el equipo donde se aprobó cómo terminó cada acción. Si está ocupado o el
+   * aviso no llegó a sonar, queda para la próxima revisión.
+   */
+  async refreshOutcomes(): Promise<void> {
+    const approvals = this.config.approvals;
+    if (!approvals?.outcomes) return;
+    for (const entry of [...this.sessions.values()]) {
+      if (!entry.registered || !entry.session.authenticated || !this.isIdleDevice(entry)) continue;
+      const speaking = (entry.outcomesSpeaking ??= new Set());
+      try {
+        for (const outcome of await approvals.outcomes(entry.session.deviceId)) {
+          if (speaking.has(outcome.id)) continue;
+          if (!this.sessions.has(entry.ws) || !this.isIdleDevice(entry)) break;
+          speaking.add(outcome.id);
+          this.send(entry.ws, { type: 'pending_result', id: outcome.id, status: outcome.status });
+          if (!(await this.announceTo(entry, `result:${outcome.id}`, outcome.text))) {
+            speaking.delete(outcome.id); // Se vuelve a decir en la próxima revisión.
+            break;
+          }
+          await approvals.reported?.(outcome.id);
+        }
+      } catch (error) {
+        this.logger.error('approval outcomes failed', { error });
+      }
     }
   }
 

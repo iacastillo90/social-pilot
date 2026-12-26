@@ -33,6 +33,7 @@ import {
 import { createInProcessToolProvider } from "@social-pilot/mcp-server";
 
 import type { CvExtractors } from "../cv.js";
+import { createApprovalExecutor } from "../executor.js";
 import { HttpError } from "../http.js";
 import { createLlmClient, type LlmClient } from "../llm.js";
 import type { MediaStore } from "../media.js";
@@ -143,6 +144,9 @@ export function withMediaImages(publisher: PostPublisher, mediaStore: MediaStore
   };
 }
 
+/** Nombre con que la API marca lo que ejecuta (también su programador). */
+export const EXECUTOR_OWNER = "api";
+
 /** Lo que comparten las áreas de la API: dependencias y servicios armados una sola vez. */
 export type ApiContext = ReturnType<typeof createApiContext>;
 
@@ -154,6 +158,7 @@ export function createApiContext(deps: ApiDependencies) {
   // El hub y el servicio se necesitan entre sí: el hub encola y el servicio ejecuta lo aprobado.
   let connectorHub: ConnectorHub | undefined = deps.connectorHub;
   const service = new ActionService({
+    owner: EXECUTOR_OWNER,
     ...(deps.connectorHub || (deps.connectors && deps.credentials)
       ? { executeConnectorCall: (payload: Parameters<ConnectorHub["execute"]>[0]) => requireConnectors().hub.execute(payload) }
       : {}),
@@ -172,6 +177,8 @@ export function createApiContext(deps: ApiDependencies) {
       : {}),
     ...(deps.resolveNetworkPublisher ? { resolveNetworkPublisher: deps.resolveNetworkPublisher } : {}),
   });
+
+  const executor = createApprovalExecutor({ service, approvalsStore: deps.approvalsStore, logger: logger.child({ component: "executor" }) });
 
   if (!connectorHub && deps.connectors && deps.credentials) {
     connectorHub = new ConnectorHub({
@@ -326,6 +333,7 @@ export function createApiContext(deps: ApiDependencies) {
     deps,
     logger,
     service,
+    executor,
     settings,
     researcher,
     personaService,

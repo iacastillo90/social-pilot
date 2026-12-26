@@ -49,6 +49,7 @@ describe("conversación por Telegram", () => {
       config: { token: "123:abc", allowedChatIds: [], allowedUserIds },
       approvalsStore,
       service,
+      executor: { settle: () => Promise.reject(new Error("sin uso")) },
       storageDir: dir,
       fetchFn: telegram.fn,
       baseUrl: "https://telegram.test",

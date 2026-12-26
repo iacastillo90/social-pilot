@@ -11,7 +11,7 @@ const USAGE = `Usage: corepack pnpm run approve <command> [actionId]
 Commands:
   list                 List pending actions
   show <actionId>      Show one action and its payload
-  approve <actionId>   Approve a pending action
+  approve <actionId>   Approve a pending action (does not execute it)
   reject <actionId>    Reject a pending action
 
 Only a human runs this command (or uses the web dashboard). The MCP server never approves actions.`;

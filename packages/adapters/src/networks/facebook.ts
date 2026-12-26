@@ -1,4 +1,4 @@
-import { errorDetail, NetworkApiError, postJson } from "./http.js";
+import { errorDetail, NetworkApiError, postJsonFinal, readFinal, sendFinal } from "./http.js";
 
 export const GRAPH_BASE_URL = "https://graph.facebook.com";
 export const GRAPH_VERSION = "v21.0";
@@ -22,20 +22,22 @@ export function createFacebookPublisher(config: FacebookConfig) {
   return {
     async publish(input: FacebookPostInput): Promise<{ externalId: string; url: string }> {
       if (!input.image) {
-        const res = await postJson<{ id: string }>("Facebook", fetchFn, `${base}/feed`, { message: input.text }, config.pageAccessToken);
+        const res = await postJsonFinal<{ id: string }>("Facebook", fetchFn, `${base}/feed`, { message: input.text }, config.pageAccessToken);
         return { externalId: res.id, url: `https://www.facebook.com/${res.id}` };
       }
       const form = new FormData();
       form.set("caption", input.text);
       form.set("published", "true");
       form.set("source", new Blob([input.image.bytes], { type: input.image.contentType }), "image");
-      const res = await fetchFn(`${base}/photos`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${config.pageAccessToken}` },
-        body: form,
-      });
+      const res = await sendFinal("Facebook", () =>
+        fetchFn(`${base}/photos`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${config.pageAccessToken}` },
+          body: form,
+        }),
+      );
       if (!res.ok) throw new NetworkApiError("Facebook", res.status, await errorDetail(res));
-      const body = (await res.json()) as { id: string; post_id?: string };
+      const body = await readFinal<{ id: string; post_id?: string }>("Facebook", res);
       const id = body.post_id ?? body.id;
       return { externalId: id, url: `https://www.facebook.com/${id}` };
     },

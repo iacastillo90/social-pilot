@@ -144,7 +144,10 @@ async function main(): Promise<void> {
   }, Math.max(1000, config.announceIntervalMs));
   announcer.unref();
   cleanups.push(() => clearInterval(announcer));
-  const pendingWatcher = setInterval(() => void server.refreshPending(), PENDING_POLL_MS);
+  // Primero cómo terminó lo aprobado; después, qué más espera.
+  const refreshQueue = () => void server.refreshOutcomes().then(() => server.refreshPending());
+  cleanups.push(approvalsStore.watch(refreshQueue));
+  const pendingWatcher = setInterval(refreshQueue, PENDING_POLL_MS);
   pendingWatcher.unref();
   cleanups.push(() => clearInterval(pendingWatcher));
   const remindersWatcher = setInterval(() => void server.refreshReminders(), REMINDERS_POLL_MS);

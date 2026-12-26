@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { linkedinDraftPostInputSchema, PENDING_ACTION_STATUSES, POST_NETWORKS, whatsappDraftMessageInputSchema } from "@social-pilot/core";
+import { linkedinDraftPostInputSchema, PENDING_ACTION_STATUSES, POST_NETWORKS, runsOnApproval, whatsappDraftMessageInputSchema } from "@social-pilot/core";
 
 import { HttpError, readJson, send, type Route } from "../http.js";
 import { presentAction } from "../present.js";
@@ -12,6 +12,8 @@ const decisionSchema = z
     reviewer: z.string().min(1).max(100).optional(),
     reason: z.string().min(1).max(200).optional(),
     scheduledFor: z.string().datetime({ offset: true }).optional(),
+    /** Aprobar y ejecutar ya; la respuesta trae cómo quedó. No vale para WhatsApp. */
+    execute: z.literal(true).optional(),
   })
   .strict();
 
@@ -128,6 +130,11 @@ export function actionRoutes(ctx: ApiContext): Route {
       const body = decisionSchema.parse(await readJson(req));
       const by = `${body.reviewer ?? "sin nombre"} (dashboard)`;
       if (verb === "reject" && body.scheduledFor) throw new HttpError(400, "scheduledFor only applies to approve");
+      if (body.execute) {
+        if (verb === "reject" || body.scheduledFor) throw new HttpError(400, "execute only applies to approve without scheduledFor");
+        const target = await deps.approvalsStore.get(id);
+        if (target && !runsOnApproval(target)) throw new HttpError(400, "This type of action is not executed on approval");
+      }
       if (body.scheduledFor && new Date(body.scheduledFor).getTime() > Date.now() + MAX_SCHEDULE_MS) {
         throw new HttpError(400, "scheduledFor must be within 30 days");
       }
@@ -136,9 +143,10 @@ export function actionRoutes(ctx: ApiContext): Route {
         expectedHash: body.payloadHash,
         ...(body.reason ? { reason: body.reason } : {}),
         ...(body.scheduledFor ? { scheduledFor: body.scheduledFor } : {}),
+        ...(body.execute ? { execute: { channel: "dashboard" as const } } : {}),
       };
       const action = verb === "approve" ? await service.approve(id, options) : await service.reject(id, options);
-      send(res, 200, presentAction(action));
+      send(res, 200, presentAction(action.executeRequestedAt ? await ctx.executor.settle(id) : action));
       return true;
     }
 

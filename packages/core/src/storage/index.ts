@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { unwatchFile, watchFile } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -118,6 +119,16 @@ export async function withFileLock<T>(filePath: string, fn: () => Promise<T>): P
   } finally {
     await fs.rm(lockPath, { force: true });
   }
+}
+
+/**
+ * Llama a `onChange` cuando otro proceso (o este) cambia el archivo. Mira la fecha
+ * del archivo en vez de usar inotify, que no llega en todos los volúmenes de Docker.
+ */
+export function watchDataFile(filePath: string, onChange: () => void, intervalMs = 500): () => void {
+  const listener = () => onChange();
+  watchFile(filePath, { interval: intervalMs, persistent: false }, listener);
+  return () => unwatchFile(filePath, listener);
 }
 
 /** Comprueba que la carpeta de datos acepta escrituras durables (para /api/ready). */

@@ -64,6 +64,11 @@ export function linkedinUrl(urn: string | undefined): string | undefined {
   return urn && /^urn:li:(share|ugcPost|activity):[\w-]+$/.test(urn) ? `https://www.linkedin.com/feed/update/${urn}/` : undefined;
 }
 
+function statusLabel(a: Action): string {
+  if (a.uncertain) return "Resultado incierto";
+  return isConnectorCall(a) && a.status === "executed" ? "Ejecutada" : STATUS[a.status].label;
+}
+
 /** Enlace a lo publicado: LinkedIn por URN; Facebook por la URL que devolvió su API. */
 export function publishedUrl(a: Action): string | undefined {
   if (isConnectorCall(a)) return undefined;
@@ -206,7 +211,7 @@ export function CalendarView({ config, toast }: { config: AppConfig | null; toas
               return (
                 <li key={a.id}>
                   <div className="h-head">
-                    <Pill tone={STATUS[a.status].tone}>{isConnectorCall(a) && a.status === "executed" ? "Ejecutada" : STATUS[a.status].label}</Pill>
+                    <Pill tone={a.uncertain ? "warn" : STATUS[a.status].tone}>{statusLabel(a)}</Pill>
                     <Pill tone="mute">{targetLabel(a)}</Pill>
                     <small className="muted">{formatDate(a.executedAt ?? a.rejectedAt ?? a.createdAt)}</small>
                     {a.status === "executed" && !isConnectorCall(a) && (

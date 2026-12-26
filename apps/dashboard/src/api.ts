@@ -46,9 +46,13 @@ export type Action = {
   editedAt?: string;
   editedBy?: string;
   scheduledFor?: string;
+  /** Pidió aprobar y ejecutar; mientras siga así, está por salir. */
+  executeRequestedAt?: string;
   executedAt?: string;
   result?: { postUrn?: string; externalId?: string; url?: string; text?: string } | null;
   error?: string;
+  /** Falló sin saber si llegó a salir. */
+  uncertain?: boolean;
 };
 
 /** Permiso de una herramienta de un conector: la usa sola, pasa por la cola o no la ve. */
@@ -228,6 +232,8 @@ export class ApiError extends Error {
  * a un mensaje que el cliente entienda y que diga qué hacer.
  */
 const ERRORS: [RegExp, string][] = [
+  [/^Resultado incierto/i, "No sabemos si llegó a salir. Revisa en la red o en el conector antes de pedirla de nuevo: no se reintenta sola."],
+  [/request is too old/i, "El servidor no estaba disponible cuando la aprobaste. Sigue aprobada: puedes ejecutarla ahora."],
   [/quota (reached|limit)/i, "Llegaste al límite diario de este tipo de acción. Podrás seguir mañana o subir el límite en la configuración."],
   [/has expired/i, "Esta publicación venció sin decidirse. Pídele al asistente que la vuelva a proponer."],
   [/hash does not match|integrity check failed/i, "El texto cambió después de que lo revisaste. Vuelve a leerlo antes de decidir."],
@@ -335,6 +341,18 @@ export const api = {
         ...(scheduledFor ? { scheduledFor } : {}),
       }),
     }),
+  /**
+   * Aprobar y ejecutar en un solo pedido: si se corta la conexión, el servidor la
+   * termina igual, una sola vez. Lanza con el motivo si no salió. No vale para WhatsApp.
+   */
+  approveAndRun: async (a: Action, reviewer?: string) => {
+    const done = await request<Action>(`/actions/${a.id}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ payloadHash: a.payloadHash, execute: true, ...(reviewer ? { reviewer } : {}) }),
+    });
+    if (done.status !== "executed") throw new Error(humanError(done.error ?? "No se pudo ejecutar."));
+    return done;
+  },
   unschedule: (a: Action) => request<Action>(`/actions/${a.id}/unschedule`, { method: "POST", body: "{}" }),
   reject: (a: Action, reviewer?: string, reason?: string) =>
     request<Action>(`/actions/${a.id}/reject`, {
