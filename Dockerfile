@@ -83,8 +83,18 @@ COPY packages/api/package.json packages/api/
 COPY packages/voice-backend/package.json packages/voice-backend/
 COPY packages/voice-server/package.json packages/voice-server/
 COPY apps/dashboard/package.json apps/dashboard/
+# VOICE_PARAKEET=0 (default) instala sin dependencias opcionales: deja afuera sherpa-onnx-node
+# y su binario con ONNX Runtime (unos 35 MB), que solo usa STT_ENGINE=parakeet. Con 1 entran
+# (ver "Transcripción con Parakeet en Docker" en docs/DEPLOY.md). Lo único más que se va con 0
+# es supports-color, opcional de debug, que sin él solo no colorea.
+ARG VOICE_PARAKEET=0
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile --prod --filter "./packages/**"
+    case "${VOICE_PARAKEET}" in \
+      0) optional="--no-optional" ;; \
+      1) optional="" ;; \
+      *) echo "VOICE_PARAKEET inválido: '${VOICE_PARAKEET}'. Valores posibles: 0, 1." >&2; exit 1 ;; \
+    esac \
+ && pnpm install --frozen-lockfile --prod --filter "./packages/**" ${optional}
 
 FROM ${NODE_ALPINE_IMAGE} AS backend
 LABEL org.opencontainers.image.title="social-pilot-backend" \

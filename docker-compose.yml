@@ -75,6 +75,14 @@ services:
     ports:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:9001:9001"
+    # La imagen trae el cliente `mc` en /usr/bin (Dockerfile.release del repo de MinIO en este mismo
+    # tag) y este es el chequeo que usa el docker-compose de ejemplo de ese repo, en el mismo tag.
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
     restart: unless-stopped
 
   freellmapi:
@@ -238,6 +246,9 @@ services:
         # elige solo según el modelo; WHISPER_MODEL_SHA1 es únicamente para reemplazarlo.
         WHISPER_MODEL: ${WHISPER_MODEL:-base}
         WHISPER_MODEL_SHA1: ${WHISPER_MODEL_SHA1:-}
+        # 1 agrega sherpa-onnx-node para STT_ENGINE=parakeet (unos 35 MB más); el modelo se
+        # monta aparte. Ver "Transcripción con Parakeet en Docker" en docs/DEPLOY.md.
+        VOICE_PARAKEET: ${VOICE_PARAKEET:-0}
     profiles: ["voice"]
     # whisper-cli (respaldo) escribe el audio de cada frase en /tmp.
     tmpfs:
