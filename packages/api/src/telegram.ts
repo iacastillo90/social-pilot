@@ -17,6 +17,7 @@ import {
 
 import type { ApprovalExecutor } from "./executor.js";
 import { formatPairingCode, PairingLimitError, PAIRING_CODE_TTL_MS, type TelegramAccessStore } from "./telegram-access.js";
+import { decodeWithFfmpeg, VOICE_NOTE_MAX_BYTES, VOICE_NOTE_MAX_SECONDS, VOICE_SAMPLE_RATE, type TelegramVoiceDeps } from "./telegram-voice.js";
 
 /**
  * Bot de Telegram: aprobaciones y conversación.
@@ -111,6 +112,7 @@ type TelegramUpdate = {
     from?: TelegramUser;
     chat: { id: number; type?: string };
     text?: string;
+    voice?: { file_id: string; duration?: number; mime_type?: string; file_size?: number };
   };
 };
 
@@ -124,6 +126,8 @@ export type TelegramChatDeps = {
   access: TelegramAccessStore;
   /** Si hay un LLM configurado (Ajustes > Asistente). */
   ready?: (() => Promise<boolean>) | undefined;
+  /** Notas de voz: sin esto el bot contesta que solo lee texto. */
+  voice?: TelegramVoiceDeps | undefined;
 };
 
 export type TelegramDeps = {
@@ -470,6 +474,7 @@ export function createTelegramBot(deps: TelegramDeps) {
       }
     }
 
+    if (message.voice && !message.text) return handleVoice(chatId, message.voice);
     const text = message.text?.trim();
     if (!text) {
       await send(chatId, "Por ahora solo leo mensajes de texto.");
@@ -496,6 +501,57 @@ export function createTelegramBot(deps: TelegramDeps) {
       return "busy";
     }
     return "queued";
+  }
+
+  /**
+   * Nota de voz de una persona emparejada: se descarga, se pasa a texto y se
+   * contesta como si la hubiera escrito. Antes de responder se le muestra lo que
+   * se entendió, para que pueda corregirlo.
+   */
+  async function handleVoice(chatId: string, voice: NonNullable<TelegramMessage["voice"]>): Promise<string> {
+    const stt = deps.chat?.voice;
+    if (!stt) {
+      await send(chatId, "Por ahora solo leo mensajes de texto.");
+      return "unsupported";
+    }
+    if ((voice.duration ?? 0) > VOICE_NOTE_MAX_SECONDS || (voice.file_size ?? 0) > VOICE_NOTE_MAX_BYTES) {
+      await send(chatId, `La nota es muy larga: mandame hasta ${VOICE_NOTE_MAX_SECONDS / 60} minutos.`);
+      return "too_long";
+    }
+    const work = async () => {
+      const text = (await transcribeVoice(voice.file_id, stt)).trim().slice(0, MAX_INPUT_CHARS);
+      if (!text) {
+        await send(chatId, "No entendí la nota de voz. ¿Me la repetís o me lo escribís?");
+        return;
+      }
+      await send(chatId, `Escuché: «${text}»`);
+      await converse(chatId, { text });
+    };
+    if (!enqueue(chatId, work)) {
+      await send(chatId, "Dame un momento: todavía estoy respondiendo lo anterior.");
+      return "busy";
+    }
+    return "queued_voice";
+  }
+
+  async function transcribeVoice(fileId: string, stt: TelegramVoiceDeps): Promise<string> {
+    const file = await call<{ file_path?: string; file_size?: number }>("getFile", { file_id: fileId }, controller.signal);
+    if (!file.file_path || !/^[\w./-]{1,200}$/.test(file.file_path) || file.file_path.includes("..")) {
+      throw new TelegramApiError("Telegram getFile: ruta de archivo inválida");
+    }
+    if ((file.file_size ?? 0) > VOICE_NOTE_MAX_BYTES) throw new TelegramApiError("Telegram getFile: la nota es muy grande");
+    const fileBase = `${(deps.baseUrl ?? TELEGRAM_BASE_URL).replace(/\/+$/, "")}/file/bot${deps.config.token}`;
+    let response: Response;
+    try {
+      response = await fetchFn(`${fileBase}/${file.file_path}`, { signal: controller.signal });
+    } catch {
+      throw new TelegramApiError("Telegram: no se pudo descargar la nota de voz");
+    }
+    if (!response.ok) throw new TelegramApiError(`Telegram: no se pudo descargar la nota de voz (${response.status})`);
+    const audio = Buffer.from(await response.arrayBuffer());
+    if (audio.length > VOICE_NOTE_MAX_BYTES) throw new TelegramApiError("Telegram: la nota es muy grande");
+    const pcm = await (stt.decode ?? decodeWithFfmpeg)(audio, controller.signal);
+    return stt.transcribe(pcm, VOICE_SAMPLE_RATE, controller.signal);
   }
 
   /** Botones Sí y No de una confirmación del asistente. */

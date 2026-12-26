@@ -133,4 +133,5 @@ export * from "./voice.js";
 export * from "./executor.js";
 export * from "./telegram.js";
 export * from "./telegram-access.js";
+export * from "./telegram-voice.js";
 export * from "./token-expiry.js";
