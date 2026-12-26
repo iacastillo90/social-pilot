@@ -32,6 +32,12 @@ describe("resolveDashboardAuth", () => {
     await expect(fs.readdir(dir)).resolves.toEqual([]);
   });
 
+  it("refuses a short DASHBOARD_TOKEN in production, where it could be guessed", async () => {
+    await expect(resolveDashboardAuth({ DASHBOARD_TOKEN: "1234", NODE_ENV: "production" }, dir)).rejects.toThrow(/DASHBOARD_TOKEN.*16/);
+    await expect(resolveDashboardAuth({ DASHBOARD_TOKEN: "1234" }, dir)).resolves.toMatchObject({ mode: "token", source: "env" });
+    await expect(resolveDashboardAuth({ DASHBOARD_TOKEN: "from-env-0123456789", NODE_ENV: "production" }, dir)).resolves.toMatchObject({ source: "env" });
+  });
+
   it("allows disabling auth explicitly, but never in production", async () => {
     await expect(resolveDashboardAuth({ DASHBOARD_AUTH: "off" }, dir)).resolves.toEqual({ mode: "disabled" });
     await expect(resolveDashboardAuth({ DASHBOARD_AUTH: "off", NODE_ENV: "production" }, dir)).rejects.toThrow(

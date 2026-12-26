@@ -189,5 +189,13 @@ describe("MCP HTTP server", () => {
       expect((await resolveMcpHttpAuth({ MCP_HTTP_AUTH: "off" }, tempDir)).token).toBeUndefined();
       await expect(resolveMcpHttpAuth({ MCP_HTTP_AUTH: "off", NODE_ENV: "production" }, tempDir)).rejects.toThrow();
     });
+
+    it("refuses a short MCP_HTTP_TOKEN in production", async () => {
+      await expect(resolveMcpHttpAuth({ MCP_HTTP_TOKEN: "abc", NODE_ENV: "production" }, tempDir)).rejects.toThrow(/MCP_HTTP_TOKEN.*16/);
+      await expect(resolveMcpHttpAuth({ MCP_HTTP_TOKEN: "abc" }, tempDir)).resolves.toMatchObject({ token: "abc" });
+      await expect(resolveMcpHttpAuth({ MCP_HTTP_TOKEN: "mcp-token-0123456789", NODE_ENV: "production" }, tempDir)).resolves.toMatchObject({
+        token: "mcp-token-0123456789",
+      });
+    });
   });
 });
