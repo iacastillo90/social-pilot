@@ -9,7 +9,7 @@
 ARG NODE_ALPINE_IMAGE=node:24.24.0-alpine3.25
 ARG NODE_DEBIAN_IMAGE=node:24.24.0-bookworm-slim
 ARG DEBIAN_IMAGE=debian:12.15-slim
-ARG NGINX_IMAGE=nginx:1.29.8-alpine
+ARG NGINX_IMAGE=nginx:1.30.9-alpine
 
 FROM ${NODE_ALPINE_IMAGE} AS build
 WORKDIR /app

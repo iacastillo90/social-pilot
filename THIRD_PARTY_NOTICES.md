@@ -162,3 +162,8 @@ Copyright (c) 2025 xinnan-tech). Se cita por cortesía.
 ## Evaluado y no adoptado (no se distribuye)
 
 - smart-turn (código): BSD-2-Clause, Copyright (c) 2024–2025, Daily.
+
+## Herramientas de la CI
+
+Trivy y `aquasecurity/trivy-action` (Apache-2.0, Copyright Aqua Security Software Ltd.) se usan solo en la CI para
+revisar las imágenes y generar su SBOM. No se distribuyen ni entran en ninguna imagen.

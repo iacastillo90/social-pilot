@@ -208,3 +208,12 @@ no se revisaron: no se pudo bajar nada de Hugging Face desde este entorno. No se
 | `htmlparser2` | 12.0.0 (forzado con `overrides` en `pnpm-workspace.yaml`) | MIT | `linkedom` pide la 10, que trae `domutils` 3 con avisos altos (GHSA-67qx-9g9r-35qr y otros); la 12 usa `domutils` 4.1.2 sin avisos | — |
 
 Si Readability no encuentra un artículo claro (menos de 200 caracteres), sigue el corte propio de antes.
+
+## Revisión de imágenes en la CI (fase 7)
+
+| Herramienta | Versión | Licencia | Para qué | Descartado |
+|---|---|---|---|---|
+| Trivy (`aquasecurity/trivy`, binario que instala la acción) | v0.70.0 | Apache-2.0 | Revisar las imágenes `backend`, `web` y `voice` en la CI (frena solo con CRÍTICOS que tienen arreglo) y generar su SBOM CycloneDX | Grype (Apache-2.0): equivalente, pero Trivy ya genera el SBOM en el mismo paso |
+| `aquasecurity/trivy-action` | v0.36.0, fijada por commit `ed142fd` | Apache-2.0 | Correr Trivy en GitHub Actions con caché de su base de datos | — |
+
+Solo se usan en la CI: no se copia código ni entran en ninguna imagen.
