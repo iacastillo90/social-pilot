@@ -138,6 +138,21 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+## Transcripción opcional con Parakeet (`STT_ENGINE=parakeet`)
+
+No va en la imagen `voice` ni en el repo: se usa solo si se elige ese motor.
+
+- `sherpa-onnx-node` 2.0.4 (y su binario `sherpa-onnx-linux-x64` u otro según la plataforma), licencia Apache-2.0
+  (campo `license` de ambos paquetes), de los autores de k2-fsa/sherpa-onnx (las cabeceras de su código dicen
+  Copyright Xiaomi Corporation; no se revisó un archivo NOTICE). Dependencia **opcional** de
+  `@social-pilot/voice-backend`; se carga con `import()` solo con `STT_ENGINE=parakeet`. El binario trae
+  `libonnxruntime.so` (ONNX Runtime, MIT, Copyright (c) Microsoft Corporation), sin su `ThirdPartyNotices.txt`.
+- Modelo **Parakeet TDT 0.6B v3** (`nvidia/parakeet-tdt-0.6b-v3`), de NVIDIA, licencia CC-BY-4.0
+  (<https://creativecommons.org/licenses/by/4.0/>). Se usa la conversión a ONNX int8 de sherpa-onnx
+  (`sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8`). Atribución: «Parakeet TDT 0.6B v3, de NVIDIA, bajo CC-BY-4.0;
+  convertido a ONNX por el proyecto sherpa-onnx». Quien distribuya el modelo debe mantener este crédito y el enlace a
+  la licencia, e indicar si lo modificó.
+
 ## Lectura de páginas
 
 @mozilla/readability 0.6.0, Apache-2.0, Copyright (c) 2010 Arc90 Inc y Mozilla. linkedom 0.18.15, ISC, Copyright (c)

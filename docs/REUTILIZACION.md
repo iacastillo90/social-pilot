@@ -225,3 +225,20 @@ Las expectativas nuevas de `scripts/eval-lib.ts` toman ideas, no código, de
 como su `not-icontains`), chequeos deterministas antes que un juez LLM (largo, formato, cantidad de preguntas) y un
 resumen del informe por tipo de caso. La forma de los escenarios sigue siendo la de `qa/scenarios` de OpenClaw (MIT).
 No se agrega dependencia y no se copió código; la licencia de promptfoo no se volvió a revisar hoy.
+
+## Fase 7: transcripción opcional con Parakeet (26-12-2026)
+
+| Pieza | Versión | Licencia | Para qué | Cómo entra |
+|---|---|---|---|---|
+| `sherpa-onnx-node` (k2-fsa/sherpa-onnx) | 2.0.4 | Apache-2.0 | Reconocedor offline NeMo transducer en el mismo proceso de Node | Dependencia opcional de `@social-pilot/voice-backend`, cargada con `import()` solo con `STT_ENGINE=parakeet` |
+| Parakeet TDT 0.6B v3 (NVIDIA), ONNX int8 de sherpa-onnx | `sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8` | CC-BY-4.0 (pesos; pide crédito a NVIDIA, nombre del modelo y enlace a la licencia) | Transcripción multilingüe, con español | Fuera del repo y de la imagen; se indica con `STT_MODEL_DIR` |
+
+- **Fuente del modelo:** release `asr-models` de <https://github.com/k2-fsa/sherpa-onnx> (Hugging Face estaba bloqueado
+  en este entorno). Original: `nvidia/parakeet-tdt-0.6b-v3`.
+- **Código:** `packages/voice-backend/src/stt/sherpa-parakeet.ts` es propio; usa la API pública de `sherpa-onnx-node`
+  (`OfflineRecognizer.createAsync`, `createStream`, `decodeAsync`). No se copia código.
+- **Whisper sigue por defecto.** Parakeet se elige con `STT_ENGINE=parakeet`; la imagen `voice` no trae el modelo.
+- **Solo para medir:** `scripts/bench-stt.ts --engines sherpa-whisper` usa Whisper base en sherpa-onnx (release
+  `asr-models`, MIT por OpenAI) para comparar en el mismo motor. El proyecto sigue usando whisper.cpp.
+- **Riesgo:** el binario de `sherpa-onnx-linux-x64` pesa unos 35 MB y pnpm instala las dependencias opcionales por
+  defecto. Quien no quiera bajarlo puede instalar con `--no-optional`.

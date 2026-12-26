@@ -33,6 +33,9 @@ describe("pnpm doctor", () => {
     expect(levels({ CALDAV_URL: "https://dav.example.com/" })).toContain("error Calendario");
     expect(levels({ ASSISTANT_DIALECT: "klingon" })).toContain("aviso Asistente");
     expect(levels({ TTS_ENGINE: "speech-server" })).toContain("error Voz");
+    expect(levels({ STT_ENGINE: "vosk" })).toContain("error Voz");
+    expect(levels({ STT_ENGINE: "parakeet" })).toContain("error Voz");
+    expect(levels({ STT_ENGINE: "parakeet", STT_MODEL_DIR: "/modelos/parakeet" })).not.toContain("error Voz");
     expect(levels({ NODE_ENV: "production", EMAIL_ALLOW_INSECURE: "true" })).toContain("error Correo");
   });
 });
