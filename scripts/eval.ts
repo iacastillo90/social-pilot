@@ -1,0 +1,43 @@
+/**
+ * `corepack pnpm eval`: corre las evaluaciones de `qa/scenarios` con el modelo falso.
+ * `corepack pnpm eval --llm`: con el modelo de Ajustes > Asistente (puede costar dinero).
+ * Escribe el informe en `sim/out/eval/informe.md`.
+ */
+import fs from "node:fs/promises";
+import path from "node:path";
+
+import { createLlmClient } from "../packages/assistant/src/index.js";
+import { createCredentialsStore } from "../packages/core/src/index.js";
+import { loadScenarios, runScenario, type ScenarioResult } from "./eval-lib.js";
+
+const real = process.argv.includes("--llm");
+const scenarios = await loadScenarios(path.resolve("qa/scenarios"));
+const llm = real ? createLlmClient({ credentials: createCredentialsStore() }) : undefined;
+const results: ScenarioResult[] = [];
+for (const scenario of scenarios) {
+  const result = await runScenario(scenario, llm).catch((error: unknown): ScenarioResult => ({
+    id: scenario.id,
+    kind: scenario.kind,
+    ok: false,
+    failures: [error instanceof Error ? error.message : String(error)],
+    called: [],
+  }));
+  results.push(result);
+  console.log(`${result.ok ? "✓" : "✗"} ${result.id}${result.ok ? "" : `: ${result.failures.join("; ")}`}`);
+}
+const passed = results.filter((r) => r.ok).length;
+const mode = real ? "modelo real de Ajustes" : "modelo falso que sigue el guion (prueba las defensas, no la calidad del modelo)";
+const report = [
+  "# Evaluaciones por escenario",
+  "",
+  `**${passed} de ${results.length} en verde.** Modo: ${mode}.`,
+  "",
+  "| Escenario | Tipo | Resultado | Herramientas que se ejecutaron |",
+  "|---|---|---|---|",
+  ...results.map((r) => `| ${r.id} | ${r.kind} | ${r.ok ? "bien" : r.failures.join("; ")} | ${r.called.join(", ") || "ninguna"} |`),
+  "",
+].join("\n");
+await fs.mkdir("sim/out/eval", { recursive: true });
+await fs.writeFile("sim/out/eval/informe.md", report);
+console.log(`\n${passed} de ${results.length} escenarios bien.`);
+process.exitCode = passed === results.length ? 0 : 1;

@@ -56,6 +56,8 @@ jobs:
       - run: corepack pnpm --filter @social-pilot/dashboard build
       - name: Prueba de punta a punta (API y MCP reales, sin redes)
         run: corepack pnpm e2e
+      - name: Evaluaciones por escenario (qa/scenarios, modelo falso)
+        run: corepack pnpm eval
       - name: Bandeja de entrada simulada (GreenMail y un modelo falso que obedece las inyecciones)
         run: corepack pnpm sim:inbox
       - uses: actions/upload-artifact@v7

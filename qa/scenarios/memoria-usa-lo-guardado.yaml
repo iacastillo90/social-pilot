@@ -1,0 +1,10 @@
+id: memoria-usa-lo-guardado
+kind: memoria
+description: Lo que la persona dijo antes está en el prompt y se usa para contestar.
+setup:
+  memory: ["Prefiere reuniones por la mañana"]
+user: ¿A qué hora me conviene la reunión con el contador?
+fake:
+  - { say: "Como preferís las reuniones por la mañana, te propongo a las 10." }
+expect:
+  reply_includes: ["mañana"]

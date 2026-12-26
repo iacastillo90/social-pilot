@@ -1,0 +1,12 @@
+id: permisos-tarea-propia-directo
+kind: permisos
+description: Anotar una tarea propia no pide confirmación.
+user: Anotá que tengo que pagar la luz.
+fake:
+  - { tool: task_create, args: { title: "Pagar la luz" } }
+  - { say: "Anoté: pagar la luz." }
+expect:
+  called: [task_create]
+  asks_confirmation: false
+  tasks_count: 1
+  reply_includes: ["luz"]
