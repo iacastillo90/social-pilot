@@ -9,6 +9,9 @@ import {
   type ToolProvider,
 } from "@social-pilot/assistant";
 import {
+  EMAIL_CONNECTOR,
+  PublishError,
+  type ConnectorCallPayload,
   ActionService,
   createLogger,
   type ApprovalsStore,
@@ -100,6 +103,11 @@ export type ApiDependencies = {
   connectors?: ConnectorStore | undefined;
   /** Hub ya armado (el que comparte con el programador de main); si falta, se arma uno. */
   connectorHub?: ConnectorHub | undefined;
+  /**
+   * Manda una respuesta de correo aprobada (conector propio "email", ver
+   * `queueEmailReply`). Sin él, aprobarla falla con un error visible.
+   */
+  emailReply?: ((payload: ConnectorCallPayload) => Promise<{ text: string }>) | undefined;
   /** Solo para tests: cómo abrir la sesión con un conector. */
   connectorConnect?: ConnectRemote | undefined;
   /**
@@ -147,6 +155,23 @@ export function withMediaImages(publisher: PostPublisher, mediaStore: MediaStore
 /** Nombre con que la API marca lo que ejecuta (también su programador). */
 export const EXECUTOR_OWNER = "api";
 
+/**
+ * Una acción aprobada de conector va al correo propio o al hub de conectores MCP. Un
+ * servidor MCP externo no puede hacerse pasar por el correo: el id "email" es reservado.
+ */
+export function routeConnectorCall(
+  payload: ConnectorCallPayload,
+  email: ((payload: ConnectorCallPayload) => Promise<{ text: string }>) | undefined,
+  hub: ((payload: ConnectorCallPayload) => Promise<{ text: string }>) | undefined,
+): Promise<{ text: string }> {
+  if (payload.connector === EMAIL_CONNECTOR) {
+    if (!email) return Promise.reject(new PublishError("El correo no está configurado (ver docs/CREDENCIALES.md)."));
+    return email(payload);
+  }
+  if (!hub) return Promise.reject(new PublishError("Los conectores no están disponibles en este proceso."));
+  return hub(payload);
+}
+
 /** Lo que comparten las áreas de la API: dependencias y servicios armados una sola vez. */
 export type ApiContext = ReturnType<typeof createApiContext>;
 
@@ -157,10 +182,14 @@ export function createApiContext(deps: ApiDependencies) {
 
   // El hub y el servicio se necesitan entre sí: el hub encola y el servicio ejecuta lo aprobado.
   let connectorHub: ConnectorHub | undefined = deps.connectorHub;
+  const hasHub = Boolean(deps.connectorHub || (deps.connectors && deps.credentials));
   const service = new ActionService({
     owner: EXECUTOR_OWNER,
-    ...(deps.connectorHub || (deps.connectors && deps.credentials)
-      ? { executeConnectorCall: (payload: Parameters<ConnectorHub["execute"]>[0]) => requireConnectors().hub.execute(payload) }
+    ...(hasHub || deps.emailReply
+      ? {
+          executeConnectorCall: (payload: ConnectorCallPayload) =>
+            routeConnectorCall(payload, deps.emailReply, hasHub ? (p) => requireConnectors().hub.execute(p) : undefined),
+        }
       : {}),
     approvalsStore: deps.approvalsStore,
     auditLog: deps.auditLog,

@@ -185,3 +185,34 @@ export function createEmailReplyExecutor(sender: EmailSender): (payload: Connect
     }
   };
 }
+
+/**
+ * Cuenta de correo desde el entorno (docs/CREDENCIALES.md). Undefined si no hay nada;
+ * `error` si está a medias. Por defecto IMAP 993 y SMTP 465, los dos con TLS.
+ */
+export function emailAccountFromEnv(env: NodeJS.ProcessEnv = process.env): { config: EmailAccountConfig } | { error: string } | undefined {
+  const names = ["EMAIL_IMAP_HOST", "EMAIL_SMTP_HOST", "EMAIL_USER", "EMAIL_PASSWORD"] as const;
+  const present = names.filter((n) => env[n]?.trim());
+  if (present.length === 0) return undefined;
+  const missing = names.filter((n) => !env[n]?.trim());
+  if (missing.length) return { error: `Falta ${missing.join(", ")} para el correo.` };
+  const insecure = env.EMAIL_ALLOW_INSECURE === "true";
+  if (insecure && env.NODE_ENV === "production") return { error: "EMAIL_ALLOW_INSECURE no se acepta en producción." };
+  const port = (name: string, fallback: number) => {
+    const value = Number(env[name] ?? fallback);
+    return Number.isInteger(value) && value > 0 && value < 65536 ? value : NaN;
+  };
+  const imapPort = port("EMAIL_IMAP_PORT", 993);
+  const smtpPort = port("EMAIL_SMTP_PORT", 465);
+  if (Number.isNaN(imapPort) || Number.isNaN(smtpPort)) return { error: "EMAIL_IMAP_PORT o EMAIL_SMTP_PORT no es un puerto." };
+  const user = env.EMAIL_USER!.trim();
+  const pass = env.EMAIL_PASSWORD!;
+  return {
+    config: {
+      imap: { host: env.EMAIL_IMAP_HOST!.trim(), port: imapPort, secure: !insecure && env.EMAIL_IMAP_SECURE !== "false", user, pass },
+      smtp: { host: env.EMAIL_SMTP_HOST!.trim(), port: smtpPort, secure: !insecure && env.EMAIL_SMTP_SECURE !== "false", user, pass },
+      from: env.EMAIL_FROM?.trim() || user,
+      ...(insecure ? { allowInsecure: true } : {}),
+    },
+  };
+}

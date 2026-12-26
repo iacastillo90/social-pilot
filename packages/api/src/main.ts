@@ -1,5 +1,12 @@
 #!/usr/bin/env node
-import { createNetworkPublisherResolver, createPublisherResolver } from "@social-pilot/adapters";
+import {
+  createEmailReplyExecutor,
+  createImapSource,
+  createNetworkPublisherResolver,
+  createPublisherResolver,
+  createSmtpSender,
+  emailAccountFromEnv,
+} from "@social-pilot/adapters";
 import {
   ActionService,
   checkSecretKey,
@@ -18,6 +25,7 @@ import {
   createSkillStore,
   createLogger,
   createQuotaStore,
+  InboxStore,
   loadConfig,
   parseLogLevel,
   startPeriodic,
@@ -28,6 +36,7 @@ import { ConnectorHub, ConversationRepository } from "@social-pilot/assistant";
 import { createTokenExpiryCheck } from "./token-expiry.js";
 import { describeDashboardAuth, resolveDashboardAuth } from "./auth.js";
 import {
+  routeConnectorCall,
   createApiServer,
   createMediaAccess,
   createMediaStore,
@@ -76,6 +85,12 @@ const planner = createPlanner({ storageDir: config.storageDir, timeZone: config.
 // Conectores MCP externos: un solo hub para el chat, la cola y el programador.
 const connectors = createConnectorStore({ storageDir: config.storageDir });
 const connectorHub: ConnectorHub = new ConnectorHub({ store: connectors, credentials, queue: (input) => scheduler.queueConnectorCall(input) });
+// Correo (opcional): la bandeja lo lee en cada vuelta del programador y las respuestas aprobadas salen por SMTP.
+const emailAccount = emailAccountFromEnv(process.env);
+const emailConfig = emailAccount && "config" in emailAccount ? emailAccount.config : undefined;
+const emailReply = emailConfig ? createEmailReplyExecutor(createSmtpSender(emailConfig)) : undefined;
+if (emailAccount && "error" in emailAccount) logger.error("email disabled", { error: emailAccount.error });
+const inbox = new InboxStore(config.storageDir, { retentionDays: Number(process.env.INBOX_RETENTION_DAYS ?? 30) });
 // Telegram: con el token solo, conversa con cuentas emparejadas; con las dos listas, también aprueba.
 const telegramConfig = telegramConfigFromEnv(process.env);
 const telegramAccess = createTelegramAccessStore({ storageDir: config.storageDir });
@@ -91,6 +106,7 @@ const server = createApiServer({
   ...stores,
   connectors,
   connectorHub,
+  ...(emailReply ? { emailReply } : {}),
   mediaStore,
   profileStore,
   personaStore,
@@ -149,7 +165,7 @@ const scheduler: ActionService = new ActionService({
     return publisher ? withMediaImages(publisher, mediaStore) : undefined;
   },
   resolveNetworkPublisher,
-  executeConnectorCall: (payload) => connectorHub.execute(payload),
+  executeConnectorCall: (payload) => routeConnectorCall(payload, emailReply, (p) => connectorHub.execute(p)),
 });
 
 const recoverInterrupted = async () => {
@@ -181,6 +197,23 @@ const periodic = startPeriodic(
       },
     },
     { name: "interrupted-posts", run: recoverInterrupted },
+    ...(emailConfig
+      ? [
+          {
+            // Correo nuevo a la bandeja; todo lo que trae es contenido externo, nunca una orden.
+            name: "inbox-email",
+            run: async () => {
+              const source = createImapSource(emailConfig);
+              const batch = await source.fetchNew(await inbox.cursor("email"));
+              const result = await inbox.ingest(batch.messages);
+              await inbox.setCursor("email", batch.cursor);
+              await inbox.purge();
+              if (result.added.length) logger.info("inbox: new email", { count: result.added.length });
+              if (result.rejected.length) logger.warn("inbox: email rejected", { count: result.rejected.length });
+            },
+          },
+        ]
+      : []),
     {
       // Rutinas cuyo minuto llegó, tareas en segundo plano y la revisión periódica.
       name: "routines",
