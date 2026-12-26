@@ -133,6 +133,30 @@ describe("VoiceServer: órdenes frecuentes sin LLM y frase de espera", () => {
     client.close();
   });
 
+  it("'para' mientras habla: se corta con la interrupción de siempre y no se llama al modelo otra vez", async () => {
+    const heard = ["cuéntame un cuento", "para"];
+    const respond = vi.fn(async () => "Había una vez un cuento muy largo.");
+    await start("", {
+      respond,
+      processAudio: async () => heard.shift() ?? "",
+      // Cinco segundos de audio: sigue sonando cuando la persona habla encima.
+      speak: async (_text, _session, { onChunk }) => onChunk({ pcm: Buffer.alloc(TTS_RATE * 2 * 5, 1), sampleRate: TTS_RATE }),
+    });
+    const client = await device();
+    pushToTalk(client);
+    await client.until("audio_start");
+    pushToTalk(client);
+    const after = await client.until("transcription");
+    expect(after.map((m) => m.type)).toContain("audio_stop");
+    expect(after.at(-1)?.text).toBe("para");
+    const rest = await client.until("state");
+    client.send({ type: "ping" });
+    rest.push(...(await client.until("pong")));
+    expect(rest.some((m) => m.type === "response_text" || m.type === "audio_start")).toBe(false);
+    expect(respond).toHaveBeenCalledOnce();
+    client.close();
+  });
+
   it.each([
     ["apagado", "¿Qué hora es?", { quickIntents: undefined }],
     ["una frase dudosa", "para qué sirve el volumen", {}],
