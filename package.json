@@ -15,6 +15,8 @@
     "test:coverage": "vitest run --coverage",
     "verify": "corepack pnpm typecheck && corepack pnpm lint && corepack pnpm test",
     "e2e": "node scripts/e2e.mjs",
+    "sim:device": "tsx sim/device/run.ts",
+    "sim:qemu": "tsx sim/qemu/run.ts",
     "approve": "tsx scripts/approve.ts",
     "seed:demo": "tsx --tsconfig tsconfig.typecheck.json packages/api/src/seed-demo.ts",
     "dev:api": "pnpm build && node packages/api/dist/main.js",

@@ -21,6 +21,7 @@
 
 #include "audio.h"
 #include "config_store.h"
+#include "conv.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -54,16 +55,8 @@ static QueueHandle_t s_events;
 static sp_config_t s_cfg;
 static char s_device_id[16];
 
-/* Solo los toca la tarea principal. */
-static bool s_authed;
-static bool s_auth_failed;
-static bool s_active;          /* conversación abierta: el micrófono transmite */
-static bool s_confirm_pending;
-static sp_state_t s_server_state = SP_STATE_IDLE;
-static char s_pending_id[64];   /* acción de la cola que el botón aprueba (vacío: ninguna) */
-static char s_pending_hash[96];
-static int64_t s_last_activity_us;
-static bool s_reminder_alert;  /* sonó un recordatorio sin conexión y nadie lo vio todavía */
+/* Solo la toca la tarea principal. La lógica está en conv.c, que se prueba en la PC. */
+static sp_conv_t s_conv;
 static int64_t s_reminder_alert_us;
 
 /* Recordatorios: los escribe la tarea del socket (lista nueva) y la principal (vencidos). */
@@ -102,81 +95,51 @@ static void on_frame(const int16_t *pcm, size_t samples)
     sp_vc_send_audio(pcm, samples);
 }
 
-static void send_simple(const char *type)
+static bool io_send(void *ctx, const char *buf, int len)
 {
-    char buf[64];
-    const int n = sp_build_simple(buf, sizeof buf, type);
-    if (n > 0) sp_vc_send_text(buf, n);
+    (void)ctx;
+    return sp_vc_send_text(buf, len) == ESP_OK;
 }
 
-static void touch(void)
+static void io_streaming(void *ctx, bool on)
 {
-    s_last_activity_us = esp_timer_get_time();
+    (void)ctx;
+    sp_audio_set_streaming(on);
+}
+
+static void io_play_stop(void *ctx)
+{
+    (void)ctx;
+    sp_audio_play_stop();
+}
+
+static bool io_playing(void *ctx)
+{
+    (void)ctx;
+    return sp_audio_playing();
+}
+
+static int64_t io_last_speech(void *ctx)
+{
+    (void)ctx;
+    return sp_audio_last_speech_us();
+}
+
+static int64_t io_now(void *ctx)
+{
+    (void)ctx;
+    return esp_timer_get_time();
+}
+
+static void io_log(void *ctx, const char *msg)
+{
+    (void)ctx;
+    ESP_LOGI(TAG, "%s", msg);
 }
 
 static void show(void)
 {
-    if (s_auth_failed) return sp_ui_set(SP_UI_ERROR);
-    if (s_reminder_alert && !s_active) return sp_ui_set(SP_UI_REMINDER);
-    if (!s_authed) return sp_ui_set(SP_UI_OFFLINE);
-    if (s_confirm_pending) return sp_ui_set(SP_UI_CONFIRM);
-    if (sp_audio_playing() || s_server_state == SP_STATE_SPEAKING) return sp_ui_set(SP_UI_SPEAKING);
-    if (s_server_state == SP_STATE_THINKING) return sp_ui_set(SP_UI_THINKING);
-    if (s_active) return sp_ui_set(SP_UI_LISTENING);
-    sp_ui_set(s_pending_id[0] ? SP_UI_PENDING : SP_UI_IDLE);
-}
-
-static void start_conversation(void)
-{
-    if (!s_authed) {
-        sp_ui_set(SP_UI_ERROR);
-        return;
-    }
-    if (s_active) return;
-    char buf[96];
-    send_simple("wake_word_detected");
-    const int n = sp_build_audio_start(buf, sizeof buf, SP_MIC_SAMPLE_RATE, true);
-    if (n <= 0 || sp_vc_send_text(buf, n) != ESP_OK) return;
-    s_active = true;
-    sp_audio_set_streaming(true);
-    touch();
-    ESP_LOGI(TAG, "Escuchando");
-}
-
-static void end_conversation(void)
-{
-    if (!s_active) return;
-    sp_audio_set_streaming(false);
-    s_active = false;
-    send_simple("audio_end");
-    ESP_LOGI(TAG, "Fin de la conversación");
-}
-
-static void send_confirm(bool approve)
-{
-    char buf[64];
-    const int n = sp_build_confirm(buf, sizeof buf, approve);
-    if (n > 0 && sp_vc_send_text(buf, n) == ESP_OK) {
-        s_confirm_pending = false;
-        touch();
-    }
-}
-
-/* Solo con la conversación cerrada: así un apretón largo nunca se confunde con otra cosa. */
-static bool can_decide_pending(void)
-{
-    return s_authed && s_pending_id[0] && !s_active && !s_confirm_pending;
-}
-
-static void decide_pending(bool approve)
-{
-    char buf[256];
-    const int n = sp_build_decide_pending(buf, sizeof buf, s_pending_id, approve, s_pending_hash);
-    if (n > 0 && sp_vc_send_text(buf, n) == ESP_OK) {
-        ESP_LOGI(TAG, "%s la acción %s", approve ? "Apruebo" : "Rechazo", s_pending_id);
-        sp_audio_play_stop();
-        s_pending_id[0] = '\0'; /* el servidor manda el próximo estado de la cola */
-    }
+    sp_ui_set(sp_conv_ui(&s_conv));
 }
 
 static void send_auth(void)
@@ -237,7 +200,7 @@ static void save_reminders(void)
 
 static void clear_reminder_alert(void)
 {
-    s_reminder_alert = false;
+    sp_conv_set_alert(&s_conv, false);
     sp_ui_set_bell(false);
 }
 
@@ -246,21 +209,21 @@ static void check_reminders(void)
 {
     static int64_t last_check_us;
     const int64_t t = esp_timer_get_time();
-    if (s_reminder_alert && t - s_reminder_alert_us > (int64_t)REMINDER_ALERT_MS * 1000) s_reminder_alert = false;
+    if (s_conv.reminder_alert && t - s_reminder_alert_us > (int64_t)REMINDER_ALERT_MS * 1000) sp_conv_set_alert(&s_conv, false);
     if (t - last_check_us < 1000 * 1000) return;
     last_check_us = t;
 
     sp_reminder_t due[4];
     xSemaphoreTake(s_rem_lock, portMAX_DELAY);
     const int before = s_rem.count;
-    const int n = sp_rem_take_due(&s_rem, (int64_t)time(NULL), !s_authed, REMINDER_MAX_LATE_S, due, 4);
+    const int n = sp_rem_take_due(&s_rem, (int64_t)time(NULL), !s_conv.authed, REMINDER_MAX_LATE_S, due, 4);
     const bool changed = s_rem.count != before;
     xSemaphoreGive(s_rem_lock);
     if (changed) s_rem_dirty = true;
     if (n == 0) return;
 
     for (int i = 0; i < n; i++) ESP_LOGI(TAG, "Recordatorio sin conexión: %s", due[i].text);
-    s_reminder_alert = true;
+    sp_conv_set_alert(&s_conv, true);
     s_reminder_alert_us = t;
     sp_ui_set_bell(true); /* queda hasta que el servidor se entere */
     sp_audio_chime();
@@ -317,44 +280,10 @@ static void handle_device_command(const sp_vc_event_t *ev)
 
 static void handle_button(sp_button_event_t button)
 {
-    /* Un apretón corto con la campana sonando solo la apaga. */
-    if (s_reminder_alert && (button == SP_BTN_APPROVE_SHORT || button == SP_BTN_REJECT_SHORT)) {
-        s_reminder_alert = false;
-        sp_audio_play_stop();
-        return;
-    }
-    switch (button) {
-    case SP_BTN_APPROVE_SHORT:
-        if (s_confirm_pending) send_confirm(true);
-        else start_conversation();
-        break;
-    case SP_BTN_REJECT_SHORT:
-        if (s_confirm_pending) {
-            send_confirm(false);
-        } else if (s_active || sp_audio_playing()) {
-            sp_audio_play_stop();
-            send_simple("cancel");
-            touch();
-        }
-        break;
-    case SP_BTN_APPROVE_LONG:
-        if (can_decide_pending()) decide_pending(true);
-        break;
-    case SP_BTN_REJECT_LONG:
-        if (can_decide_pending()) {
-            decide_pending(false);
-            break;
-        }
-        s_confirm_pending = false;
-        sp_audio_play_stop();
-        send_simple("cancel");
-        end_conversation();
-        break;
-    case SP_BTN_SETUP_LONG:
+    if (sp_conv_button(&s_conv, button) == SP_CONV_RESET_SETUP) {
         ESP_LOGW(TAG, "Borrando la configuración y volviendo al portal");
         sp_config_erase();
         esp_restart();
-        break;
     }
 }
 
@@ -365,9 +294,7 @@ static void handle_voice(const sp_vc_event_t *ev)
         send_auth();
         break;
     case SP_VC_AUTH_OK:
-        s_authed = true;
-        s_auth_failed = false;
-        s_server_state = SP_STATE_IDLE;
+        sp_conv_auth_ok(&s_conv);
         sp_ota_mark_valid();
         /* El servidor ya recibió lo que sonó sin conexión (va en `auth`) y lo va a decir. */
         xSemaphoreTake(s_rem_lock, portMAX_DELAY);
@@ -378,37 +305,34 @@ static void handle_voice(const sp_vc_event_t *ev)
         xSemaphoreGive(s_rem_lock);
         clear_reminder_alert();
         ESP_LOGI(TAG, "Listo. Decí \"Hi ESP\" o apretá Aprobar para hablar.");
+#if CONFIG_SP_QEMU
+        {
+            /* Sin palabra de activación en el emulador: abre una conversación al conectarse. */
+            static bool started;
+            if (!started) {
+                started = true;
+                sp_conv_start(&s_conv);
+            }
+        }
+#endif
         break;
     case SP_VC_AUTH_ERROR:
-        s_auth_failed = true; /* token borrado o mal copiado: hay que volver al portal */
+        sp_conv_auth_error(&s_conv);
         break;
     case SP_VC_DISCONNECTED:
-        s_authed = false;
-        s_pending_id[0] = '\0';
-        s_confirm_pending = false;
-        s_server_state = SP_STATE_IDLE;
-        if (s_active) {
-            sp_audio_set_streaming(false);
-            s_active = false;
-        }
+        sp_conv_disconnected(&s_conv);
         break;
     case SP_VC_STATE:
-        if (ev->state == SP_STATE_UNKNOWN || ev->state == s_server_state) break;
-        /* Después de pedir permiso, el próximo "pensando" es la decisión ya tomada. */
-        if (ev->state == SP_STATE_THINKING || ev->state == SP_STATE_IDLE) s_confirm_pending = false;
-        s_server_state = ev->state;
-        touch();
+        sp_conv_state(&s_conv, ev->state);
         break;
     case SP_VC_CONFIRM_REQUIRED:
-        s_confirm_pending = true;
-        touch();
+        sp_conv_confirm_required(&s_conv);
         break;
     case SP_VC_ANNOUNCE:
-        touch();
+        sp_conv_touch(&s_conv);
         break;
     case SP_VC_PENDING:
-        strlcpy(s_pending_id, ev->pending_id, sizeof s_pending_id);
-        strlcpy(s_pending_hash, ev->pending_hash, sizeof s_pending_hash);
+        sp_conv_pending(&s_conv, ev->pending_id, ev->pending_hash);
         break;
     case SP_VC_DEVICE_COMMAND:
         handle_device_command(ev);
@@ -420,17 +344,6 @@ static void handle_voice(const sp_vc_event_t *ev)
     case SP_VC_SERVER_ERROR:
         break;
     }
-}
-
-/* Cierra la conversación tras unos segundos en silencio esperando a la persona. */
-static void check_followup(void)
-{
-    if (!s_active || s_confirm_pending || sp_audio_playing()) return;
-    if (s_server_state != SP_STATE_LISTENING && s_server_state != SP_STATE_IDLE) return;
-    int64_t last = s_last_activity_us;
-    const int64_t speech = sp_audio_last_speech_us();
-    if (speech > last) last = speech;
-    if (esp_timer_get_time() - last > (int64_t)CONFIG_SP_FOLLOWUP_MS * 1000) end_conversation();
 }
 
 static void init_nvs(void)
@@ -446,6 +359,16 @@ static void init_nvs(void)
 void app_main(void)
 {
     init_nvs();
+    const sp_conv_io_t io = {
+        .send_text = io_send,
+        .set_streaming = io_streaming,
+        .play_stop = io_play_stop,
+        .playing = io_playing,
+        .last_speech_us = io_last_speech,
+        .now_us = io_now,
+        .log = io_log,
+    };
+    sp_conv_init(&s_conv, &io, (int64_t)CONFIG_SP_FOLLOWUP_MS * 1000);
     s_events = xQueueCreate(16, sizeof(app_event_t));
     s_rem_lock = xSemaphoreCreateMutex();
     ESP_ERROR_CHECK(sp_ui_init(on_button));
@@ -458,6 +381,13 @@ void app_main(void)
     sp_net_device_id(s_device_id, sizeof s_device_id);
     ESP_LOGI(TAG, "Social Pilot %s, equipo %s", esp_app_get_description()->version, s_device_id);
 
+#if CONFIG_SP_QEMU
+    /* En el emulador no hay portal (no hay Wi-Fi): el servidor y el token vienen de Kconfig. */
+    memset(&s_cfg, 0, sizeof s_cfg);
+    strlcpy(s_cfg.server, CONFIG_SP_QEMU_SERVER, sizeof s_cfg.server);
+    strlcpy(s_cfg.token, CONFIG_SP_QEMU_TOKEN, sizeof s_cfg.token);
+    ESP_LOGW(TAG, "Variante QEMU: Ethernet virtual, audio falso. No grabar en un equipo real.");
+#else
     const bool force_setup = sp_ui_setup_held_at_boot();
     if (force_setup) sp_config_erase();
     if (sp_config_load(&s_cfg) != ESP_OK || !sp_config_complete(&s_cfg)) {
@@ -465,6 +395,7 @@ void app_main(void)
         ESP_ERROR_CHECK(sp_portal_run());
         return; /* el portal reinicia el equipo al guardar */
     }
+#endif
 
     sp_ui_set(SP_UI_OFFLINE);
     if (sp_net_connect(&s_cfg, 30000) != ESP_OK) {
@@ -483,7 +414,7 @@ void app_main(void)
             switch (ev.kind) {
             case EV_WAKE:
                 ESP_LOGI(TAG, "Palabra de activación");
-                start_conversation();
+                sp_conv_start(&s_conv);
                 break;
             case EV_BUTTON:
                 handle_button(ev.button);
@@ -493,7 +424,7 @@ void app_main(void)
                 break;
             }
         }
-        check_followup();
+        sp_conv_tick(&s_conv);
         check_reminders();
         save_reminders();
         show();

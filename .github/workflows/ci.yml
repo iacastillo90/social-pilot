@@ -39,6 +39,15 @@ jobs:
       - run: corepack pnpm --filter @social-pilot/dashboard build
       - name: Prueba de punta a punta (API y MCP reales, sin redes)
         run: corepack pnpm e2e
+      - name: ESP32 simulado (servidor de voz real; transcripción, modelo y voz falsos)
+        run: corepack pnpm sim:device
+      - name: Guardar el informe y los audios del ESP32 simulado
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sim-device
+          path: sim/out/device/
+          retention-days: 14
 
   firmware:
     name: Firmware ESP32-S3
@@ -60,6 +69,24 @@ jobs:
           docker run --rm -v "$PWD/firmware/esp32:/project" -w /project espressif/idf:v5.3.2 \
             bash -c 'idf.py -B build-pantalla -DSDKCONFIG=build-pantalla/sdkconfig \
               -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.display" build'
+      - name: Compilar la variante para QEMU (Ethernet virtual, audio falso)
+        run: |
+          docker run --rm -v "$PWD/firmware/esp32:/project" -w /project espressif/idf:v5.3.2 \
+            bash -c 'idf.py -B build-qemu -DSDKCONFIG=build-qemu/sdkconfig \
+              -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.qemu" build'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack enable && corepack pnpm install --frozen-lockfile && corepack pnpm build
+      - name: Firmware en QEMU contra el servidor de voz real (arranque, NVS, red, autenticación y un turno)
+        run: corepack pnpm sim:qemu
+      - name: Guardar el registro de QEMU
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sim-qemu
+          path: sim/out/qemu/
+          retention-days: 14
       - name: Compilar firmado y verificar la firma (clave de un solo uso)
         # La clave se genera en el momento y se borra con el contenedor: la real nunca pasa por la CI.
         run: |

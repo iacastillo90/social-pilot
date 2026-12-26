@@ -1,0 +1,12 @@
+# Variante para QEMU (ver "Social Pilot: simulación en QEMU" en Kconfig). Nunca para un equipo real.
+CONFIG_SP_QEMU=y
+CONFIG_ETH_USE_OPENETH=y
+CONFIG_ETH_OPENETH_DMA_RX_BUFFER_NUM=4
+CONFIG_ETH_OPENETH_DMA_TX_BUFFER_NUM=1
+# Si el emulador no ofrece la PSRAM, arranca igual con la RAM interna.
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=20
+# El SHA por hardware de QEMU falla al leer por GDMA y el saludo del WebSocket se cuelga: por software.
+# CONFIG_MBEDTLS_HARDWARE_SHA is not set
+# CONFIG_MBEDTLS_HARDWARE_AES is not set
+# CONFIG_MBEDTLS_HARDWARE_MPI is not set

@@ -68,6 +68,38 @@ Riesgos y decisiones:
 - La CLI (`approve`) solo aprueba, como antes.
 - Un pedido que no empezó en 15 minutos se retira; la acción sigue aprobada para ejecutarla a mano.
 
+## Fase 3: ESP32 simulado (26-12-2026, en curso)
+
+| Tarea | Estado | Evidencia |
+|---|---|---|
+| Nivel A: `sim/device`, equipo que habla el protocolo v1 | hecha | simulado: `corepack pnpm sim:device`, 17 escenarios en verde en dos corridas seguidas (y 16 de 16 en dos corridas anteriores); `sim/device/speaker.test.ts` |
+| Cola del parlante, consumo a la frecuencia del audio, volumen, botones, LED, cara y recordatorios sin red | hecha | igual que `play_queue.c` y `app_main.c` (512 KB; el plan decía 128 KB, que era antes de la fase 1) |
+| Latencia, jitter, mensajes partidos, cortes, token inválido o revocado y servidor reiniciado | hecha | `sim/device/netem.ts` y los escenarios de red |
+| WAV de lo que sonaría, línea de tiempo en JSON e informe | hecha | `sim/out/device/`; la CI lo guarda como artefacto `sim-device` |
+| En la CI | hecha | paso "ESP32 simulado" del job de TypeScript |
+| Variante `--real` (Whisper y Piper locales) | pendiente | hoy sale con error y lo dice |
+| Nivel B: máquina de estados de `app_main.c` en la PC | hecha | `main/conv.c` (pura) con `test/host/test_conv.c`: botones, confirmar, cola, fin por silencio, avisos, cortes; con ASan y UBSan. `app_main.c` compila con ESP-IDF 5.3.2 usándola |
+| Nivel C: QEMU | hecha | simulado: `corepack pnpm sim:qemu` arranca el firmware real (variante `sdkconfig.qemu`: Ethernet `open_eth`, audio falso, sin LED ni pantalla) en el QEMU de Espressif contra el servidor de voz real. Comprueba arranque, NVS, IP, WebSocket, autenticación y un turno con audio de respuesta; también en la CI |
+| `docs/PRUEBA_HARDWARE.md` | hecha | pasos, valor esperado y qué ajustar si falla |
+
+Medido en la simulación (servidor real, STT, LLM y TTS falsos, voz de la persona como tono): `audio_stop` llega entre
+40 y 80 ms después de que la persona empieza a hablar encima (el criterio es menos de 300 ms); una respuesta de 60 s
+suena entera sin huecos con como mucho 22 KB en la cola; con 60 ms de latencia, 40 ms de jitter y mensajes partidos en
+pedazos de 97 bytes no hay huecos; si el servidor se cae mientras habla, al equipo le quedan unos 480 ms por sonar.
+
+**Qué no prueba:** eco, alcance de "Hi ESP", nivel del micrófono, ruido eléctrico, calor, Wi-Fi real y parlante. Los
+escenarios usan un tono como voz, salvo el de ruido, que usa Silero con voz real.
+
+Riesgos:
+- En QEMU la PSRAM octal no arranca (el firmware sigue sin ella) y el SHA por hardware cuelga el saludo del
+  WebSocket, así que la variante usa SHA por software. Nada de eso cambia el firmware real.
+- El simulador en TypeScript copia a mano las reglas de `main/conv.c`. Si cambian, hay que cambiar
+  `sim/device/device.ts` también; las dos están probadas por separado (escenarios y `test_conv.c`).
+- Al pasar la lógica a `conv.c` se dejó de poner el LED en rojo un instante cuando se aprieta Aprobar sin servidor:
+  ya estaba en rojo respirando, y el cambio duraba menos de 100 ms.
+- Los escenarios corren en tiempo real (unos 3 minutos). Los tiempos medidos dependen de la carga de la máquina; los
+  chequeos tienen margen, pero en una CI muy cargada un escenario de interrupción podría fallar por tiempo.
+
 ## Mediciones de la fase 1
 
 En 4 núcleos, con frases en español generadas con Piper (voces `es_AR-daniela-high` y `es_MX-claude-high`). **No hay voz
