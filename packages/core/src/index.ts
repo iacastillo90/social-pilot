@@ -20,3 +20,4 @@ export * from "./memory/index.js";
 export * from "./connectors/index.js";
 export * from "./routines/index.js";
 export * from "./skills/index.js";
+export * from "./inbox/index.js";

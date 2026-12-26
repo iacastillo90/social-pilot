@@ -1,0 +1,146 @@
+import { ImapFlow } from "imapflow";
+import nodemailer from "nodemailer";
+import PostalMime from "postal-mime";
+
+import { emailHtmlToText, type InboundMessageInput } from "@social-pilot/core";
+
+/**
+ * Correo por IMAP (leer) y SMTP (enviar), detrás de dos interfaces chicas para
+ * que la bandeja no sepa de qué servidor se trata. En las pruebas y en
+ * `sim:inbox` el servidor es GreenMail local; pasar a uno real es solo
+ * configuración (ver docs/CREDENCIALES.md).
+ *
+ * Leer no marca nada como leído ni borra: abre la casilla en solo lectura.
+ */
+
+export type MailServer = { host: string; port: number; secure: boolean; user: string; pass: string };
+
+export type EmailAccountConfig = {
+  imap: MailServer;
+  smtp: MailServer;
+  /** Dirección del remitente al enviar. */
+  from: string;
+  mailbox?: string;
+  /** Tope de mensajes por lectura (por defecto 50). */
+  batch?: number;
+  /** Solo para el servidor simulado sin TLS: permite credenciales en texto plano. */
+  allowInsecure?: boolean;
+};
+
+export type FetchResult = { messages: InboundMessageInput[]; cursor: string };
+
+export interface EmailSource {
+  /** Lo que llegó después de `cursor` (`<uidValidity>:<último uid>`), y el cursor nuevo. */
+  fetchNew(cursor?: string): Promise<FetchResult>;
+}
+
+export type OutgoingEmail = {
+  to: string[];
+  subject: string;
+  text: string;
+  inReplyTo?: string;
+  references?: string[];
+};
+
+export interface EmailSender {
+  send(mail: OutgoingEmail): Promise<{ messageId: string }>;
+}
+
+const MAX_BYTES = 5 * 1024 * 1024;
+
+type ParsedAddress = { name: string; address?: string | undefined; group?: Array<{ name: string; address: string }> | undefined };
+
+function addresses(list: readonly ParsedAddress[] | undefined): Array<{ address: string; name?: string }> {
+  return (list ?? []).flatMap((a) => (a.group ?? [a]).flatMap((m) => (m.address ? [{ address: m.address.toLowerCase(), ...(m.name ? { name: m.name } : {}) }] : [])));
+}
+
+/**
+ * Pasa un correo crudo (RFC 822) a mensaje de la bandeja. Usa postal-mime, que no
+ * interpreta el HTML: el paso a texto es `emailHtmlToText`, que deja a la vista lo escondido.
+ */
+export async function parseRawEmail(raw: Buffer, fallbackId: string, receivedAt?: Date): Promise<InboundMessageInput | undefined> {
+  const mail = await PostalMime.parse(raw, { attachmentEncoding: "arraybuffer" });
+  const from = addresses(mail.from ? [mail.from] : undefined)[0];
+  if (!from) return undefined;
+  const text = (mail.text && mail.text.trim()) || (mail.html ? emailHtmlToText(mail.html) : "");
+  const references = (mail.references ?? "").split(/\s+/).filter(Boolean);
+  const messageId = mail.messageId ?? fallbackId;
+  const sent = mail.date && Number.isFinite(Date.parse(mail.date)) ? new Date(mail.date) : undefined;
+  return {
+    channel: "email",
+    externalId: messageId,
+    from,
+    to: addresses(mail.to).map((a) => a.address),
+    threadId: references[0] ?? mail.inReplyTo ?? messageId,
+    ...(mail.subject ? { subject: mail.subject.slice(0, 998) } : {}),
+    text: text.slice(0, 20_000),
+    attachments: mail.attachments.slice(0, 50).map((a) => ({
+      name: (a.filename ?? "adjunto").slice(0, 255),
+      mimeType: a.mimeType.slice(0, 127),
+      size: typeof a.content === "string" ? Buffer.byteLength(a.content) : a.content.byteLength,
+    })),
+    receivedAt: (sent ?? receivedAt ?? new Date()).toISOString(),
+  };
+}
+
+export function createImapSource(config: EmailAccountConfig): EmailSource {
+  return {
+    async fetchNew(cursor) {
+      const client = new ImapFlow({
+        host: config.imap.host,
+        port: config.imap.port,
+        secure: config.imap.secure,
+        auth: { user: config.imap.user, pass: config.imap.pass },
+        logger: false,
+        ...(config.allowInsecure ? { doSTARTTLS: false } : {}),
+      });
+      await client.connect();
+      try {
+        const box = await client.mailboxOpen(config.mailbox ?? "INBOX", { readOnly: true });
+        const validity = String(box.uidValidity);
+        const [prevValidity, prevUid] = (cursor ?? "").split(":");
+        // Si cambió la validez de los uid, el servidor renumeró: se lee todo y la bandeja deduplica.
+        const from = prevValidity === validity ? Number(prevUid) + 1 : 1;
+        const messages: InboundMessageInput[] = [];
+        let last = prevValidity === validity ? Number(prevUid) : 0;
+        if (box.exists > 0) {
+          for await (const msg of client.fetch(`${from}:*`, { uid: true, source: true, internalDate: true, size: true }, { uid: true })) {
+            if (msg.uid < from) continue; // "n:*" devuelve el último aunque sea menor
+            last = Math.max(last, msg.uid);
+            if (!msg.source || (msg.size ?? 0) > MAX_BYTES) continue;
+            const internal = msg.internalDate instanceof Date ? msg.internalDate : undefined;
+            const parsed = await parseRawEmail(msg.source, `uid-${validity}-${msg.uid}@imap`, internal);
+            if (parsed) messages.push(parsed);
+            if (messages.length >= (config.batch ?? 50)) break;
+          }
+        }
+        return { messages, cursor: `${validity}:${last}` };
+      } finally {
+        await client.logout().catch(() => undefined);
+      }
+    },
+  };
+}
+
+export function createSmtpSender(config: EmailAccountConfig): EmailSender {
+  const transport = nodemailer.createTransport({
+    host: config.smtp.host,
+    port: config.smtp.port,
+    secure: config.smtp.secure,
+    auth: { user: config.smtp.user, pass: config.smtp.pass },
+    ...(config.allowInsecure ? { ignoreTLS: true } : { requireTLS: !config.smtp.secure }),
+  });
+  return {
+    async send(mail) {
+      const info = await transport.sendMail({
+        from: config.from,
+        to: mail.to,
+        subject: mail.subject,
+        text: mail.text,
+        ...(mail.inReplyTo ? { inReplyTo: mail.inReplyTo } : {}),
+        ...(mail.references?.length ? { references: mail.references } : {}),
+      });
+      return { messageId: info.messageId };
+    },
+  };
+}
