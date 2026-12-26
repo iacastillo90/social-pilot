@@ -12,6 +12,10 @@ export type WhisperRunner = (typeof WHISPER_RUNNERS)[number];
 export const STT_ENGINES = ['whisper-cpp', 'parakeet'] as const;
 export type SttEngine = (typeof STT_ENGINES)[number];
 
+/** Motores de voz en el proceso: Piper (default) o Kokoro sobre sherpa-onnx (opcional). */
+export const TTS_ENGINES = ['piper', 'kokoro'] as const;
+export type TtsEngine = (typeof TTS_ENGINES)[number];
+
 export interface VoiceBackendConfig {
   /** Configuración de STT */
   stt: {
@@ -45,8 +49,14 @@ export interface VoiceBackendConfig {
 
   /** Configuración de TTS */
   tts: {
-    /** Motor: 'piper' (usa piper binary) */
-    engine: 'piper';
+    /** Motor: 'piper' (binario de Piper, default) o 'kokoro' (Kokoro v1.0 en sherpa-onnx-node, dependencia opcional) */
+    engine: TtsEngine;
+    /** Carpeta del modelo Kokoro con model*.onnx, voices.bin, tokens.txt y un lexicon*.txt (env TTS_MODEL_DIR) */
+    modelDir?: string;
+    /** Voz de Kokoro en español: ef_dora (default), em_alex o em_santa (env TTS_VOICE) */
+    kokoroVoice?: string;
+    /** Hilos de sherpa-onnx para Kokoro (env TTS_THREADS, default 2) */
+    numThreads?: number;
     /** Voz de Piper (ej: 'es_ES-sharvard-medium') */
     voice: string;
     /** Ruta al binary de piper */

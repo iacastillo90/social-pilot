@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { KOKORO_VOICE_NAMES } from './tts/sherpa-kokoro.js';
 import { STT_ENGINES, WHISPER_MODELS, WHISPER_RUNNERS, type VoiceBackendConfig } from './types.js';
 import { loadConfig as loadCoreConfig } from '@social-pilot/core';
 
@@ -28,6 +29,45 @@ function parseSttEngineEnv(): Partial<VoiceBackendConfig['stt']> {
   if (parsed.data.STT_ENGINE) out.engine = parsed.data.STT_ENGINE;
   if (parsed.data.STT_MODEL_DIR) out.parakeetDir = parsed.data.STT_MODEL_DIR;
   if (parsed.data.STT_THREADS) out.numThreads = parsed.data.STT_THREADS;
+  return out;
+}
+
+/**
+ * Variables del motor de voz. Sin TTS_ENGINE sigue Piper; `speech-server` lo resuelve
+ * `speechServerFromEnv` y cualquier otro valor deja Piper, como antes. Kokoro exige la carpeta
+ * del modelo y, si se da, una voz en español del modelo.
+ */
+const TtsEngineEnv = z
+  .object({
+    TTS_ENGINE: z.preprocess((value) => {
+      const engine = blankToUndefined(value);
+      return typeof engine === 'string' ? engine.toLowerCase() : engine;
+    }, z.string().optional()),
+    TTS_MODEL_DIR: z.preprocess(blankToUndefined, z.string().optional()),
+    TTS_VOICE: z.preprocess(blankToUndefined, z.string().optional()),
+    TTS_SPEED: z.preprocess(blankToUndefined, z.coerce.number().min(0.5).max(2).optional()),
+    TTS_THREADS: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(16).optional()),
+  })
+  .refine((env) => env.TTS_ENGINE !== 'kokoro' || env.TTS_MODEL_DIR, {
+    message: 'TTS_ENGINE=kokoro necesita TTS_MODEL_DIR con la carpeta del modelo.',
+    path: ['TTS_MODEL_DIR'],
+  })
+  .refine(
+    (env) => env.TTS_ENGINE !== 'kokoro' || !env.TTS_VOICE || (KOKORO_VOICE_NAMES as string[]).includes(env.TTS_VOICE),
+    { message: `voz de Kokoro desconocida; en español: ${KOKORO_VOICE_NAMES.join(', ')}.`, path: ['TTS_VOICE'] },
+  );
+
+function parseTtsEngineEnv(): Partial<VoiceBackendConfig['tts']> {
+  const parsed = TtsEngineEnv.safeParse(process.env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ');
+    throw new Error(`Configuración de voz inválida (${issues}).`);
+  }
+  if (parsed.data.TTS_ENGINE !== 'kokoro') return {};
+  const out: Partial<VoiceBackendConfig['tts']> = { engine: 'kokoro', modelDir: parsed.data.TTS_MODEL_DIR as string };
+  if (parsed.data.TTS_VOICE) out.kokoroVoice = parsed.data.TTS_VOICE;
+  if (parsed.data.TTS_SPEED) out.rate = parsed.data.TTS_SPEED;
+  if (parsed.data.TTS_THREADS) out.numThreads = parsed.data.TTS_THREADS;
   return out;
 }
 
@@ -88,6 +128,7 @@ export function loadVoiceConfig(overrides?: Partial<VoiceBackendConfig>): VoiceB
   if (process.env.PIPER_VOICE) ttsEnv.voice = process.env.PIPER_VOICE;
   const piperRate = Number(process.env.PIPER_RATE);
   if (Number.isFinite(piperRate) && piperRate > 0) ttsEnv.rate = piperRate;
+  Object.assign(ttsEnv, parseTtsEngineEnv());
 
   const coreOverrides: Partial<VoiceBackendConfig> = {
     stt: { ...DEFAULT_CONFIG.stt, ...sttEnv },
