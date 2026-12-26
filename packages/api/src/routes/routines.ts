@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { RoutineView } from "@social-pilot/assistant";
-import { ROUTINE_TEMPLATE, ROUTINE_YAML_MAX_BYTES, routineToYaml } from "@social-pilot/core";
+import { INBOX_ROUTINE_TEMPLATE, ROUTINE_TEMPLATE, ROUTINE_YAML_MAX_BYTES, routineToYaml } from "@social-pilot/core";
 
 import { readJson, send, type Route } from "../http.js";
 import type { ApiContext } from "./context.js";
@@ -36,7 +36,7 @@ export function routineRoutes(ctx: ApiContext): Route {
 
     if (method === "GET" && !id) {
       const { routines, errors } = await engine.view();
-      send(res, 200, { routines: routines.map(withYaml), errors, template: ROUTINE_TEMPLATE });
+      send(res, 200, { routines: routines.map(withYaml), errors, template: ROUTINE_TEMPLATE, templates: { morning: ROUTINE_TEMPLATE, inbox: INBOX_ROUTINE_TEMPLATE } });
       return true;
     }
     if (method === "GET" && id === "runs" && !verb) {

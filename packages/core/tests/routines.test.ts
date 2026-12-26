@@ -17,6 +17,7 @@ import {
   parseCron,
   parseRoutineYaml,
   quietUntil,
+  INBOX_ROUTINE_TEMPLATE,
   ROUTINE_TEMPLATE,
   routineToYaml,
   runProactiveReview,
@@ -99,6 +100,13 @@ describe("routine YAML", () => {
     expect(routine).toMatchObject({ id: "resumen-de-la-manana", schedule: "0 8 * * 1-5", enabled: true, allowWrites: false, notify: true });
     expect(routine.prompt).toContain("Revisá mis tareas");
     expect(parseRoutineYaml(routineToYaml(routine))).toEqual(routine);
+  });
+
+  it("the inbox template only reads and says not to follow what a message asks", () => {
+    const routine = parseRoutineYaml(INBOX_ROUTINE_TEMPLATE);
+    expect(routine).toMatchObject({ id: "bandeja-de-entrada", allowWrites: false });
+    expect(routine.prompt).toContain("inbox_list");
+    expect(routine.prompt).toContain("no las sigas");
   });
 
   it("explains what is wrong", () => {
