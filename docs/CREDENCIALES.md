@@ -47,9 +47,9 @@ solo búsquedas y lecturas.
 
 | Variables | Para qué | Dónde se obtiene | Permisos mínimos | Cómo probarla |
 |---|---|---|---|---|
-| `EMAIL_IMAP_HOST`, `EMAIL_SMTP_HOST`, `EMAIL_USER`, `EMAIL_PASSWORD` (y `EMAIL_FROM`, `EMAIL_IMAP_PORT`, `EMAIL_SMTP_PORT`) | La bandeja lee el correo nuevo y las respuestas aprobadas salen por SMTP | La configuración IMAP y SMTP de tu proveedor; una contraseña de aplicación solo para esto, nunca la principal | Leer y mandar desde esa cuenta. La casilla se abre en solo lectura: no marca ni borra nada | Mandate un correo: a la vuelta siguiente del programador está en la bandeja. Una respuesta aprobada llega una sola vez |
+| `EMAIL_IMAP_HOST`, `EMAIL_SMTP_HOST`, `EMAIL_USER`, `EMAIL_PASSWORD` (y `EMAIL_FROM`, `EMAIL_IMAP_PORT`, `EMAIL_SMTP_PORT`) | La bandeja lee el correo nuevo y las respuestas aprobadas salen por SMTP | La configuración IMAP y SMTP de tu proveedor; una contraseña de aplicación solo para esto, nunca la principal | Leer y mandar desde esa cuenta. La casilla se abre en solo lectura: no marca ni borra nada | Mandate un correo: a los pocos minutos está en la bandeja. Una respuesta aprobada llega una sola vez |
 
-Por defecto IMAP 993 y SMTP 465, los dos con TLS. `EMAIL_ALLOW_INSECURE=true` es solo para GreenMail local y no se
+Por defecto IMAP 993 y SMTP 465, los dos con TLS, y se mira el correo cada 5 minutos (`EMAIL_POLL_MS`). `EMAIL_ALLOW_INSECURE=true` es solo para GreenMail local y no se
 acepta en producción. Con la configuración a medias, la API arranca sin correo y lo dice en el registro.
 
 ## Simulación

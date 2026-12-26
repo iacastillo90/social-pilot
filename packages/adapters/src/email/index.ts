@@ -31,6 +31,11 @@ export type EmailAccountConfig = {
   mailbox?: string;
   /** Tope de mensajes por lectura (por defecto 50). */
   batch?: number;
+  /**
+   * En la primera lectura (o si el servidor renumeró), empieza por lo recibido en
+   * estos últimos días en vez de por el correo más viejo de la casilla.
+   */
+  firstSyncDays?: number;
   /** Solo para el servidor simulado sin TLS: permite credenciales en texto plano. */
   allowInsecure?: boolean;
 };
@@ -108,11 +113,20 @@ export function createImapSource(config: EmailAccountConfig): EmailSource {
         const validity = String(box.uidValidity);
         const [prevValidity, prevUid] = (cursor ?? "").split(":");
         // Si cambió la validez de los uid, el servidor renumeró: se lee todo y la bandeja deduplica.
-        const from = prevValidity === validity ? Number(prevUid) + 1 : 1;
+        let from = prevValidity === validity ? Number(prevUid) + 1 : 1;
+        let range = `${from}:*`;
+        if (prevValidity !== validity && config.firstSyncDays && box.exists > 0) {
+          const since = new Date(Date.now() - config.firstSyncDays * 86_400_000);
+          const recent = await client.search({ since }, { uid: true });
+          const uids = (Array.isArray(recent) ? recent : []).sort((a, b) => a - b);
+          // Nada reciente: se arranca después del último, para traer solo lo que llegue.
+          from = uids.length ? uids[0]! : Number(box.uidNext ?? 1);
+          range = uids.length ? uids.slice(0, config.batch ?? 50).join(",") : `${from}:*`;
+        }
         const messages: InboundMessageInput[] = [];
-        let last = prevValidity === validity ? Number(prevUid) : 0;
+        let last = prevValidity === validity ? Number(prevUid) : from - 1;
         if (box.exists > 0) {
-          for await (const msg of client.fetch(`${from}:*`, { uid: true, source: true, internalDate: true, size: true }, { uid: true })) {
+          for await (const msg of client.fetch(range, { uid: true, source: true, internalDate: true, size: true }, { uid: true })) {
             if (msg.uid < from) continue; // "n:*" devuelve el último aunque sea menor
             last = Math.max(last, msg.uid);
             if (!msg.source || (msg.size ?? 0) > MAX_BYTES) continue;

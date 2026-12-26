@@ -85,12 +85,17 @@ const planner = createPlanner({ storageDir: config.storageDir, timeZone: config.
 // Conectores MCP externos: un solo hub para el chat, la cola y el programador.
 const connectors = createConnectorStore({ storageDir: config.storageDir });
 const connectorHub: ConnectorHub = new ConnectorHub({ store: connectors, credentials, queue: (input) => scheduler.queueConnectorCall(input) });
-// Correo (opcional): la bandeja lo lee en cada vuelta del programador y las respuestas aprobadas salen por SMTP.
+// Correo (opcional): la bandeja lo lee cada EMAIL_POLL_MS y las respuestas aprobadas salen por SMTP.
 const emailAccount = emailAccountFromEnv(process.env);
-const emailConfig = emailAccount && "config" in emailAccount ? emailAccount.config : undefined;
+const INBOX_RETENTION_DAYS = Number(process.env.INBOX_RETENTION_DAYS ?? 30) || 30;
+// La primera lectura trae solo lo de los días que se guardan, no la casilla entera.
+const emailConfig = emailAccount && "config" in emailAccount ? { ...emailAccount.config, firstSyncDays: INBOX_RETENTION_DAYS } : undefined;
 const emailReply = emailConfig ? createEmailReplyExecutor(createSmtpSender(emailConfig)) : undefined;
 if (emailAccount && "error" in emailAccount) logger.error("email disabled", { error: emailAccount.error });
-const inbox = new InboxStore(config.storageDir, { retentionDays: Number(process.env.INBOX_RETENTION_DAYS ?? 30) });
+// IMAP no se consulta en cada vuelta del programador (30 s): cada EMAIL_POLL_MS, por defecto 5 minutos.
+const EMAIL_POLL_MS = Math.max(60_000, Number(process.env.EMAIL_POLL_MS ?? 300_000) || 300_000);
+let lastEmailPoll = 0;
+const inbox = new InboxStore(config.storageDir, { retentionDays: INBOX_RETENTION_DAYS });
 // Telegram: con el token solo, conversa con cuentas emparejadas; con las dos listas, también aprueba.
 const telegramConfig = telegramConfigFromEnv(process.env);
 const telegramAccess = createTelegramAccessStore({ storageDir: config.storageDir });
@@ -204,6 +209,8 @@ const periodic = startPeriodic(
             // Correo nuevo a la bandeja; todo lo que trae es contenido externo, nunca una orden.
             name: "inbox-email",
             run: async () => {
+              if (Date.now() - lastEmailPoll < EMAIL_POLL_MS) return;
+              lastEmailPoll = Date.now();
               const source = createImapSource(emailConfig);
               const batch = await source.fetchNew(await inbox.cursor("email"));
               const result = await inbox.ingest(batch.messages);
