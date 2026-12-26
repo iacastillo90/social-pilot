@@ -35,6 +35,14 @@ confirmalos en su consola antes de pedirlos.
 | `BRAVE_SEARCH_API_KEY` o `WEB_SEARCH_URL` | Búsqueda web del asistente | Brave Search API, o tu SearxNG | Solo búsqueda | Preguntale algo que necesite buscar |
 | `MINIO_*` | Guardar imágenes y videos en MinIO (opcional) | Tu servidor MinIO | Un bucket propio | Subí una imagen desde el panel |
 
+## Google (Gmail y Calendar) por MCP
+
+No hay variables: se agrega como conector en Ajustes > Conectores, con la URL del servidor MCP de Google Workspace
+(por ejemplo `google_workspace_mcp` en un contenedor propio) y su token si lo pide. El OAuth de Google lo hace ese
+servidor, no Social Pilot. Recomendación: encender **Solo lectura**, que deja al asistente ver solo lo que el
+servidor marca como lectura. Cómo probarlo: "Probar" en el conector y mirar que la lista de herramientas tenga
+solo búsquedas y lecturas.
+
 ## Correo
 
 | Variables | Para qué | Dónde se obtiene | Permisos mínimos | Cómo probarla |

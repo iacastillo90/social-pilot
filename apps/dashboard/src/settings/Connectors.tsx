@@ -168,6 +168,16 @@ function ConnectorCard({
           </button>
           <button
             type="button"
+            className="btn ghost sm"
+            disabled={busy}
+            aria-pressed={c.readOnly === true}
+            title="Solo lectura: el asistente ve únicamente las herramientas que leen"
+            onClick={() => run(api.connectors.update(c.id, { readOnly: !c.readOnly }), c.readOnly ? `${c.name} puede proponer cambios` : `${c.name} queda en solo lectura`)}
+          >
+            {c.readOnly ? "Permitir cambios" : "Solo lectura"}
+          </button>
+          <button
+            type="button"
             className="btn ghost sm danger"
             disabled={busy}
             onClick={() => {

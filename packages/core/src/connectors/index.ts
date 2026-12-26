@@ -38,6 +38,11 @@ export const connectorSchema = z.object({
   name: z.string().min(1).max(60),
   url: z.string().url().max(500),
   enabled: z.boolean(),
+  /**
+   * Solo lectura: el modelo ve únicamente las herramientas que el servidor marca
+   * de lectura (`readOnlyHint`); las demás quedan prohibidas aunque Ajustes diga otra cosa.
+   */
+  readOnly: z.boolean().default(false),
   /** Decisión por herramienta (nombre original del servidor). */
   tools: z.record(z.string().max(128), z.enum(CONNECTOR_DECISIONS)).default({}),
   createdAt: iso,
@@ -142,7 +147,7 @@ export class ConnectorStore {
     return this.items.require(id);
   }
 
-  async create(input: { id: string; name: string; url: string }): Promise<Connector> {
+  async create(input: { id: string; name: string; url: string; readOnly?: boolean | undefined }): Promise<Connector> {
     const id = input.id.trim().toLowerCase();
     if (!CONNECTOR_ID_PATTERN.test(id)) {
       throw new ConnectorInputError("El id va en minúsculas, números y guiones, de 2 a 24 caracteres, y empieza con una letra.");
@@ -156,12 +161,18 @@ export class ConnectorStore {
     if (existing.some((c) => c.id === id)) throw new ConnectorInputError(`Ya hay un conector con el id ${id}.`);
     if (existing.length >= MAX_CONNECTORS) throw new ConnectorInputError(`Se pueden tener hasta ${MAX_CONNECTORS} conectores.`);
     const at = this.now().toISOString();
-    return this.items.insert({ id, name, url, enabled: true, tools: {}, createdAt: at, updatedAt: at });
+    return this.items.insert({ id, name, url, enabled: true, readOnly: input.readOnly === true, tools: {}, createdAt: at, updatedAt: at });
   }
 
   async update(
     id: string,
-    patch: { name?: string | undefined; url?: string | undefined; enabled?: boolean | undefined; tools?: Record<string, ConnectorDecision> | undefined },
+    patch: {
+      name?: string | undefined;
+      url?: string | undefined;
+      enabled?: boolean | undefined;
+      readOnly?: boolean | undefined;
+      tools?: Record<string, ConnectorDecision> | undefined;
+    },
   ): Promise<Connector> {
     const name = patch.name?.trim();
     if (patch.name !== undefined && (!name || name.length > 60)) throw new ConnectorInputError("El nombre tiene que tener entre 1 y 60 caracteres.");
@@ -171,6 +182,7 @@ export class ConnectorStore {
       ...(name ? { name } : {}),
       ...(url ? { url } : {}),
       ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
+      ...(patch.readOnly !== undefined ? { readOnly: patch.readOnly } : {}),
       ...(patch.tools ? { tools: { ...c.tools, ...patch.tools } } : {}),
       updatedAt: this.now().toISOString(),
     }));

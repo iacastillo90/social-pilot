@@ -12,6 +12,7 @@ const createSchema = z
     id: z.string().min(1).max(24),
     name: z.string().min(1).max(60),
     url: z.string().min(1).max(2048),
+    readOnly: z.boolean().optional(),
     token: tokenSchema.optional(),
   })
   .strict();
@@ -21,6 +22,7 @@ const patchSchema = z
     name: z.string().min(1).max(60).optional(),
     url: z.string().min(1).max(2048).optional(),
     enabled: z.boolean().optional(),
+    readOnly: z.boolean().optional(),
     tools: z.record(z.string().min(1).max(128), z.enum(CONNECTOR_DECISIONS)).optional(),
     /** string: reemplaza el token; null: lo borra; ausente: lo deja como está. */
     token: tokenSchema.nullable().optional(),
@@ -55,7 +57,7 @@ export function connectorRoutes(ctx: ApiContext): Route {
 
     if (method === "POST" && !id) {
       const body = createSchema.parse(await readJson(req));
-      const connector = await store.create(body);
+      const connector = await store.create({ id: body.id, name: body.name, url: body.url, readOnly: body.readOnly });
       if (body.token) await credentials.setConnectorToken(connector.id, body.token);
       send(res, 201, await one(connector.id, true));
       return true;
@@ -66,7 +68,7 @@ export function connectorRoutes(ctx: ApiContext): Route {
     if (method === "PATCH" && !verb) {
       const body = patchSchema.parse(await readJson(req));
       await store.require(id);
-      await store.update(id, { name: body.name, url: body.url, enabled: body.enabled, tools: body.tools });
+      await store.update(id, { name: body.name, url: body.url, enabled: body.enabled, readOnly: body.readOnly, tools: body.tools });
       if (body.token !== undefined) await credentials.setConnectorToken(id, body.token);
       if (body.url !== undefined || body.token !== undefined || body.enabled !== undefined) await hub.forget(id);
       send(res, 200, await one(id, body.url !== undefined || body.token !== undefined || body.enabled === true));
