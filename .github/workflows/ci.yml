@@ -40,6 +40,36 @@ jobs:
       - name: Prueba de punta a punta (API y MCP reales, sin redes)
         run: corepack pnpm e2e
 
+  sim:
+    name: Equipo simulado
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: corepack pnpm install --frozen-lockfile
+      - name: Escenarios con el código del firmware en la PC (STT, modelo y TTS falsos)
+        run: corepack pnpm sim:device
+      - name: Resumen
+        if: always()
+        run: if [ -f sim/out/device/informe.md ]; then cat sim/out/device/informe.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: equipo-simulado
+          path: sim/out/device
+          if-no-files-found: warn
+      - name: El firmware en QEMU
+        run: corepack pnpm sim:qemu --log sim/out/qemu.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: qemu
+          path: sim/out/qemu.log
+          if-no-files-found: warn
+
   firmware:
     name: Firmware ESP32-S3
     runs-on: ubuntu-latest

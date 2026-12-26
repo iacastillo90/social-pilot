@@ -205,7 +205,8 @@ responde con `protocol` y `features` (`vad`, `stream_tts`, `confirm`, `metrics`,
 Tokens: cada dispositivo registrado en **Ajustes > Dispositivos** tiene su propio token (`spd_…`, se muestra
 una vez; se guarda solo su SHA-256 en `<storageDir>/assistant/devices.json`, hasta 50 equipos). Con ese
 token, el `deviceId` de la sesión es el del registro (el que manda el equipo se ignora), se anota la
-última conexión y la versión de firmware, y borrar el dispositivo lo deja afuera. El token compartido
+última conexión y la versión de firmware, y borrar el dispositivo lo
+deja afuera: si estaba conectado, recibe `auth_error` y se cierra en 10 s o menos. El token compartido
 (`VOICE_AUTH_TOKEN`) sigue funcionando, pero no puede aprobar acciones de la cola.
 
 | Cliente → servidor | Uso |

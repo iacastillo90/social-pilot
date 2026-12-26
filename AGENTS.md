@@ -27,7 +27,8 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 - `corepack pnpm run approve <list|show|approve|reject> [id]`
 - `docker compose up --build` (dashboard en http://localhost:8090)
 - `corepack pnpm run seed:demo` (datos de ejemplo, sin red)
-- `make -C firmware/esp32/test/host` (lógica pura del firmware en la PC); el firmware completo se compila con ESP-IDF 5.3 (`idf.py build` en `firmware/esp32`, también en CI)
+- `corepack pnpm sim:device` (el ESP32 simulado, con el código C del firmware, contra el servidor de voz; necesita make y gcc o clang) y `corepack pnpm sim:qemu` (el firmware en QEMU; Docker en Linux x86_64)
+- `make -C firmware/esp32/test/host` (lógica pura del firmware en la PC); el firmware completo se compila con ESP-IDF 5.3 (`idf.py build` en `firmware/esp32`, también en CI). Las decisiones del equipo van en archivos sin ESP-IDF (`app_logic.c`, `voice_rx.c`, `ui_model.c`), con prueba en la PC; `app_main.c` solo conecta el hardware
 
 ## Variables de entorno (LinkedIn OAuth 2.0)
 

@@ -17,17 +17,11 @@
 #include "play_queue.h"
 #include "proto.h"
 #include "sdkconfig.h"
+#include "sp_limits.h"
 
 static const char *TAG = "audio";
 
-/* ~12 s a 22050 Hz, en PSRAM. El servidor adelanta ~0,4 s; el resto es para uno viejo, que manda la
- * respuesta entera de golpe. Si aun así no entra, se pierde el final: nunca se espera. */
-#define PLAY_BUFFER_BYTES (512 * 1024)
 #define REF_BUFFER_BYTES (16 * 1024)   /* ~0,5 s de referencia a 16 kHz */
-#define SPEAKER_CHUNK 1024
-#define SPEAKER_IDLE_MS 30
-#define DMA_DESCS 6
-#define DMA_FRAMES 240 /* 6 × 240 muestras: ~65 ms a 22050 Hz ya entregados al I2S */
 
 static i2s_chan_handle_t s_rx, s_tx;
 static const esp_afe_sr_iface_t *s_afe;
@@ -67,8 +61,8 @@ static esp_err_t init_i2s(void)
 
     i2s_chan_config_t tx_chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_1, I2S_ROLE_MASTER);
     tx_chan.auto_clear = true; /* sin datos, silencio */
-    tx_chan.dma_desc_num = DMA_DESCS;
-    tx_chan.dma_frame_num = DMA_FRAMES;
+    tx_chan.dma_desc_num = SP_DMA_DESCS;
+    tx_chan.dma_frame_num = SP_DMA_FRAMES;
     ESP_ERROR_CHECK(i2s_new_channel(&tx_chan, &s_tx, NULL));
     i2s_std_config_t tx = {
         .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(22050),
@@ -153,7 +147,7 @@ static void fetch_task(void *arg)
 /* Cuánto le falta sonar, como mucho, a lo que ya se entregó al I2S. */
 static int dma_pending_ms(void)
 {
-    const int total = DMA_DESCS * DMA_FRAMES * 1000 / s_rate + 1;
+    const int total = SP_DMA_DESCS * SP_DMA_FRAMES * 1000 / s_rate + 1;
     const int64_t since = (esp_timer_get_time() - s_last_write_us) / 1000;
     return since >= total ? 0 : total - (int)since;
 }
@@ -188,15 +182,15 @@ static bool play_cut_since(uint32_t gen)
 static void speaker_task(void *arg)
 {
     (void)arg;
-    int16_t *buf = heap_caps_malloc(SPEAKER_CHUNK, MALLOC_CAP_INTERNAL);
-    int16_t *down = heap_caps_malloc(SPEAKER_CHUNK, MALLOC_CAP_INTERNAL);
+    int16_t *buf = heap_caps_malloc(SP_SPEAKER_CHUNK, MALLOC_CAP_INTERNAL);
+    int16_t *down = heap_caps_malloc(SP_SPEAKER_CHUNK, MALLOC_CAP_INTERNAL);
     configASSERT(buf && down);
     double phase = 0;
     uint32_t gen = 0;
     for (;;) {
         sp_pq_chunk_t chunk;
         xSemaphoreTake(s_play_lock, portMAX_DELAY);
-        const size_t n = sp_pq_read(&s_play, (uint8_t *)buf, SPEAKER_CHUNK, &chunk);
+        const size_t n = sp_pq_read(&s_play, (uint8_t *)buf, SP_SPEAKER_CHUNK, &chunk);
         xSemaphoreGive(s_play_lock);
         if (chunk.gen != gen) {
             /* Hubo un corte: lo viejo puede seguir en el I2S y en la referencia, pero no en la cola. */
@@ -209,7 +203,7 @@ static void speaker_task(void *arg)
             phase = 0;
         }
         if (n == 0) {
-            if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(SPEAKER_IDLE_MS)) == 0) {
+            if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(SP_SPEAKER_IDLE_MS)) == 0) {
                 xSemaphoreTake(s_play_lock, portMAX_DELAY);
                 sp_pq_idle(&s_play);
                 xSemaphoreGive(s_play_lock);
@@ -228,7 +222,7 @@ static void speaker_task(void *arg)
         size_t written = 0;
         i2s_channel_write(s_tx, buf, n, &written, portMAX_DELAY);
         s_last_write_us = esp_timer_get_time();
-        const size_t m = sp_resample_linear(buf, n / 2, s_rate, down, SPEAKER_CHUNK / 2, SP_MIC_SAMPLE_RATE, &phase);
+        const size_t m = sp_resample_linear(buf, n / 2, s_rate, down, SP_SPEAKER_CHUNK / 2, SP_MIC_SAMPLE_RATE, &phase);
         sp_pq_writer_t ref;
         xSemaphoreTake(s_ref_lock, portMAX_DELAY);
         sp_pq_begin(&s_ref, &ref, SP_MIC_SAMPLE_RATE);
@@ -243,10 +237,10 @@ esp_err_t sp_audio_init(sp_wake_cb_t on_wake, sp_frame_cb_t on_frame)
     s_on_frame = on_frame;
     s_play_lock = xSemaphoreCreateMutex();
     s_ref_lock = xSemaphoreCreateMutex();
-    uint8_t *play = heap_caps_malloc(PLAY_BUFFER_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    uint8_t *play = heap_caps_malloc(SP_PLAY_BUFFER_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     uint8_t *ref = heap_caps_malloc(REF_BUFFER_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (!s_play_lock || !s_ref_lock || !play || !ref) return ESP_ERR_NO_MEM;
-    sp_pq_init(&s_play, play, PLAY_BUFFER_BYTES);
+    sp_pq_init(&s_play, play, SP_PLAY_BUFFER_BYTES);
     sp_pq_init(&s_ref, ref, REF_BUFFER_BYTES);
     ESP_ERROR_CHECK(init_i2s());
     esp_err_t err = init_afe();

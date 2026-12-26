@@ -29,11 +29,13 @@ apps/
 ├── dashboard/     # Dashboard web (React + Vite, diseño de mac-talento360-demo, tema claro/oscuro), servido por nginx en Docker
 firmware/
 ├── esp32/         # Firmware del asistente físico (ESP-IDF 5.3, ESP-SR, protocolo de voz v1)
+sim/               # Equipo simulado para probar la voz sin la placa
 scripts/
 ├── approve.ts     # CLI de aprobación humana
 docs/
 ├── ROADMAP.md     # Fases 1 a 6
 ├── SPEC.md        # Especificación técnica
+├── PRUEBA_HARDWARE.md # Qué comprobar con la placa en la mano
 └── TAREAS.md      # Backlog de la fase A
 ```
 
@@ -189,6 +191,11 @@ corepack pnpm test:coverage
 
 # Prueba de punta a punta: API y MCP como procesos reales, sin credenciales ni redes
 corepack pnpm build && corepack pnpm e2e
+
+# El ESP32 simulado contra el servidor de voz (necesita make y gcc o clang; en Mac, las Command Line Tools)
+corepack pnpm sim:device
+# El firmware compilado dentro de QEMU (necesita Docker en Linux x86_64)
+corepack pnpm sim:qemu
 ```
 
 ## Uso básico

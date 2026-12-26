@@ -13,3 +13,6 @@ coverage/
 
 # Claves privadas (por ejemplo, la que firma el firmware del ESP32): nunca en el repo.
 *.pem
+
+# Lo que genera la simulación.
+sim/out/

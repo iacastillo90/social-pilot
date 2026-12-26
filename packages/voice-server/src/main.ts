@@ -18,6 +18,7 @@ import { loadSilero, loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets, VO
 import { createVoiceServer } from './server.js';
 
 const PENDING_POLL_MS = 10_000;
+const REVOKED_POLL_MS = 10_000;
 const REMINDERS_POLL_MS = 30_000;
 /** Cuánto adelante guarda el equipo: alcanza para una noche o un fin de semana corto sin red. */
 const REMINDERS_AHEAD_MS = 48 * 3_600_000;
@@ -78,6 +79,7 @@ async function main(): Promise<void> {
       if (device) await devices.touch(device.id, firmware).catch(() => undefined);
       return device;
     },
+    isDeviceActive: async (id) => (await devices.list()).some((device) => device.id === id),
     port: config.port,
     host: config.host,
     authToken: secrets.authToken,
@@ -150,6 +152,9 @@ async function main(): Promise<void> {
   const pendingWatcher = setInterval(refreshQueue, PENDING_POLL_MS);
   pendingWatcher.unref();
   cleanups.push(() => clearInterval(pendingWatcher));
+  const revokedWatcher = setInterval(() => void server.dropRevoked(), REVOKED_POLL_MS);
+  revokedWatcher.unref();
+  cleanups.push(() => clearInterval(revokedWatcher));
   const remindersWatcher = setInterval(() => void server.refreshReminders(), REMINDERS_POLL_MS);
   remindersWatcher.unref();
   cleanups.push(() => clearInterval(remindersWatcher));
