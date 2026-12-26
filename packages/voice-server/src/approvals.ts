@@ -1,4 +1,13 @@
-import type { ActionService, ApprovalsStore, DeviceRegistry, PendingAction } from '@social-pilot/core';
+import {
+  runsOnApproval,
+  unreportedOutcomes,
+  type ActionOutcome,
+  type ActionService,
+  type ActionType,
+  type ApprovalsStore,
+  type DeviceRegistry,
+  type PendingAction,
+} from '@social-pilot/core';
 
 /** Lo que un dispositivo necesita para aprobar una acción de la cola sin pantalla. */
 export type PendingSummary = {
@@ -17,7 +26,13 @@ export interface DeviceApprovals {
   next(): Promise<PendingSnapshot>;
   /** Aprueba o rechaza en nombre del humano que apretó el botón del dispositivo. */
   decide(id: string, decision: 'approve' | 'reject', payloadHash: string, deviceId: string): Promise<'approved' | 'rejected'>;
+  /** Cómo terminó lo que se aprobó desde este dispositivo y todavía no se le contó. */
+  outcomes?(deviceId: string): Promise<DeviceOutcome[]>;
+  /** Anota que el dispositivo ya lo dijo. */
+  reported?(id: string): Promise<void>;
 }
+
+export type DeviceOutcome = { id: string } & ActionOutcome;
 
 const SUMMARY_MAX = 280;
 
@@ -57,10 +72,23 @@ export function describePending(action: Pick<PendingAction, 'type' | 'payload'>)
   return `${label}${network}${text}`;
 }
 
+/** Lo que se dice antes de decidir: qué es y qué pasa al mantener apretado el botón. */
+export function approvalPrompt(action: Pick<PendingSummary, 'type' | 'summary'>, count: number): string {
+  const more = count > 1 ? ` Hay ${count} esperando.` : '';
+  const runs = runsOnApproval({ type: action.type as ActionType });
+  const approve = !runs
+    ? 'aprobarla'
+    : action.type === 'connector_call'
+      ? 'aprobarla y ejecutarla ahora,'
+      : 'aprobarla y publicarla ahora,';
+  return `Para aprobar, ${action.summary}.${more} Mantené apretado Aprobar para ${approve} o Rechazar para descartarla.`;
+}
+
 /**
  * Aprobación física (T7) y estado de la cola para el dispositivo (T8). Nunca crea
  * ni modifica acciones: solo aprueba o rechaza una pendiente por su id y su hash,
- * y cada decisión queda en la auditoría con el nombre del dispositivo.
+ * y cada decisión queda en la auditoría con el nombre del dispositivo. No ejecuta:
+ * deja el pedido en la cola y la API, que tiene las credenciales, lo toma.
  */
 export function createDeviceApprovals(deps: {
   approvalsStore: ApprovalsStore;
@@ -88,8 +116,18 @@ export function createDeviceApprovals(deps: {
       if (!device) throw new Error('El dispositivo ya no está registrado');
       const by = `${device.name} (dispositivo)`;
       const options = { by, expectedHash: payloadHash };
-      const action = decision === 'approve' ? await deps.service.approve(id, options) : await deps.service.reject(id, options);
+      const action = decision === 'approve'
+        ? await deps.service.approve(id, { ...options, execute: { channel: 'voice', ref: deviceId } })
+        : await deps.service.reject(id, options);
       return action.status === 'approved' ? 'approved' : 'rejected';
+    },
+    async outcomes(deviceId) {
+      return unreportedOutcomes(await deps.approvalsStore.list(), 'voice', now())
+        .filter(({ action }) => action.requestedFrom?.ref === deviceId)
+        .map(({ action, outcome }) => ({ id: action.id, ...outcome }));
+    },
+    async reported(id) {
+      await deps.approvalsStore.markOutcomeReported(id);
     },
   };
 }

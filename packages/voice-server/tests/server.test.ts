@@ -92,6 +92,97 @@ describe("VoiceServer (protocolo ESP32-S3)", () => {
     client.close();
   });
 
+  it("no aprueba lo que el equipo no terminó de decir, ni un texto editado después", async () => {
+    let action = { id: "act_1", type: "publish_post", summary: "una publicación: VIEJO", payloadHash: "h1" };
+    const approvals = {
+      next: vi.fn(async () => ({ count: 1, action })),
+      decide: vi.fn(async () => "approved" as const),
+    };
+    server = createVoiceServer({
+      port: PORT,
+      authToken: "secret",
+      verifyDeviceToken: async () => ({ id: "dev" }),
+      approvals,
+      // Medio segundo de audio por frase.
+      speak: async (_text, _session, { onChunk }) => onChunk({ pcm: Buffer.alloc(16000, 1), sampleRate: 16000 }),
+    });
+    await server.start();
+    const device = await TestClient.connect();
+    const press = (payloadHash: string) => device.send({ type: "decide_pending", id: "act_1", decision: "approve", payloadHash });
+    device.send({ type: "auth", token: "spd", deviceId: "x", protocol: 1 });
+    expect((await device.until("announce")).at(-1)?.text).toContain("VIEJO");
+    await device.until("audio_start");
+
+    // Se edita mientras suena el texto viejo: el equipo recibe el hash nuevo sin haberlo oído.
+    action = { ...action, summary: "una publicación: NUEVO", payloadHash: "h2" };
+    await server.refreshPending();
+    expect((await device.until("pending")).at(-1)).toMatchObject({ action: { payloadHash: "h2" } });
+    press("h2");
+    // El equipo olvida la acción al apretar: se le manda de nuevo y se le dice desde el principio.
+    expect((await device.until("error")).at(-1)).toMatchObject({ code: "NOT_HEARD" });
+    expect((await device.until("pending")).at(-1)).toMatchObject({ action: { payloadHash: "h2" } });
+    expect((await device.until("announce")).at(-1)?.text).toContain("NUEVO");
+
+    // Apretar antes de que termine tampoco vale.
+    await device.until("audio_start");
+    press("h2");
+    expect((await device.until("error")).at(-1)).toMatchObject({ code: "NOT_HEARD" });
+    expect(approvals.decide).not.toHaveBeenCalled();
+    await device.until("announce");
+    await vi.waitFor(() => expect(server.canAnnounce()).toBe(true), { timeout: 5000 });
+    press("h2");
+    expect((await device.until("pending_result")).at(-1)).toMatchObject({ status: "approved" });
+    device.close();
+  });
+
+  it("dice qué pasa al aprobar y después cuenta el resultado en el mismo equipo, una vez", async () => {
+    const action = { id: "act_1", type: "publish_post", summary: "una publicación: Hola", payloadHash: "h1" };
+    let pending = true;
+    let results: { id: string; status: "executed"; text: string }[] = [];
+    const approvals = {
+      next: vi.fn(async () => (pending ? { count: 1, action } : { count: 0, action: null })),
+      decide: vi.fn(async () => {
+        pending = false;
+        return "approved" as const;
+      }),
+      outcomes: vi.fn(async (deviceId: string) => (deviceId === "dev_living" ? results : [])),
+      reported: vi.fn(async () => {
+        results = [];
+      }),
+    };
+    server = createVoiceServer({
+      port: PORT,
+      authToken: "secret",
+      verifyDeviceToken: async (token: string) => ({ id: token === "spd_living" ? "dev_living" : "dev_cocina" }),
+      approvals,
+    });
+    await server.start();
+    const other = await TestClient.connect();
+    other.send({ type: "auth", token: "spd_cocina", deviceId: "x", protocol: 1 });
+    await other.until("announce");
+    const device = await TestClient.connect();
+    device.send({ type: "auth", token: "spd_living", deviceId: "x", protocol: 1 });
+    expect((await device.until("announce")).at(-1)?.text).toBe(
+      "Para aprobar, una publicación: Hola. Mantené apretado Aprobar para aprobarla y publicarla ahora, o Rechazar para descartarla.",
+    );
+    device.send({ type: "decide_pending", id: "act_1", decision: "approve", payloadHash: "h1" });
+    expect((await device.until("pending_result")).at(-1)).toMatchObject({ status: "approved" });
+    await vi.waitFor(() => expect(server.canAnnounce()).toBe(true));
+
+    results = [{ id: "act_1", status: "executed", text: "Listo: se publicó en LinkedIn." }];
+    await vi.waitFor(async () => {
+      await server.refreshOutcomes();
+      expect(approvals.reported).toHaveBeenCalledWith("act_1");
+    });
+    const messages = await device.until("announce");
+    expect(messages.find((m) => m.type === "pending_result")).toMatchObject({ id: "act_1", status: "executed" });
+    expect(messages.at(-1)).toMatchObject({ id: "result:act_1", text: "Listo: se publicó en LinkedIn." });
+    await server.refreshOutcomes();
+    expect(approvals.reported).toHaveBeenCalledTimes(1);
+    device.close();
+    other.close();
+  });
+
   it("flujo completo: wake word → audio → transcripción → respuesta", async () => {
     const fakeAudio = Buffer.alloc(3200, 1);
     server = createVoiceServer({

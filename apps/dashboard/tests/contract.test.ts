@@ -113,6 +113,18 @@ describe("contrato dashboard ↔ API", () => {
     expect((await api.quota()).used.publish_post).toBeGreaterThanOrEqual(1);
   });
 
+  it("aprobar y ejecutar en un pedido publica una sola vez; WhatsApp no lo admite", async () => {
+    const created = await api.createPost({ text: "De una", visibility: "PUBLIC" });
+    const results = await Promise.allSettled([api.approveAndRun(created, "Ivan"), api.approveAndRun(created, "Ivan")]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect((await api.audit()).filter((e) => e.actionId === created.id && e.outcome === "executing")).toHaveLength(1);
+
+    const message = await api.createMessage("56912345678", { text: "Hola" });
+    const error = await api.approveAndRun(message).catch((e: unknown) => e);
+    expect((error as ApiError).status).toBe(400);
+    expect((await api.actions("pending")).map((a) => a.id)).toContain(message.id);
+  });
+
   it("un hash viejo no aprueba: el cliente pide volver a leer", async () => {
     const created = await api.createPost({ text: "Versión uno", visibility: "PUBLIC" });
     const edited = await api.edit(created, { text: "Versión dos", visibility: "PUBLIC" });

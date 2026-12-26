@@ -35,6 +35,39 @@ prueba falla en `8aaa3af` porque `audio_stop` nunca llega.
 Node 24.24.0: tipos, lint, 699 pruebas en 93 archivos, build, dashboard, e2e y pruebas de firmware en PC, en verde.
 Cobertura: líneas 89,95 %, sentencias 86,73 %, funciones 85,36 %, ramas 77,74 %. `git diff 8aaa3af` no toca WhatsApp.
 
+## Fase 2: aprobar y ejecutar (26-12-2026)
+
+La hizo el orquestador en orden (los cambios comparten archivos); el Revisor la revisó aparte.
+
+| Criterio | Estado | Evidencia |
+|---|---|---|
+| Aprobar en el dispositivo, Telegram o el panel ejecuta, y se dice antes de decidir | hecho | probado: `telegram.test.ts`, `approvals.test.ts`, `server.test.ts`, `contract.test.ts` |
+| Ejecuta la API; la voz deja el pedido sin credenciales | hecho | probado: `executor.test.ts` y `scripts/e2e.mjs` con procesos reales |
+| Sin esperar el sondeo de 30 s | hecho | probado: unos 200 ms con el programador apagado (`e2e`) |
+| Resultado en el canal donde se aprobó | hecho | simulado: Bot API falsa y cliente de voz de prueba |
+| Doble pulsación, dos canales y reinicio: como máximo un envío | hecho | probado: `approve-execute.test.ts`; `e2e` con SIGKILL a mitad. El destino es un conector simulado |
+| Resultado incierto marcado y sin reintento | hecho | probado: `uncertain.test.ts`, `connectors.test.ts`, `e2e` |
+| Editar invalida la aprobación | hecho | probado: cola y voz (hay que oír el texto nuevo completo) |
+| Lo aprobado antes no se dispara | hecho | probado: `approve-execute.test.ts`, `e2e` |
+| WhatsApp no cambia | hecho | probado: `approve-execute.test.ts`, `telegram.test.ts`, `uncertain.test.ts`; sus archivos no están en el diff |
+
+Cierre, Node 24.24.0: tipos, lint, 729 pruebas en 96 archivos, build, dashboard, e2e y firmware en PC, en verde.
+Cobertura: líneas 90,23 %, sentencias 86,98 %, funciones 85,81 %, ramas 78,20 %.
+
+El Revisor no encontró envíos dobles. Sí 2 fallos graves (por voz se podía aprobar un texto editado o que no se había
+oído), 3 medios (un aviso de Telegram fallido frenaba a los demás; el apagado cortaba conectores en curso; una llamada
+fallida cortaba otra del mismo conector) y 3 leves. Los graves y medios están corregidos con prueba.
+
+**Pendiente:** la placa (botón, frase y resultado oídos), Telegram real y redes reales con credenciales.
+
+Riesgos y decisiones:
+- Un error 5xx o un corte al publicar ahora es "resultado incierto" y gasta cupo: puede no haber salido. Se prefirió eso a
+  arriesgar un envío doble.
+- TikTok solo confirma que recibió el video; el estado final no se consulta y el mensaje lo dice.
+- Si la red publica y justo falla el guardado, la acción queda "publicándose" hasta 15 minutos y después incierta.
+- La CLI (`approve`) solo aprueba, como antes.
+- Un pedido que no empezó en 15 minutos se retira; la acción sigue aprobada para ejecutarla a mano.
+
 ## Mediciones de la fase 1
 
 En 4 núcleos, con frases en español generadas con Piper (voces `es_AR-daniela-high` y `es_MX-claude-high`). **No hay voz

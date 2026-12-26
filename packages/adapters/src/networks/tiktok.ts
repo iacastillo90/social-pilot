@@ -1,4 +1,4 @@
-import { errorDetail, NetworkApiError } from "./http.js";
+import { errorDetail, NetworkApiError, sendFinal } from "./http.js";
 
 export const TIKTOK_BASE_URL = "https://open.tiktokapis.com";
 
@@ -83,11 +83,13 @@ export function createTikTokPublisher(config: TikTokConfig) {
         post_info: { title: input.text, privacy_level: input.privacy },
         source_info: { source: "FILE_UPLOAD", video_size: size, chunk_size: size, total_chunk_count: 1 },
       });
-      const res = await fetchFn(upload_url, {
-        method: "PUT",
-        headers: { "Content-Type": input.video.contentType, "Content-Range": `bytes 0-${size - 1}/${size}` },
-        body: input.video.bytes,
-      });
+      const res = await sendFinal("TikTok", () =>
+        fetchFn(upload_url, {
+          method: "PUT",
+          headers: { "Content-Type": input.video.contentType, "Content-Range": `bytes 0-${size - 1}/${size}` },
+          body: input.video.bytes,
+        }),
+      );
       if (!res.ok) throw new NetworkApiError("TikTok", res.status, await errorDetail(res));
       return { externalId: publish_id };
     },

@@ -114,7 +114,8 @@ export type ServerMessage =
       count: number;
       action: { id: string; type: string; summary: string; payloadHash: string } | null;
     }
-  | { type: 'pending_result'; id: string; status: 'approved' | 'rejected' }
+  /** La decisión quedó registrada y, si se ejecutó al aprobar, otra vez con cómo terminó. */
+  | { type: 'pending_result'; id: string; status: 'approved' | 'rejected' | 'executed' | 'failed' | 'uncertain' | 'not_started' }
   /** v1, equipos con capacidades: una orden de una herramienta del equipo; responde `device_result`. */
   | { type: 'device_command'; id: string; name: DeviceCommandName; args: Record<string, unknown> }
   /**

@@ -13,10 +13,11 @@
 /* global process, console, fetch, setTimeout, clearTimeout */
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
+import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TOKEN = "e2e-dashboard-token-0123456789abcdef";
@@ -135,6 +136,112 @@ function mcpClient(child) {
   };
 }
 
+/** Servidor MCP simulado: cuenta cada llamada. `slow` recibe y no contesta nunca. */
+async function fakeConnector() {
+  const calls = [];
+  const server = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => {
+      if (req.method !== "POST") return res.writeHead(405).end();
+      const { id, method, params } = JSON.parse(raw);
+      if (id === undefined) return res.writeHead(202).end();
+      const reply = (result) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+      if (method === "initialize") {
+        return reply({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "simulado", version: "0" } });
+      }
+      if (method === "tools/list") return reply({ tools: ["quick", "late", "slow"].map((name) => ({ name, inputSchema: { type: "object" } })) });
+      calls.push(params.name);
+      const done = () => reply({ content: [{ type: "text", text: "hecho (simulado)" }] });
+      if (params.name === "quick") done();
+      if (params.name === "late") setTimeout(done, 1000);
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    url: `http://127.0.0.1:${server.address().port}/mcp`,
+    count: (name) => calls.filter((c) => c === name).length,
+    close: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
+
+async function until(fn, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await fn();
+    if (value || Date.now() > deadline) return value;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+/** La voz aprueba desde otro proceso, la API ejecuta, y matarla a mitad no repite el envío. */
+async function approveAndExecute({ call, storage, env, base, api }) {
+  const connector = await fakeConnector();
+  try {
+    const created = await call("POST", "/api/connectors", { id: "sim", name: "Simulado", url: connector.url });
+    check(created.status < 300 && created.body?.state === "ok", "el conector simulado se conecta", created.body);
+
+    // Mismo código que usa el servidor de voz: sin publicadores ni conectores.
+    const core = await import(pathToFileURL(path.join(root, "packages/core/dist/index.js")).href);
+    const approvalsStore = core.createApprovalsStore(storage);
+    const voice = new core.ActionService({ approvalsStore, auditLog: core.createAuditLog(storage), quotaStore: core.createQuotaStore(storage) });
+    const queue = (tool) => voice.queueConnectorCall({ connector: "sim", connectorName: "Simulado", tool, args: {} });
+    const press = (action) => voice.approve(action.id, { by: "e2e (dispositivo)", expectedHash: action.payloadHash, execute: { channel: "voice", ref: "dev" } });
+    const statusOf = async (action) => (await approvalsStore.get(action.id))?.status;
+
+    const old = await queue("quick");
+    await voice.approve(old.id, { by: "e2e", expectedHash: old.payloadHash });
+
+    // Programador apagado (1 h): si sale, es porque el ejecutor despertó.
+    const quick = await queue("quick");
+    const pressedAt = Date.now();
+    await press(quick);
+    const done = await until(async () => (await statusOf(quick)) === "executed");
+    check(done, "aprobar desde otro proceso despierta a la API", await statusOf(quick));
+    console.log(`    (en ${Date.now() - pressedAt} ms)`);
+    check(connector.count("quick") === 1, "salió una sola vez", connector.count("quick"));
+
+    const both = await queue("quick");
+    const web = () => call("POST", `/api/actions/${both.id}/approve`, { payloadHash: both.payloadHash, execute: true });
+    const race = await Promise.allSettled([web(), web(), press(both)]);
+    await until(async () => (await statusOf(both)) === "executed");
+    const won = race.filter((r) => r.status === "fulfilled" && (r.value.status === undefined || r.value.status === 200 || r.value.status === "approved")).length;
+    check(won === 1 && connector.count("quick") === 2, "doble pulsación y dos canales a la vez: un solo envío", { won, sent: connector.count("quick") });
+
+    const slow = await queue("slow");
+    await press(slow);
+    await until(() => connector.count("slow") === 1);
+    api.kill("SIGKILL");
+    await new Promise((resolve) => (api.exitCode !== null || api.signalCode ? resolve() : api.once("exit", resolve)));
+    check((await statusOf(slow)) === "executing", "la API muere con el envío en curso", await statusOf(slow));
+
+    // Aprobada mientras la API estaba caída: sale al volver.
+    const waiting = await queue("quick");
+    await press(waiting);
+    const second = start("packages/api/dist/main.js", env);
+    await waitForHealth(base, second);
+    await until(async () => (await statusOf(waiting)) === "executed");
+    check((await statusOf(waiting)) === "executed" && connector.count("quick") === 3, "lo aprobado con la API caída sale una vez al volver", connector.count("quick"));
+    const doubtful = await approvalsStore.get(slow.id);
+    check(doubtful?.status === "failed" && doubtful.uncertain === true, "el envío cortado queda incierto", doubtful);
+    check(connector.count("slow") === 1, "y no se reintenta", connector.count("slow"));
+    check((await statusOf(old)) === "approved", "una acción aprobada de antes no se dispara", await statusOf(old));
+
+    const late = await queue("late");
+    await press(late);
+    await until(() => connector.count("late") === 1);
+    second.kill("SIGTERM");
+    await new Promise((resolve) => second.once("exit", resolve));
+    check((await statusOf(late)) === "executed", "un apagado normal espera el envío en curso", await statusOf(late));
+    await waitForHealth(base, start("packages/api/dist/main.js", env)); // Lo que sigue usa la API.
+  } finally {
+    connector.close();
+  }
+}
+
 async function main() {
   const storage = await mkdtemp(path.join(os.tmpdir(), "social-pilot-e2e-"));
   try {
@@ -191,6 +298,9 @@ async function main() {
 
     const facebookOnly = await call("GET", "/api/actions?network=facebook");
     check(facebookOnly.body?.actions?.length === 1, "el filtro por red devuelve solo Facebook", facebookOnly.body?.actions?.length);
+
+    console.log("Aprobar y ejecutar (conector simulado en 127.0.0.1)");
+    await approveAndExecute({ call, storage, env, base, api });
 
     console.log("MCP (stdio, mismo almacenamiento)");
     const mcpProcess = start("packages/mcp-server/dist/main.js", env, ["pipe", "pipe", "pipe"]);

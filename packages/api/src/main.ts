@@ -31,6 +31,7 @@ import {
   createApiServer,
   createMediaAccess,
   createMediaStore,
+  EXECUTOR_OWNER,
   createTelegramAccessStore,
   createTelegramBot,
   loadPublicMediaSecret,
@@ -115,9 +116,17 @@ const server = createApiServer({
   storageDir: config.storageDir,
 });
 
+// Lo que este proceso dejó a medias al caerse queda como incierto antes de aceptar
+// pedidos: así no se confunde con algo que empiece ahora.
+await server.actions
+  .recoverOwn()
+  .then((actions) => actions.forEach((a) => logger.warn("publication interrupted, marked as failed", { actionId: a.id })))
+  .catch((error: unknown) => logger.error("recovery failed", { error }));
+
 server.listen(port, host, () => {
   void logStartup();
 });
+server.executor.start();
 
 async function logStartup(): Promise<void> {
   const publisher = await resolvePublisher().catch(() => undefined);
@@ -133,6 +142,7 @@ async function logStartup(): Promise<void> {
 // Publica lo que el humano aprobó con hora programada y dispara recordatorios.
 // Mismo publisher que la API: resuelve las imágenes del almacén de materiales.
 const scheduler: ActionService = new ActionService({
+  owner: EXECUTOR_OWNER,
   ...stores,
   resolvePublisher: async () => {
     const publisher = await resolvePublisher();
@@ -160,6 +170,8 @@ const periodic = startPeriodic(
         for (const f of r.failed) logger.error("scheduled post failed", { actionId: f.id, error: f.error });
       },
     },
+    // Respaldo: normalmente el ejecutor ya vio el cambio en la cola.
+    { name: "approved-now", run: () => server.executor.run() },
     {
       // Recordatorios vencidos: dejan un aviso para el dashboard y la voz.
       name: "reminders",
@@ -205,6 +217,7 @@ if (telegramConfig && "error" in telegramConfig) {
     config: telegramConfig,
     approvalsStore: stores.approvalsStore,
     service: scheduler,
+    executor: server.executor,
     storageDir: config.storageDir,
     timeZone: config.timezone,
     chat: server.chat ? { ...server.chat, access: telegramAccess } : undefined,
@@ -218,9 +231,10 @@ function shutdown(signal: string): void {
   logger.info("shutting down", { signal });
   periodic.stop();
   stopTelegram?.();
-  void connectorHub.close();
   void server.routines?.close();
-  server.close(() => process.exit(0));
+  // Espera lo que ya salió hacia una red, para guardar cómo terminó.
+  const executions = server.executor.stop().then(() => connectorHub.close());
+  server.close(() => void executions.then(() => process.exit(0)));
   server.closeIdleConnections();
   setTimeout(() => {
     logger.warn("forced exit after timeout");

@@ -1,6 +1,11 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+import { ActionService, createApprovalsStore, createAuditLog, FileQuotaStore } from "@social-pilot/core";
 import { describe, expect, it, vi } from "vitest";
 
-import { createDeviceApprovals, describePending } from "../src/approvals.js";
+import { approvalPrompt, createDeviceApprovals, describePending } from "../src/approvals.js";
 
 const base = { payloadHash: "h", status: "pending" as const };
 
@@ -23,6 +28,38 @@ describe("aprobación desde el dispositivo", () => {
     const long = describePending({ type: "publish_post", payload: { text: "a".repeat(400) } });
     expect(long.length).toBeLessThan(300);
     expect(long.endsWith("…")).toBe(true);
+  });
+
+  it("aclara qué hace el botón; para WhatsApp la frase no cambia", () => {
+    expect(approvalPrompt({ type: "connector_call", summary: "una acción de Calendario" }, 2)).toBe(
+      "Para aprobar, una acción de Calendario. Hay 2 esperando. Mantené apretado Aprobar para aprobarla y ejecutarla ahora, o Rechazar para descartarla.",
+    );
+    expect(approvalPrompt({ type: "send_message", summary: "un mensaje de WhatsApp: Hola" }, 1)).toBe(
+      "Para aprobar, un mensaje de WhatsApp: Hola. Mantené apretado Aprobar para aprobarla o Rechazar para descartarla.",
+    );
+  });
+
+  it("con la cola real: pide ejecutar sin credenciales y cuenta el resultado solo a su equipo", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "voice-approvals-"));
+    try {
+      const approvalsStore = createApprovalsStore(dir);
+      const deps = { approvalsStore, auditLog: createAuditLog(dir), quotaStore: new FileQuotaStore(dir, {}, "UTC") };
+      const service = new ActionService(deps);
+      const devices = { list: async () => [{ id: "dev_1", name: "Living", tokenHint: "abcd", createdAt: "" }] };
+      const approvals = createDeviceApprovals({ approvalsStore, service, devices });
+      const post = await service.draftPost({ text: "Hola", visibility: "PUBLIC", network: "facebook" });
+      await approvals.decide(post.id, "approve", post.payloadHash, "dev_1");
+      expect(await approvals.outcomes!("dev_1")).toEqual([]);
+
+      const api = new ActionService({ ...deps, resolveNetworkPublisher: async () => ({ publish: async () => ({ externalId: "1" }) }) });
+      await api.executeRequested(post.id);
+      expect(await approvals.outcomes!("dev_2")).toEqual([]);
+      expect(await approvals.outcomes!("dev_1")).toEqual([{ id: post.id, status: "executed", text: "Listo: se publicó en Facebook." }]);
+      await approvals.reported!(post.id);
+      expect(await approvals.outcomes!("dev_1")).toEqual([]);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("muestra la pendiente más vieja que no venció y decide con el nombre del dispositivo", async () => {
@@ -48,7 +85,7 @@ describe("aprobación desde el dispositivo", () => {
     expect(snapshot.action).toMatchObject({ id: "vieja", summary: "una publicación: Primero", payloadHash: "h" });
 
     await expect(approvals.decide("vieja", "approve", "h", "dev_1")).resolves.toBe("approved");
-    expect(approve).toHaveBeenCalledWith("vieja", { by: "Escritorio (dispositivo)", expectedHash: "h" });
+    expect(approve).toHaveBeenCalledWith("vieja", { by: "Escritorio (dispositivo)", expectedHash: "h", execute: { channel: "voice", ref: "dev_1" } });
     await expect(approvals.decide("vieja", "reject", "h", "dev_1")).resolves.toBe("rejected");
     await expect(approvals.decide("vieja", "approve", "h", "dev_borrado")).rejects.toThrow("ya no está registrado");
   });

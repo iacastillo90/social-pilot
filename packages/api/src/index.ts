@@ -4,8 +4,9 @@ import http from "node:http";
 import { z } from "zod";
 
 import type { Assistant, ConversationRepository, RoutineEngine } from "@social-pilot/assistant";
-import { bearerToken, safeTokenEqual, type Logger } from "@social-pilot/core";
+import { bearerToken, safeTokenEqual, type ActionService, type Logger } from "@social-pilot/core";
 
+import type { ApprovalExecutor } from "./executor.js";
 import { HttpError, send, statusOf, type Route, type RouteRequest } from "./http.js";
 import { actionRoutes, draftRoutes } from "./routes/actions.js";
 import { chatRoutes } from "./routes/chat.js";
@@ -22,7 +23,7 @@ import { systemRoutes } from "./routes/system.js";
 import { telegramRoutes } from "./routes/telegram.js";
 
 export { CLIENT_HEADER } from "./http.js";
-export { withMediaImages, type ApiDependencies } from "./routes/context.js";
+export { EXECUTOR_OWNER, withMediaImages, type ApiDependencies } from "./routes/context.js";
 
 /**
  * API HTTP del dashboard. Expone lectura del estado y las decisiones humanas
@@ -35,17 +36,20 @@ export function createApiHandler(deps: ApiDependencies): http.RequestListener {
 
 /**
  * Servidor HTTP de la API. `routines` es el motor que el programador de main
- * hace correr; `chat`, el asistente que también atiende el bot de Telegram.
+ * hace correr; `chat`, el asistente que también atiende el bot de Telegram;
+ * `actions` y `executor`, la cola y quien ejecuta lo aprobado para ejecutar ya.
  */
 export type ApiServer = http.Server & {
   routines: RoutineEngine | undefined;
+  actions: ActionService;
+  executor: ApprovalExecutor;
   chat: { assistant: Assistant; conversations: ConversationRepository; ready: () => Promise<boolean> } | undefined;
 };
 
 export function createApiServer(deps: ApiDependencies): ApiServer {
   const { handler, ctx } = createApi(deps);
   const chat = ctx.chat ? { ...ctx.chat, ready: deps.llm ? async () => true : ctx.assistantConfigured } : undefined;
-  return Object.assign(http.createServer(handler), { routines: ctx.routineEngine, chat });
+  return Object.assign(http.createServer(handler), { routines: ctx.routineEngine, chat, actions: ctx.service, executor: ctx.executor });
 }
 
 function createApi(deps: ApiDependencies): { handler: http.RequestListener; ctx: ReturnType<typeof createApiContext> } {
@@ -126,6 +130,7 @@ export * from "./media.js";
 export * from "./auth.js";
 export * from "./public-media.js";
 export * from "./voice.js";
+export * from "./executor.js";
 export * from "./telegram.js";
 export * from "./telegram-access.js";
 export * from "./token-expiry.js";

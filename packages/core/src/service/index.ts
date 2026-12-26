@@ -1,8 +1,8 @@
-import { EXECUTING_TIMEOUT_MS, type ApprovalsStore, type DecisionOptions, type EditOptions, type PendingAction } from "../approvals/index.js";
+import { EXECUTING_TIMEOUT_MS, runsOnApproval, type ApprovalsStore, type DecisionOptions, type EditOptions, type PendingAction } from "../approvals/index.js";
 import type { AuditLog, AuditOutcome } from "../audit/index.js";
 import type { DraftLog, MessageReplyDraft, ProfileUpdateDraft } from "../drafts/index.js";
 import type { QuotaStore } from "../quota/index.js";
-import { ActionNotFoundError, ActionStateError, PublishError } from "../errors.js";
+import { ActionNotFoundError, ActionStateError, PublishError, UncertainResultError } from "../errors.js";
 import { summarizeConnectorCall, type ConnectorCallPayload } from "../connectors/index.js";
 import { networkOf, postQuotaFor, type PostNetwork, type QuotaAction, type SocialNetwork } from "../types.js";
 
@@ -148,7 +148,16 @@ export type ActionServiceDeps = {
    * las llamadas quedan aprobadas pero no se pueden ejecutar desde este proceso.
    */
   executeConnectorCall?: ((payload: ConnectorCallPayload) => Promise<{ text: string }>) | undefined;
+  /** Nombre del proceso que ejecuta; con él, `recoverOwn` reconoce al arrancar lo que dejó a medias. */
+  owner?: string | undefined;
 };
+
+/**
+ * Cuánto vale un "aprobar y ejecutar" que nadie alcanzó a empezar. Si el servidor
+ * estuvo caído más que esto, la acción sigue aprobada pero no sale sola: la
+ * persona esperaba que saliera en el momento.
+ */
+export const EXECUTE_REQUEST_MAX_AGE_MS = 15 * 60 * 1000;
 
 /** Tope del resultado de un conector que queda guardado en la acción. */
 export const CONNECTOR_RESULT_MAX_CHARS = 4000;
@@ -307,7 +316,7 @@ export class ActionService {
     await this.audit(
       action,
       "approved",
-      `User ${options.by} approve${action.scheduledFor ? ` (scheduled for ${action.scheduledFor})` : ""}`,
+      `User ${options.by} approve${action.scheduledFor ? ` (scheduled for ${action.scheduledFor})` : action.executeRequestedAt ? " and execute" : ""}`,
       options.by,
     );
     return action;
@@ -384,6 +393,48 @@ export class ActionService {
     return recovered;
   }
 
+  /**
+   * Al arrancar: cierra como inciertas las que este mismo proceso dejó a medias al
+   * caerse, sin esperar el plazo. Hay que llamarla antes de ejecutar nada.
+   */
+  async recoverOwn(now = new Date()): Promise<PendingAction[]> {
+    if (!this.deps.owner) return [];
+    const recovered = await this.deps.approvalsStore.recoverInterrupted(0, now, this.deps.owner);
+    for (const action of recovered) await this.audit(action, "error", action.error ?? "interrupted");
+    return recovered;
+  }
+
+  /** Acciones que la persona aprobó para ejecutar ya y todavía no empezaron. */
+  async listExecuteRequests(): Promise<PendingAction[]> {
+    return (await this.deps.approvalsStore.list("approved")).filter((a) => a.executeRequestedAt && runsOnApproval(a));
+  }
+
+  /**
+   * Ejecuta una acción que la persona aprobó para ejecutar ya y devuelve cómo quedó.
+   * No lanza si falla: el estado y el motivo quedan en la acción. Si no llegó a
+   * empezar (red sin conectar, vencida), retira el pedido para que no salga más tarde.
+   */
+  async executeRequested(id: string, now = new Date()): Promise<PendingAction> {
+    const action = await this.deps.approvalsStore.get(id);
+    if (!action) throw new ActionNotFoundError(id);
+    if (action.status !== "approved" || !action.executeRequestedAt || !runsOnApproval(action)) return action;
+    try {
+      if (now.getTime() - Date.parse(action.executeRequestedAt) > EXECUTE_REQUEST_MAX_AGE_MS) {
+        throw new ActionStateError("Execution request is too old");
+      }
+      return await this.execute(id, action.requestedFrom?.channel ?? "approval");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const dropped = await this.deps.approvalsStore.dropExecutionRequest(id, message).catch(() => undefined);
+      if (dropped) {
+        await this.audit(dropped, "error", `Not executed, still approved: ${message}`);
+        return dropped;
+      }
+      // Empezó (acá o en otro proceso): lo que vale es el estado guardado.
+      return (await this.deps.approvalsStore.get(id)) ?? action;
+    }
+  }
+
   private async publisherFor(network: SocialNetwork): Promise<PostPublisher | NetworkPublisher | undefined> {
     if (network === "linkedin") return this.getPublisher();
     return this.deps.resolveNetworkPublisher?.(network);
@@ -418,7 +469,7 @@ export class ActionService {
     }
     const quota: QuotaAction = existing.type === "send_message" ? "whatsapp_message" : postQuotaFor(network as PostNetwork);
 
-    const action = await this.deps.approvalsStore.claimForExecution(id);
+    const action = await this.deps.approvalsStore.claimForExecution(id, runsOnApproval(existing) ? this.deps.owner : undefined);
     await this.audit(action, "executing", `Execution started via ${source}`);
 
     try {
@@ -437,8 +488,10 @@ export class ActionService {
           : await publisher.publish(action.payload as StoredPostPayload | MessagePayload);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      await this.deps.quotaStore.release(quota);
-      await this.deps.approvalsStore.failExecution(id, message);
+      const uncertain = error instanceof UncertainResultError;
+      // Si puede haber salido, el cupo se da por usado.
+      if (!uncertain) await this.deps.quotaStore.release(quota);
+      await this.deps.approvalsStore.failExecution(id, message, { uncertain });
       await this.audit(action, "error", message);
       throw error instanceof PublishError ? error : new PublishError(message, { cause: error });
     }
@@ -453,7 +506,7 @@ export class ActionService {
   private async executeConnector(existing: PendingAction, source: string): Promise<PendingAction> {
     const run = this.deps.executeConnectorCall;
     if (!run) throw new PublishError("Los conectores no están disponibles en este proceso.");
-    const action = await this.deps.approvalsStore.claimForExecution(existing.id);
+    const action = await this.deps.approvalsStore.claimForExecution(existing.id, this.deps.owner);
     const payload = action.payload as ConnectorCallPayload;
     await this.audit(action, "executing", `Execution started via ${source}`);
     let text: string;
@@ -461,7 +514,7 @@ export class ActionService {
       ({ text } = await run(payload));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      await this.deps.approvalsStore.failExecution(existing.id, message);
+      await this.deps.approvalsStore.failExecution(existing.id, message, { uncertain: error instanceof UncertainResultError });
       await this.audit(action, "error", message);
       throw error instanceof PublishError ? error : new PublishError(message, { cause: error });
     }
@@ -471,3 +524,5 @@ export class ActionService {
     return executed;
   }
 }
+
+export * from "./outcome.js";

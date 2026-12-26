@@ -6,6 +6,8 @@ import {
   networkOf,
   parseList,
   readJsonFile,
+  runsOnApproval,
+  unreportedOutcomes,
   withFileLock,
   writeJsonFile,
   type ActionService,
@@ -13,6 +15,7 @@ import {
   type PendingAction,
 } from "@social-pilot/core";
 
+import type { ApprovalExecutor } from "./executor.js";
 import { formatPairingCode, PairingLimitError, PAIRING_CODE_TTL_MS, type TelegramAccessStore } from "./telegram-access.js";
 
 /**
@@ -24,7 +27,9 @@ import { formatPairingCode, PairingLimitError, PAIRING_CODE_TTL_MS, type Telegra
  * si la acción sigue pendiente con el mismo hash que se mostró: si alguien la
  * editó después, el botón ya no vale. La decisión pasa por el mismo
  * `ActionService` que el dashboard y queda auditada como "<nombre> (Telegram)".
- * El bot no ejecuta: aprobar no publica.
+ * El botón "Aprobar y publicar" (o "y ejecutar") le pide al ejecutor de la API que
+ * la acción salga ya, y el resultado llega al mismo chat. Un mensaje de WhatsApp
+ * solo se aprueba: se envía desde el panel o a su hora.
  *
  * Conversación: en un chat privado, un usuario permitido o emparejado habla con
  * el mismo asistente del panel (canal `telegram`, misma memoria, mismas
@@ -125,6 +130,7 @@ export type TelegramDeps = {
   config: TelegramConfig;
   approvalsStore: ApprovalsStore;
   service: Pick<ActionService, "approve" | "reject">;
+  executor: Pick<ApprovalExecutor, "settle">;
   storageDir: string;
   chat?: TelegramChatDeps | undefined;
   timeZone?: string | undefined;
@@ -186,6 +192,12 @@ Vence: ${expires}`;
   return `${what}${media}\n\n${text}${(payload.text ?? "").length > 1500 ? "…" : ""}\n\nVence: ${expires}`;
 }
 
+/** El botón dice qué pasa al apretarlo. */
+function approveLabel(action: PendingAction): string {
+  if (!runsOnApproval(action)) return "Aprobar";
+  return action.type === "connector_call" ? "Aprobar y ejecutar" : "Aprobar y publicar";
+}
+
 export function createTelegramBot(deps: TelegramDeps) {
   const fetchFn = deps.fetchFn ?? fetch;
   const log = deps.log ?? ((message: string) => console.error(`[social-pilot telegram] ${message}`));
@@ -228,10 +240,12 @@ export function createTelegramBot(deps: TelegramDeps) {
     });
   }
 
+  // El verbo viaja en el botón: `x` aprueba y ejecuta, `a` solo aprueba. Así un aviso
+  // viejo, que decía "Aprobar" a secas, sigue haciendo solo eso.
   const buttons = (action: PendingAction) => ({
     inline_keyboard: [
       [
-        { text: "Aprobar", callback_data: `a:${action.id}:${action.payloadHash.slice(0, HASH_PREFIX)}` },
+        { text: approveLabel(action), callback_data: `${runsOnApproval(action) ? "x" : "a"}:${action.id}:${action.payloadHash.slice(0, HASH_PREFIX)}` },
         { text: "Rechazar", callback_data: `r:${action.id}:${action.payloadHash.slice(0, HASH_PREFIX)}` },
       ],
     ],
@@ -281,6 +295,49 @@ export function createTelegramBot(deps: TelegramDeps) {
       }
     });
     return sentCount;
+  }
+
+  /** Resultados ya mandados o en camino, para no repetirlos si dos vueltas se cruzan. */
+  const reporting = new Set<string>();
+  /** Ejecuciones pedidas desde el bot, en curso. */
+  const executions = new Set<Promise<void>>();
+
+  /**
+   * Cuenta cómo terminó lo que se aprobó desde Telegram, en el chat donde se aprobó.
+   * Se anota después de mandarlo: si el bot se reinicia en el medio, lo cuenta al volver.
+   */
+  async function reportOutcomes(): Promise<number> {
+    let count = 0;
+    for (const { action, outcome } of unreportedOutcomes(await deps.approvalsStore.list(), "telegram", now())) {
+      const chatId = action.requestedFrom?.ref;
+      if (!chatId || !allowedChats.has(chatId) || reporting.has(action.id)) continue;
+      reporting.add(action.id);
+      try {
+        const url = (action.result as { url?: unknown } | null | undefined)?.url;
+        const link = outcome.status === "executed" && typeof url === "string" ? `\n${url}` : "";
+        // Por caracteres completos: Telegram rechaza un emoji partido.
+        const about = [...describeForTelegram(action, deps.timeZone).split("\n\nVence:")[0]!].slice(0, 200).join("");
+        await send(chatId, `${outcome.text}${link}\n\n${about}`);
+      } catch (error) {
+        // Se vuelve a intentar en la próxima vuelta, sin frenar los demás resultados.
+        reporting.delete(action.id);
+        log(`resultado sin avisar: ${error instanceof Error ? error.message : String(error)}`);
+        continue;
+      }
+      await deps.approvalsStore.markOutcomeReported(action.id);
+      count += 1;
+    }
+    return count;
+  }
+
+  /** Pide la ejecución sin frenar los demás mensajes y cuenta el resultado al terminar. */
+  function executeAndReport(id: string): void {
+    const work: Promise<void> = deps.executor
+      .settle(id)
+      .then(() => reportOutcomes())
+      .catch((error: unknown) => log(error instanceof Error ? error.message : String(error)))
+      .then(() => void executions.delete(work));
+    executions.add(work);
   }
 
   async function answer(queryId: string, text: string): Promise<void> {
@@ -480,12 +537,12 @@ export function createTelegramBot(deps: TelegramDeps) {
       await answer(query.id, "No tenés permiso para decidir esta acción.");
       return "unauthorized";
     }
-    const match = /^([ar]):([\w-]{1,64}):([0-9a-f]{16})$/.exec(query.data ?? "");
+    const match = /^([axr]):([\w-]{1,64}):([0-9a-f]{16})$/.exec(query.data ?? "");
     if (!match) {
       await answer(query.id, "Botón no reconocido.");
       return "invalid";
     }
-    const [, verb, id, prefix] = match as unknown as [string, "a" | "r", string, string];
+    const [, verb, id, prefix] = match as unknown as [string, "a" | "x" | "r", string, string];
     const action = await deps.approvalsStore.get(id);
     if (!action || action.status !== "pending" || new Date(action.expiresAt) <= now()) {
       await answer(query.id, "Esta acción ya no está pendiente.");
@@ -497,18 +554,28 @@ export function createTelegramBot(deps: TelegramDeps) {
     }
     const name = query.from.first_name?.trim() || query.from.username || String(query.from.id);
     const options = { by: `${name.slice(0, 60)} (Telegram)`, expectedHash: action.payloadHash };
-    const decided = verb === "a" ? await deps.service.approve(id, options) : await deps.service.reject(id, options);
-    await answer(query.id, verb === "a" ? "Aprobada" : "Rechazada");
+    const decided =
+      verb === "r"
+        ? await deps.service.reject(id, options)
+        : await deps.service.approve(id, { ...options, ...(verb === "x" ? { execute: { channel: "telegram" as const, ref: chatId } } : {}) });
+    const running = Boolean(decided.executeRequestedAt);
+    if (running) executeAndReport(id);
+    await answer(query.id, verb === "r" ? "Rechazada" : running ? "Aprobada, en marcha" : "Aprobada");
     // Se cierra aquí mismo; notifyPending ya no tiene que tocarla.
     let sent: Sent[] = [];
     await updateState((state) => {
       sent = state.notified[id] ?? [];
       delete state.notified[id];
     }).catch(() => undefined);
-    const label = verb === "a" ? `Aprobada por ${name}. Se publica desde el panel o a la hora programada.` : `Rechazada por ${name}.`;
+    const label =
+      verb === "r"
+        ? `Rechazada por ${name}.`
+        : running
+          ? `Aprobada por ${name}. Está en marcha: te aviso acá cómo termina.`
+          : `Aprobada por ${name}. Se publica desde el panel o a la hora programada.`;
     const targets = sent.length ? sent : query.message ? [{ chatId, messageId: query.message.message_id }] : [];
     await closeMessages(targets, `${describeForTelegram(decided, deps.timeZone)}\n\n${label}`);
-    return verb === "a" ? "approved" : "rejected";
+    return verb === "r" ? "rejected" : "approved";
   }
 
   /**
@@ -542,15 +609,17 @@ export function createTelegramBot(deps: TelegramDeps) {
     return results;
   }
 
-  /** Espera a que terminen las respuestas en curso. */
+  /** Espera a que terminen las respuestas y las ejecuciones en curso. */
   async function idle(): Promise<void> {
-    while (queues.size) await Promise.all([...queues.values()].map((q) => q.tail));
+    while (queues.size || executions.size) await Promise.all([...[...queues.values()].map((q) => q.tail), ...executions]);
   }
 
   /** Arranca el bot: long poll de mensajes y pulsaciones y revisión de pendientes cada `notifyMs`. */
   function start(options: { notifyMs?: number } = {}): () => void {
     const timer = setInterval(() => {
-      notifyPending().catch((error: unknown) => log(error instanceof Error ? error.message : String(error)));
+      for (const task of [notifyPending, reportOutcomes]) {
+        task().catch((error: unknown) => log(error instanceof Error ? error.message : String(error)));
+      }
     }, options.notifyMs ?? 10_000);
     timer.unref();
     void (async () => {
@@ -572,5 +641,5 @@ export function createTelegramBot(deps: TelegramDeps) {
     };
   }
 
-  return { notifyPending, pollOnce, handleCallback, handleMessage, idle, start };
+  return { notifyPending, reportOutcomes, pollOnce, handleCallback, handleMessage, idle, start };
 }

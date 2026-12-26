@@ -1,5 +1,5 @@
 import { GRAPH_BASE_URL, GRAPH_VERSION } from "./facebook.js";
-import { errorDetail, NetworkApiError, postJson } from "./http.js";
+import { errorDetail, NetworkApiError, postJson, postJsonFinal } from "./http.js";
 
 export type InstagramConfig = {
   igUserId: string;
@@ -49,7 +49,7 @@ export function createInstagramPublisher(config: InstagramConfig) {
         config.accessToken,
       );
       await waitReady(container.id);
-      const published = await postJson<{ id: string }>(
+      const published = await postJsonFinal<{ id: string }>(
         "Instagram",
         fetchFn,
         `${user}/media_publish`,

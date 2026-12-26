@@ -115,7 +115,7 @@ export function App() {
   const refreshPending = useCallback(() => {
     Promise.all([api.actions(), api.drafts()])
       .then(([actions, drafts]) => {
-        const posts = actions.filter((a) => a.status === "pending" || (a.status === "approved" && !a.scheduledFor)).length;
+        const posts = actions.filter((a) => a.status === "pending" || (a.status === "approved" && !a.scheduledFor && !a.executeRequestedAt)).length;
         setPending(posts + drafts.filter((d) => !d.doneAt).length);
       })
       .catch(() => undefined);
