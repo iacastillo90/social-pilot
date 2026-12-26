@@ -3,7 +3,7 @@
  * Ethernet emulada). El resto del firmware es el de ../../main, sin cambios.
  *
  * El puerto serie hace de persona, una letra por vez:
- *   w  dice "Hi ESP"      h  dice la frase grabada (jfk.pcm)     r  reinicia
+ *   w  dice "Hi ESP"      h  dice la frase grabada (jfk.pcm)
  * y las líneas "QEMU ..." cuentan qué se vería o se oiría.
  */
 #include <stdio.h>
@@ -17,7 +17,6 @@
 #include "esp_heap_caps.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
-#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -167,7 +166,6 @@ static void person_task(void *arg)
         if (uart_read_bytes(UART_NUM_0, &key, 1, portMAX_DELAY) != 1) continue;
         if (key == 'w' && s_on_wake) s_on_wake();
         if (key == 'h') s_voice_at = 0;
-        if (key == 'r') esp_restart();
     }
 }
 
