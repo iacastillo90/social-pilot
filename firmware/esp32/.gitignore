@@ -12,3 +12,4 @@ build-pantalla/
 test/host/test_device
 test/host/sim_device
 test/host/*.o
+qemu/build/

@@ -55,7 +55,11 @@ export type RealEngines = {
   speak(text: string, options: SpeakOptions): Promise<void>;
 };
 
-export type RigOptions = { seed?: number; respond?: Turn; real?: RealEngines | undefined };
+/**
+ * `real`: reloj de la máquina, y los motores que traiga en lugar de los falsos.
+ * `external`: además se conecta un equipo que no maneja el banco (QEMU).
+ */
+export type RigOptions = { seed?: number; respond?: Turn; real?: Partial<RealEngines> | undefined; external?: boolean };
 
 /** La simulación no puede confundirse con un entorno real. */
 export function assertSimulationAllowed(env: NodeJS.ProcessEnv = process.env): void {
@@ -133,8 +137,9 @@ export class SimDevice {
   async say(text: string): Promise<{ from: number; to: number }> {
     this.note("escenario", "la persona dice", text);
     const at = this.rig.now + 20;
-    if (!this.rig.options.real) return this.mic.say(at, text);
-    return this.play(await this.rig.options.real.voice(text));
+    const { real } = this.rig.options;
+    if (!real?.voice) return this.mic.say(at, text);
+    return this.play(await real.voice(text));
   }
 
   /** Suena una grabación (16 kHz) frente al micrófono. */
@@ -501,12 +506,12 @@ export class Rig {
           return offlineNotice(texts.filter((t): t is string => !!t));
         }),
       processAudio: async (pcm, session, { signal }) => {
-        const text = real ? await real.transcribe(pcm, session.sampleRate, signal) : await this.transcribe(pcm, signal);
+        const text = real?.transcribe ? await real.transcribe(pcm, session.sampleRate, signal) : await this.transcribe(pcm, signal);
         this.transcripts.push(text);
         return text;
       },
       respond: (text, _session, options) => this.respond(text, options, this),
-      speak: (text, _session, options) => (real ? this.speakReal(real, text, options) : this.speak(text, options)),
+      speak: (text, _session, options) => (real?.speak ? this.speakReal(real.speak, text, options) : this.speak(text, options)),
     };
     const server = createVoiceServer(config);
     await server.start();
@@ -566,6 +571,7 @@ export class Rig {
 
   /** Un socket cortado de un lado tarda un instante real en cerrarse del otro. */
   private async socketsAgree(): Promise<void> {
+    if (this.options.external) return;
     const open = (): number => this.devices.reduce((sum, d) => sum + d.openSockets, 0);
     for (const until = performance.now() + 5000; this.server && this.server.connectionCount() !== open(); await immediate()) {
       if (performance.now() > until) throw new Error("El servidor y el equipo no coinciden en qué conexiones hay.");
@@ -636,10 +642,10 @@ export class Rig {
     }
   }
 
-  private async speakReal(real: RealEngines, text: string, options: SpeakOptions): Promise<void> {
+  private async speakReal(speak: RealEngines["speak"], text: string, options: SpeakOptions): Promise<void> {
     const spoken = { tone: -2, text, at: this.now, ms: 0 };
     this.spoken.push(spoken);
-    await real.speak(text, {
+    await speak(text, {
       ...options,
       onChunk: (chunk) => {
         spoken.ms += (chunk.pcm.length / 2 / chunk.sampleRate) * 1000;

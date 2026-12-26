@@ -152,4 +152,30 @@ describe("VoiceServer: herramientas del equipo y recordatorios sin conexión", (
     await vi.waitFor(() => expect(failure).toBeDefined());
     await expect(failure).resolves.toBe("El equipo se desconectó.");
   });
+
+  it("un equipo borrado se desconecta en la próxima revisión; los demás siguen", async () => {
+    const active = new Set(["dev_a", "dev_b"]);
+    let broken = true;
+    const config = {
+      verifyDeviceToken: async (token: string) => (active.has(token) ? { id: token } : undefined),
+      isDeviceActive: async (id: string) => {
+        if (broken) throw new Error("disco");
+        return active.has(id);
+      },
+    };
+    await start({ ...config, logger: { error: vi.fn() } as never });
+    const [a, b, shared] = [await device({ token: "dev_a" }), await device({ token: "dev_b" }), await device()];
+    const closed = new Promise<number>((resolve) => a.client.ws.once("close", resolve));
+    active.delete("dev_a");
+
+    await server.dropRevoked(); // El registro no se puede leer: no se echa a nadie.
+    expect(server.connectionCount()).toBe(3);
+
+    broken = false;
+    await server.dropRevoked();
+    expect((await a.client.until("auth_error")).at(-1)).toMatchObject({ type: "auth_error" });
+    expect(await closed).toBe(4001);
+    expect(server.connectionCount()).toBe(2);
+    for (const c of [b.client, shared.client]) c.close();
+  });
 });

@@ -102,6 +102,21 @@ void sp_vc_set_reminders_cb(sp_vc_reminders_cb_t cb)
     s_rem_cb = cb;
 }
 
+/* Cola del micrófono → servidor. Si la red se atasca, espera esta tarea y no la del micrófono. */
+static void mic_tx_task(void *arg)
+{
+    (void)arg;
+    static uint8_t block[2048];
+    for (;;) {
+        const size_t n = xStreamBufferReceive(s_mic, block, sizeof block, portMAX_DELAY);
+        if (s_mic_flush) {
+            if (xStreamBufferIsEmpty(s_mic)) s_mic_flush = false;
+            continue;
+        }
+        if (n > 0 && sp_vc_connected()) esp_websocket_client_send_bin(s_ws, (const char *)block, n, pdMS_TO_TICKS(SP_AUDIO_TIMEOUT_MS));
+    }
+}
+
 esp_err_t sp_vc_start(const char *url, sp_vc_cb_t cb)
 {
     s_cb = cb;
@@ -145,21 +160,6 @@ esp_err_t sp_vc_send_text(const char *json, int len)
 {
     if (!sp_vc_connected() || len <= 0) return ESP_ERR_INVALID_STATE;
     return esp_websocket_client_send_text(s_ws, json, len, pdMS_TO_TICKS(SP_TEXT_TIMEOUT_MS)) == len ? ESP_OK : ESP_FAIL;
-}
-
-/* Cola del micrófono → servidor. Si la red se atasca, espera esta tarea y no la del micrófono. */
-static void mic_tx_task(void *arg)
-{
-    (void)arg;
-    static uint8_t block[2048];
-    for (;;) {
-        const size_t n = xStreamBufferReceive(s_mic, block, sizeof block, portMAX_DELAY);
-        if (s_mic_flush) {
-            if (xStreamBufferIsEmpty(s_mic)) s_mic_flush = false;
-            continue;
-        }
-        if (n > 0 && sp_vc_connected()) esp_websocket_client_send_bin(s_ws, (const char *)block, n, pdMS_TO_TICKS(SP_AUDIO_TIMEOUT_MS));
-    }
 }
 
 void sp_vc_mic_reset(void)
