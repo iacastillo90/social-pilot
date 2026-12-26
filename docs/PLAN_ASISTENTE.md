@@ -177,6 +177,23 @@ Descartados por ahora: `mem0` (Apache-2.0) porque el repo ya tiene memoria con b
 `chrono-node` (MIT) porque el modelo ya resuelve las fechas relativas; `ical.js` (MPL-2.0) porque el servidor CalDAV ya
 expande las repeticiones.
 
+## Fase 7: lista para producción, con varios agentes (26-12-2026, en curso)
+
+Ivan dio el visto bueno a las 15:50 de Santiago. Cuatro agentes trabajan a la vez, encima del #74, cada uno en su rama y
+su PR en borrador, sin fusionar. Cada agente toca solo sus archivos, para que los PR no choquen. Mismas reglas de siempre:
+sin red real en pruebas, sin secretos, lo simulado se llama simulado y nadie aprueba en nombre de Ivan.
+
+| Rama | Qué busca | Archivos que le tocan | Ideas de repos abiertos |
+|---|---|---|---|
+| `fase-7/stt-parakeet` | Transcribir más rápido que Whisper base, medido con las frases de prueba | `packages/voice-backend/`, `scripts/bench-stt.ts`, líneas de voz de `.env.example` | sherpa-onnx (Apache-2.0) con Parakeet TDT 0.6b v3 (CC-BY-4.0, pide crédito) |
+| `fase-7/seguridad` | Revisar y cerrar fallas reales de seguridad, con una prueba por arreglo | `packages/api/`, `packages/mcp-server/`, `packages/core/src/auth`, `packages/core/src/web`, `packages/core/src/credentials` | Guías de OWASP, ideas de OpenClaw |
+| `fase-7/respuestas` | Mejores respuestas: más escenarios de evaluación y ajustes al modo de hablar y planear | `qa/`, `scripts/eval*`, `packages/core/src/persona`, `packages/core/src/planner`, `packages/assistant/` | promptfoo (MIT) como modelo de pruebas, OpenClaw |
+| `fase-7/despliegue` | Imágenes y despliegue más seguros y livianos, y la CI que lo revise | `Dockerfile`, `docker/`, `docker-compose.yml`, `.github/workflows/`, `docs/DEPLOY.md` | Trivy (Apache-2.0) para revisar imágenes |
+
+Un agente que agregue una dependencia anota su licencia en `THIRD_PARTY_NOTICES.md` y `docs/REUTILIZACION.md`. Esos dos
+archivos pueden chocar al fusionar, y el choque se resuelve juntando las dos anotaciones. Lo que quede sin medir o sin
+terminar se dice en el PR.
+
 ## Contratos compartidos
 
 Los define el orquestador. Un agente que necesite cambiarlos lo propone, no lo hace.
