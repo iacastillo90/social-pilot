@@ -164,7 +164,7 @@ Decisión: `postal-mime` en vez de `mailparser` (ver `docs/REUTILIZACION.md`, fa
 | Voz y tono: otra voz de Piper y Kokoro, con muestras WAV | pendiente | Hugging Face bloqueado desde este entorno: no se pudieron bajar voces ni sacar sus hashes. La voz ya se cambia con `PIPER_VOICE` y sus hashes en el Dockerfile |
 | Home Assistant (simulador con luces, enchufe, sensor y cerradura) | hecha (simulado) | Se conecta como conector MCP (el servidor MCP propio de Home Assistant, como servicio aparte). Cerraduras, alarmas, portones, válvulas y sirenas van siempre a la cola, aunque la herramienta esté permitida, por dominio, entidad o nombre (`sensitiveHomeTarget`). Probado con un Home Assistant falso por MCP: `packages/assistant/tests/home-assistant.test.ts`. Sin probar contra un Home Assistant real; falta revisar hoy si conviene su API REST en vez del MCP |
 | Cámara (contrato y simulador con imágenes fijas) | pendiente | |
-| Palabra de activación propia (informe de viabilidad con microWakeWord) | pendiente | |
+| Palabra de activación propia (informe de viabilidad con microWakeWord) | hecha (informe) | `docs/PALABRA_DE_ACTIVACION.md`: sin mediciones (Hugging Face bloqueado); recomienda medir primero un modelo ya entrenado en la placa |
 
 ## Contratos compartidos
 
