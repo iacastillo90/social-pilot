@@ -58,6 +58,18 @@ describe("API error handling", () => {
     expect(res.headers.get("x-request-id")).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it("sends security headers on every response, also the public ones and errors", async () => {
+    await start();
+    for (const url of [`${base}/health`, `${base}/actions`, `${base}/nope`]) {
+      const res = await fetch(url);
+      expect(res.headers.get("x-content-type-options"), url).toBe("nosniff");
+      expect(res.headers.get("x-frame-options"), url).toBe("DENY");
+      expect(res.headers.get("referrer-policy"), url).toBe("no-referrer");
+      expect(res.headers.get("content-security-policy"), url).toContain("frame-ancestors 'none'");
+      expect(res.headers.get("content-security-policy"), url).toContain("default-src 'none'");
+    }
+  });
+
   it("hides unexpected errors behind a generic 500 and logs them with the request id", async () => {
     const real = createApprovalsStore(dir);
     const broken: ApprovalsStore = Object.assign(Object.create(real) as ApprovalsStore, {
