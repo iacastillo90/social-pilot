@@ -189,6 +189,10 @@ jobs:
           if docker exec backend-ci sh -c 'command -v npm || command -v npx || command -v corepack'; then
             echo "la imagen del backend lleva gestores de paquetes" >&2; exit 1
           fi
+          # Sin dependencias opcionales: no lleva sherpa-onnx (solo lo usa la voz con VOICE_PARAKEET=1).
+          if docker exec backend-ci sh -c 'ls /app/node_modules/.pnpm | grep -q "^sherpa-onnx"'; then
+            echo "la imagen del backend lleva sherpa-onnx" >&2; exit 1
+          fi
           # El HEALTHCHECK de la imagen llega a healthy.
           for i in $(seq 1 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' backend-ci)" = healthy ] && break; sleep 2; done
           docker inspect -f '{{.State.Health.Status}}' backend-ci | grep -qx healthy
@@ -252,7 +256,30 @@ jobs:
               if [ -w /opt/whisper/whisper-server ] || [ -w /opt/piper/piper ]; then
                 echo "los binarios de la voz se pueden modificar" >&2; exit 1
               fi
-              touch /data/.escribible && rm /data/.escribible'
+              touch /data/.escribible && rm /data/.escribible
+              # Por defecto (VOICE_PARAKEET=0) no lleva sherpa-onnx ni su ONNX Runtime.
+              if ls /app/node_modules/.pnpm | grep -q "^sherpa-onnx"; then
+                echo "la imagen de voz por defecto lleva sherpa-onnx" >&2; exit 1
+              fi'
+      # Variante con Parakeet: reutiliza la caché de voice (whisper y Piper no cambian) y no la
+      # pisa. Solo se comprueba que el paquete entra y que su binario carga en la imagen.
+      - name: Construir voice con VOICE_PARAKEET=1
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: voice
+          build-args: VOICE_PARAKEET=1
+          push: false
+          load: true
+          tags: social-pilot-voice-parakeet:ci
+          cache-from: type=gha,scope=voice
+      - name: Probar voice con VOICE_PARAKEET=1 (sherpa-onnx-node carga)
+        run: |
+          docker run --rm --entrypoint node --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges:true -w /app/packages/voice-backend \
+            social-pilot-voice-parakeet:ci \
+            -e "const s = require('sherpa-onnx-node'); if (typeof s.OfflineRecognizer !== 'function') process.exit(1);"
+          docker image rm social-pilot-voice-parakeet:ci
       # Revisión de las imágenes con Trivy (Apache-2.0), fijado por commit. Solo corta la CI
       # un hallazgo CRÍTICO que ya tiene arreglo publicado; el resto queda en el informe.
       - name: Trivy - backend
