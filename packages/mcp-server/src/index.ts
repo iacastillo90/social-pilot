@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import {
   ActionService,
+  ActionStateError,
   createApprovalsStore,
   createAuditLog,
   createDraftLog,
@@ -199,6 +200,14 @@ export function createToolHandlers(deps: ServerDependencies): ToolHandlers {
 
     linkedin_execute_approved: async (args) => {
       const validated = TOOL_CONTRACTS.linkedin_execute_approved.input.parse(args);
+      // Si la persona la aprobó para una hora, la publica el programador a esa
+      // hora (o ella misma desde el panel): un modelo no la adelanta.
+      const target = await deps.approvalsStore.get(validated.actionId);
+      if (target?.status === "approved" && target.scheduledFor && Date.parse(target.scheduledFor) > Date.now()) {
+        throw new ActionStateError(
+          `Cannot execute action: a human scheduled it for ${target.scheduledFor} (programada). The scheduler publishes it then; only the human can publish it earlier from the dashboard.`,
+        );
+      }
       const executed = await service.execute(validated.actionId, "MCP server");
       return ok({
         actionId: executed.id,
