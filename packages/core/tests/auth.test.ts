@@ -122,5 +122,8 @@ describe("access tickets", () => {
     expect(verifyAccessTicket("secret-123456789012", `${p}.${forged}.${sig}`, 2_000)).toBeUndefined();
     expect(verifyAccessTicket("secret-123456789012", `${p}.${body}`, 2_000)).toBeUndefined();
     expect(verifyAccessTicket("secret-123456789012", undefined, 2_000)).toBeUndefined();
+    // Un pase válido con partes de más no es el que se firmó.
+    expect(verifyAccessTicket("secret-123456789012", `${ticket}.extra`, 2_000)).toBeUndefined();
+    expect(verifyAccessTicket("secret-123456789012", "x".repeat(10_000), 2_000)).toBeUndefined();
   });
 });

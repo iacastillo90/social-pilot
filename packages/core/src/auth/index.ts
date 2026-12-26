@@ -147,6 +147,8 @@ export const TRANSCRIBE_TICKET_SUBJECT = "voice-transcribe";
 export type AccessTicket = { sub: string; exp: number };
 
 const TICKET_PREFIX = "v1";
+/** Un pase real mide menos de 200 caracteres; más largo no se procesa. */
+const MAX_TICKET_LENGTH = 1024;
 
 function ticketSignature(secret: string, body: string): string {
   return crypto.createHmac("sha256", secret).update(`${TICKET_PREFIX}.${body}`).digest("base64url");
@@ -165,8 +167,10 @@ export function createAccessTicket(secret: string, sub: string, ttlMs: number, n
 
 /** Verifica un pase: firma en tiempo constante y vencimiento. Devuelve undefined si no vale. */
 export function verifyAccessTicket(secret: string, ticket: unknown, now = Date.now()): AccessTicket | undefined {
-  if (typeof ticket !== "string") return undefined;
-  const [prefix, body, signature] = ticket.split(".");
+  if (typeof ticket !== "string" || ticket.length > MAX_TICKET_LENGTH) return undefined;
+  const segments = ticket.split(".");
+  if (segments.length !== 3) return undefined;
+  const [prefix, body, signature] = segments;
   if (prefix !== TICKET_PREFIX || !body || !signature) return undefined;
   if (!safeTokenEqual(ticketSignature(secret, body), signature)) return undefined;
   try {
