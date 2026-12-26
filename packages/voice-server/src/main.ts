@@ -11,13 +11,12 @@ import {
   loadConfig,
   SPEECH_SAMPLE_RATE,
   TRANSCRIBE_TICKET_SUBJECT,
-  verifyAccessTicket,
 } from '@social-pilot/core';
 import { VoiceBackend } from '@social-pilot/voice-backend';
 
 import { createAnnouncer, offlineNotice } from './announce.js';
 import { createDeviceApprovals } from './approvals.js';
-import { loadSilero, loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets, VOICE_TICKET_SUBJECT } from './runtime.js';
+import { loadSilero, loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets, ticketVerifier, VOICE_TICKET_SUBJECT } from './runtime.js';
 import { createVoiceServer } from './server.js';
 
 const PENDING_POLL_MS = 10_000;
@@ -94,11 +93,10 @@ async function main(): Promise<void> {
     // El dashboard entra con un pase corto que firma la API con el mismo secreto.
     ...(secrets.authToken
       ? {
-          verifyTicket: (ticket: string) =>
-            verifyAccessTicket(secrets.authToken as string, ticket)?.sub === VOICE_TICKET_SUBJECT,
+          verifyTicket: ticketVerifier(secrets.authToken, VOICE_TICKET_SUBJECT),
           // Notas de voz de Telegram: la API las manda con otro pase corto del mismo secreto.
           transcribeFile: {
-            authorize: (ticket: string) => verifyAccessTicket(secrets.authToken as string, ticket)?.sub === TRANSCRIBE_TICKET_SUBJECT,
+            authorize: ticketVerifier(secrets.authToken, TRANSCRIBE_TICKET_SUBJECT),
             run: async (audio: Buffer, signal: AbortSignal) =>
               (await backend.transcribeAudio(await decodeWithFfmpeg(audio, signal), SPEECH_SAMPLE_RATE, signal)).text,
           },

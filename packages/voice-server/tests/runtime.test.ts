@@ -2,9 +2,10 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+import { createAccessTicket, TRANSCRIBE_TICKET_SUBJECT, VOICE_TICKET_SUBJECT } from "@social-pilot/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadSilero, loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets } from "../src/runtime.js";
+import { loadSilero, loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets, ticketVerifier } from "../src/runtime.js";
 
 describe("loadSilero", () => {
   it("falls back to the energy detector, with a warning, when the model cannot be loaded", () => {
@@ -112,6 +113,22 @@ describe("resolveVoiceServerSecrets", () => {
     await expect(fs.readdir(dir)).resolves.toEqual([]);
   });
 
+  it("refuses short environment tokens in production, like the dashboard and mcp-http", async () => {
+    await expect(resolveVoiceServerSecrets({ NODE_ENV: "production", VOICE_AUTH_TOKEN: "corto" }, dir)).rejects.toThrow(
+      /VOICE_AUTH_TOKEN es demasiado corto/,
+    );
+    await expect(
+      resolveVoiceServerSecrets({ NODE_ENV: "production", VOICE_AUTH_TOKEN: "device-token-0123456789", MCP_HTTP_TOKEN: "corto" }, dir),
+    ).rejects.toThrow(/MCP_HTTP_TOKEN es demasiado corto/);
+    const strong = await resolveVoiceServerSecrets(
+      { NODE_ENV: "production", VOICE_AUTH_TOKEN: "device-token-0123456789", MCP_HTTP_TOKEN: "mcp-token-0123456789" },
+      dir,
+    );
+    expect(strong.authToken).toBe("device-token-0123456789");
+    // En desarrollo y pruebas un token corto sigue sirviendo.
+    expect((await resolveVoiceServerSecrets({ VOICE_AUTH_TOKEN: "corto", MCP_HTTP_TOKEN: "corto" }, dir)).authToken).toBe("corto");
+  });
+
   it("only turns auth off explicitly and never in production", async () => {
     const dev = await resolveVoiceServerSecrets({ VOICE_AUTH: "off", MCP_HTTP_AUTH: "off" }, dir);
     expect(dev.authToken).toBeUndefined();
@@ -120,5 +137,28 @@ describe("resolveVoiceServerSecrets", () => {
     await expect(resolveVoiceServerSecrets({ VOICE_AUTH: "off", NODE_ENV: "production" }, dir)).rejects.toThrow(
       /VOICE_AUTH=off/,
     );
+  });
+});
+
+describe("ticketVerifier", () => {
+  const secret = "device-token-0123456789";
+  const now = 1_000_000;
+  const voice = ticketVerifier(secret, VOICE_TICKET_SUBJECT, () => now);
+  const transcribe = ticketVerifier(secret, TRANSCRIBE_TICKET_SUBJECT, () => now);
+
+  it("only accepts a ticket issued for its own purpose", () => {
+    const voiceTicket = createAccessTicket(secret, VOICE_TICKET_SUBJECT, 60_000, now).ticket;
+    const transcribeTicket = createAccessTicket(secret, TRANSCRIBE_TICKET_SUBJECT, 60_000, now).ticket;
+    expect(voice(voiceTicket)).toBe(true);
+    expect(transcribe(transcribeTicket)).toBe(true);
+    // Mismo secreto, otro `sub`: un pase de transcripción no abre la voz, ni al revés.
+    expect(voice(transcribeTicket)).toBe(false);
+    expect(transcribe(voiceTicket)).toBe(false);
+    expect(voice(createAccessTicket(secret, "otra-cosa", 60_000, now).ticket)).toBe(false);
+  });
+
+  it("rejects expired tickets and tickets signed with another secret", () => {
+    expect(voice(createAccessTicket(secret, VOICE_TICKET_SUBJECT, 60_000, now - 120_000).ticket)).toBe(false);
+    expect(voice(createAccessTicket("otro-secreto-0123456789", VOICE_TICKET_SUBJECT, 60_000, now).ticket)).toBe(false);
   });
 });
