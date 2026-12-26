@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createImapSource, createSmtpSender, parseRawEmail, type EmailAccountConfig } from "../src/email/index.js";
+import { createEmailReplyExecutor, createImapSource, createSmtpSender, parseRawEmail, type EmailAccountConfig } from "../src/email/index.js";
 
 /**
  * Las pruebas con servidor usan GreenMail local (servicio de la CI, o
@@ -65,5 +65,30 @@ describe.skipIf(!host)("correo contra GreenMail", () => {
     await sender.send({ to: [user], subject: "Tercero", text: "tres" });
     const third = await source.fetchNew(again.cursor);
     expect(third.messages.map((m) => m.subject)).toEqual(["Tercero"]);
+  });
+});
+
+describe("respuesta de correo aprobada", () => {
+  const payload = (args: Record<string, unknown>) => ({ connector: "email", connectorName: "Correo", tool: "email_send", args, summary: "" });
+
+  it("manda lo aprobado y nada más", async () => {
+    const sent: unknown[] = [];
+    const run = createEmailReplyExecutor({ send: async (m) => (sent.push(m), { messageId: "<r1@x>" }) });
+    const out = await run(payload({ to: ["ana@example.com"], subject: "Re: hola", text: "Gracias", inReplyTo: "<a@x>" }));
+    expect(out.text).toContain("ana@example.com");
+    expect(sent).toEqual([{ to: ["ana@example.com"], subject: "Re: hola", text: "Gracias", inReplyTo: "<a@x>" }]);
+  });
+
+  it("si no conecta, falló; si se corta después, el resultado es incierto", async () => {
+    const fail = (code?: string) =>
+      createEmailReplyExecutor({ send: async () => Promise.reject(Object.assign(new Error("corte"), code ? { code } : {})) });
+    await expect(fail("ECONNREFUSED")(payload({ to: ["a@b.co"], subject: "s", text: "t" }))).rejects.toMatchObject({ name: "PublishError" });
+    await expect(fail()(payload({ to: ["a@b.co"], subject: "s", text: "t" }))).rejects.toMatchObject({ name: "UncertainResultError" });
+  });
+
+  it("no ejecuta otra herramienta ni una respuesta incompleta", async () => {
+    const run = createEmailReplyExecutor({ send: async () => ({ messageId: "x" }) });
+    await expect(run({ ...payload({}), tool: "otra" })).rejects.toThrow();
+    await expect(run(payload({ to: "a@b.co", subject: "s", text: "t" }))).rejects.toThrow(/incompleta/);
   });
 });
