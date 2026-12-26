@@ -32,6 +32,8 @@ import {
   type RoutineStore,
   type SkillStore,
   type SocialNetwork,
+  type EmailReplyInput,
+  type InboxStore,
 } from "@social-pilot/core";
 import { createInProcessToolProvider } from "@social-pilot/mcp-server";
 
@@ -108,6 +110,8 @@ export type ApiDependencies = {
    * `queueEmailReply`). Sin él, aprobarla falla con un error visible.
    */
   emailReply?: ((payload: ConnectorCallPayload) => Promise<{ text: string }>) | undefined;
+  /** Bandeja de entrada: el chat la lee con inbox_list e inbox_read (y responde con inbox_draft_reply si hay correo). */
+  inbox?: InboxStore | undefined;
   /** Solo para tests: cómo abrir la sesión con un conector. */
   connectorConnect?: ConnectRemote | undefined;
   /**
@@ -275,6 +279,8 @@ export function createApiContext(deps: ApiDependencies) {
               planner: deps.planner,
               resolvePublisher: () => service.getPublisher(),
               resolveNetworkPublisher: deps.resolveNetworkPublisher,
+              ...(deps.inbox ? { inbox: deps.inbox } : {}),
+              ...(deps.inbox && deps.emailReply ? { queueEmailReply: (input: EmailReplyInput) => service.queueEmailReply(input) } : {}),
             }) as ToolProvider),
           )),
           ...(deps.planner ? { planner: deps.planner } : {}),

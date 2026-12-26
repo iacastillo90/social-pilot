@@ -27,6 +27,7 @@ import {
 } from "@social-pilot/core";
 
 import { ASSISTANT_TOOLS, type AssistantToolDeps, type AssistantToolName } from "./tools/assistant.js";
+import { INBOX_TOOLS, type InboxToolDeps, type InboxToolName } from "./tools/inbox.js";
 import { TOOL_CONTRACTS } from "./tools/contracts.js";
 
 export { ASSISTANT_TOOLS, looksSecret, type AssistantToolName } from "./tools/assistant.js";
@@ -57,6 +58,10 @@ export type ServerDependencies = {
   memoryIndex?: MemoryIndex | undefined;
   /** Solo tests: fetch de la búsqueda y la lectura web. */
   webFetch?: typeof fetch | undefined;
+  /** Bandeja de entrada; sin ella no hay herramientas inbox_*. */
+  inbox?: InboxToolDeps["inbox"] | undefined;
+  /** Respuestas de correo a la cola; sin esto no hay inbox_draft_reply. */
+  queueEmailReply?: InboxToolDeps["queueEmailReply"];
 };
 
 type ToolResult = {
@@ -288,6 +293,27 @@ export function createMcpServer(deps?: ServerDependencies): Server {
         }
       },
     );
+  }
+
+  if (deps?.inbox) {
+    const inboxDeps: InboxToolDeps = { inbox: deps.inbox, queueEmailReply: deps.queueEmailReply };
+    for (const name of Object.keys(INBOX_TOOLS) as InboxToolName[]) {
+      const definition = INBOX_TOOLS[name];
+      if (definition.needsReply && !deps.queueEmailReply) continue;
+      server.registerTool(
+        name,
+        { description: definition.description, inputSchema: definition.input, annotations: definition.annotations },
+        async (args: unknown) => {
+          try {
+            const output = await definition.run(inboxDeps, definition.input.parse(args ?? {}) as never);
+            return { content: [{ type: "text" as const, text: JSON.stringify(output) }], structuredContent: output };
+          } catch (error) {
+            const message = error instanceof z.ZodError ? `Datos inválidos: ${error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}` : error instanceof Error ? error.message : String(error);
+            return { content: [{ type: "text" as const, text: message }], isError: true };
+          }
+        },
+      );
+    }
   }
 
   return server;
