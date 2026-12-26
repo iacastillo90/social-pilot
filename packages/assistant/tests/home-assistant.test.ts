@@ -25,7 +25,7 @@ async function startFakeHome() {
     { id: "sensor.temperatura", name: "Temperatura", state: "21.5" },
     { id: "lock.puerta_principal", name: "Cerradura de la puerta", state: "locked" },
   ];
-  const find = (args: { name?: string; entity_id?: string }) => entities.find((e) => e.id === args.entity_id || e.name.toLowerCase() === args.name?.toLowerCase());
+  const find = (args: { name?: string | undefined; entity_id?: string | undefined }) => entities.find((e) => e.id === args.entity_id || e.name.toLowerCase() === args.name?.toLowerCase());
   const target = { name: z.string().optional(), entity_id: z.string().optional(), domain: z.string().optional() };
   const handle = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const server = new McpServer({ name: "fake-home-assistant", version: "1.0.0" });
