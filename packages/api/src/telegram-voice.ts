@@ -1,44 +1,57 @@
-import { spawn } from "node:child_process";
+import { decodeWithFfmpeg, SPEECH_SAMPLE_RATE, TRANSCRIBE_TICKET_SUBJECT, VOICE_NOTE_MAX_SECONDS, createAccessTicket } from "@social-pilot/core";
 
-/** Una nota de voz más larga que esto no se transcribe (y no se descarga). */
-export const VOICE_NOTE_MAX_SECONDS = 120;
+export { decodeWithFfmpeg, VOICE_NOTE_MAX_SECONDS };
+
 /** Tamaño máximo de la nota que se descarga (Opus a 32 kbit/s da unos 500 KB en 2 minutos). */
 export const VOICE_NOTE_MAX_BYTES = 2 * 1024 * 1024;
 /** Frecuencia del audio que recibe la transcripción. */
-export const VOICE_SAMPLE_RATE = 16_000;
+export const VOICE_SAMPLE_RATE = SPEECH_SAMPLE_RATE;
 
 /** Transcribe audio PCM de 16 bits, mono. */
 export type TranscribeVoice = (pcm: Buffer, sampleRate: number, signal?: AbortSignal) => Promise<string>;
 
+/** Lo que el bot necesita para entender notas de voz: el archivo tal cual llega, y el texto. */
 export type TelegramVoiceDeps = {
-  transcribe: TranscribeVoice;
-  /** Pasa la nota (OGG con Opus) a PCM de 16 kHz. Por defecto, `ffmpeg`. */
-  decode?: ((audio: Buffer, signal?: AbortSignal) => Promise<Buffer>) | undefined;
+  transcribeNote: (audio: Buffer, signal?: AbortSignal) => Promise<string>;
 };
 
+/** Transcripción en este proceso: `ffmpeg` (o `decode`) a PCM de 16 kHz y después `transcribe`. */
+export function localVoiceTranscriber(
+  transcribe: TranscribeVoice,
+  decode: (audio: Buffer, signal?: AbortSignal) => Promise<Buffer> = decodeWithFfmpeg,
+): TelegramVoiceDeps {
+  return { transcribeNote: async (audio, signal) => transcribe(await decode(audio, signal), VOICE_SAMPLE_RATE, signal) };
+}
+
 /**
- * Pasa una nota de voz a PCM de 16 bits, 16 kHz, mono, con `ffmpeg` (o FFMPEG_BIN).
- * El audio entra y sale por tuberías: no se escribe nada en disco. Corta a los
- * VOICE_NOTE_MAX_SECONDS aunque la nota diga durar menos.
+ * Transcripción en el servidor de voz (`POST /transcribe`), que tiene Whisper y
+ * `ffmpeg`. Cada pedido lleva un pase corto firmado con el secreto compartido
+ * (VOICE_AUTH_TOKEN o voice.token), nunca el secreto.
  */
-export function decodeWithFfmpeg(audio: Buffer, signal?: AbortSignal, bin = process.env.FFMPEG_BIN?.trim() || "ffmpeg"): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const args = ["-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-t", String(VOICE_NOTE_MAX_SECONDS), "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1", "-ar", String(VOICE_SAMPLE_RATE), "pipe:1"];
-    const child = spawn(bin, args, { stdio: ["pipe", "pipe", "pipe"], ...(signal ? { signal } : {}) });
-    const out: Buffer[] = [];
-    let err = "";
-    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => {
-      if (err.length < 2000) err += chunk.toString();
-    });
-    child.on("error", (error: NodeJS.ErrnoException) =>
-      reject(new Error(error.code === "ENOENT" ? "No encuentro ffmpeg para leer la nota de voz." : `ffmpeg: ${error.message}`)),
-    );
-    child.on("close", (code) => {
-      if (code === 0) resolve(Buffer.concat(out));
-      else reject(new Error(`ffmpeg no pudo leer la nota de voz (${code}): ${err.trim().split("\n")[0] ?? ""}`));
-    });
-    child.stdin.on("error", () => undefined);
-    child.stdin.end(audio);
-  });
+export function remoteVoiceTranscriber(options: {
+  url: string;
+  secret: () => Promise<string>;
+  fetchFn?: typeof fetch | undefined;
+  now?: () => number;
+}): TelegramVoiceDeps {
+  const fetchFn = options.fetchFn ?? fetch;
+  return {
+    async transcribeNote(audio, signal) {
+      const { ticket } = createAccessTicket(await options.secret(), TRANSCRIBE_TICKET_SUBJECT, 60_000, (options.now ?? Date.now)());
+      let response: Response;
+      try {
+        response = await fetchFn(options.url, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${ticket}`, "Content-Type": "application/octet-stream" },
+          body: new Uint8Array(audio),
+          ...(signal ? { signal } : {}),
+        });
+      } catch {
+        throw new Error("No pude hablar con el servidor de voz para transcribir la nota.");
+      }
+      if (!response.ok) throw new Error(`El servidor de voz no pudo transcribir la nota (${response.status}).`);
+      const body = (await response.json().catch(() => ({}))) as { text?: unknown };
+      return typeof body.text === "string" ? body.text : "";
+    },
+  };
 }

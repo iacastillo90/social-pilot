@@ -27,6 +27,8 @@ import {
   createQuotaStore,
   InboxStore,
   loadConfig,
+  resolveAccessToken,
+  VOICE_TOKEN_FILE,
   parseLogLevel,
   startPeriodic,
 } from "@social-pilot/core";
@@ -36,6 +38,7 @@ import { ConnectorHub, ConversationRepository } from "@social-pilot/assistant";
 import { createTokenExpiryCheck } from "./token-expiry.js";
 import { describeDashboardAuth, resolveDashboardAuth } from "./auth.js";
 import {
+  remoteVoiceTranscriber,
   routeConnectorCall,
   createApiServer,
   createMediaAccess,
@@ -251,6 +254,18 @@ server.routines
   .catch((error: unknown) => logger.error("routine recovery failed", { error }));
 
 let stopTelegram: (() => void) | undefined;
+// Notas de voz de Telegram: las transcribe el servidor de voz (VOICE_TRANSCRIBE_URL, p. ej. http://voice:8790/transcribe).
+const transcribeUrl = process.env.VOICE_TRANSCRIBE_URL?.trim();
+let voiceSecret: Promise<string> | undefined;
+const telegramVoice = transcribeUrl
+  ? remoteVoiceTranscriber({
+      url: transcribeUrl,
+      secret: () =>
+        (voiceSecret ??= resolveAccessToken({ envValue: process.env.VOICE_AUTH_TOKEN, storageDir: config.storageDir, fileName: VOICE_TOKEN_FILE }).then(
+          (resolved) => resolved.token,
+        )),
+    })
+  : undefined;
 if (telegramConfig && "error" in telegramConfig) {
   logger.error("Telegram desactivado", { reason: telegramConfig.error });
 } else if (telegramConfig) {
@@ -261,7 +276,7 @@ if (telegramConfig && "error" in telegramConfig) {
     executor: server.executor,
     storageDir: config.storageDir,
     timeZone: config.timezone,
-    chat: server.chat ? { ...server.chat, access: telegramAccess } : undefined,
+    chat: server.chat ? { ...server.chat, access: telegramAccess, ...(telegramVoice ? { voice: telegramVoice } : {}) } : undefined,
     log: (message) => logger.warn("telegram", { message }),
   }).start();
   logger.info("Telegram enabled", { approvalChats: telegramConfig.allowedChatIds.length, chat: Boolean(server.chat) });
