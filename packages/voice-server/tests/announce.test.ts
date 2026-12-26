@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { offlineNotice, spokenNotice } from "../src/announce.js";
+import { createAnnouncer, offlineNotice, spokenNotice } from "../src/announce.js";
 
 describe("spokenNotice", () => {
   it("lee un recordatorio con su título", () => {
@@ -38,5 +38,54 @@ describe("offlineNotice", () => {
     expect(offlineNotice(["a", "b", "c", "d", "e", "f", "g"])).toBe(
       "Mientras no tenía conexión sonaron 7 recordatorios: a; b; c; d; e y 2 más.",
     );
+  });
+});
+
+describe("createAnnouncer", () => {
+  it("un aviso que falla con el equipo libre no traba a los demás ni se pierde", async () => {
+    const said: string[] = [];
+    let claimed = false;
+    let broken = true;
+    const run = createAnnouncer({
+      canAnnounce: () => true,
+      claim: async () => (claimed ? [] : ((claimed = true), ["a", "b"].map((id) => ({ id, kind: "reminder", title: id })))),
+      announce: async (id) => {
+        if (id === "a" && broken) return 0;
+        said.push(id);
+        return 1;
+      },
+    });
+    await run();
+    await run();
+    expect(said).toEqual(["b"]);
+    broken = false;
+    await run();
+    expect(said).toEqual(["b", "a"]);
+  });
+
+  it("guarda los avisos que no pudo decir y no empieza dos rondas a la vez", async () => {
+    const said: string[] = [];
+    let claims = 0;
+    let free = true;
+    const run = createAnnouncer({
+      canAnnounce: () => free,
+      claim: async () => (++claims === 1 ? ["a", "b", "c"].map((id) => ({ id, kind: "reminder", title: id })) : []),
+      announce: async (id) => {
+        if (!free) return 0;
+        said.push(id);
+        free = false; // La persona empieza a hablar mientras suena.
+        return 1;
+      },
+    });
+
+    await Promise.all([run(), run()]);
+    expect(said).toEqual(["a"]);
+    await run();
+    expect(claims).toBe(1);
+    free = true;
+    await run();
+    free = true;
+    await run();
+    expect(said).toEqual(["a", "b", "c"]);
   });
 });

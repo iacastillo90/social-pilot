@@ -1,0 +1,108 @@
+# Plan del asistente
+
+Estado de las fases de `PROMPT_ORQUESTADOR.md`. Se actualiza al cerrar cada tarea, para poder retomar.
+Estados: pendiente, en curso, hecha, bloqueada. Evidencia: **probado** (código real), **simulado** (dobles o
+servicios falsos) y **pendiente** (hardware, credenciales o red que no hubo).
+
+## Fase 0: línea base (24-12-2026, commit `8aaa3af`)
+
+Node 24.24.0, Linux x64, 4 núcleos.
+
+| Comando | Resultado |
+|---|---|
+| `corepack pnpm verify` (tipos, lint y pruebas) | 623 pruebas en 87 archivos, en verde |
+| Cobertura | líneas 89,16 %, sentencias 85,85 %, funciones 84,4 %, ramas 77,09 % |
+| `corepack pnpm build` y dashboard | en verde |
+| `corepack pnpm e2e` | en verde |
+| `make -C firmware/esp32/test/host` | en verde |
+
+Coincide con la referencia. El problema 1.1 se reprodujo en `packages/voice-server/tests/barge-in.test.ts`: la
+prueba falla en `8aaa3af` porque `audio_stop` nunca llega.
+
+## Fase 1: voz
+
+| Tarea | Responsable | Depende de | Estado | Evidencia |
+|---|---|---|---|---|
+| 1.1 Interrupción y ritmo de envío | Voz (ritmo), cerrada por el orquestador | — | hecha | probado: `barge-in.test.ts`, `pacing.test.ts`, `playback.test.ts`. Pendiente: oírlo en la placa |
+| 1.2 Micrófono sin bloqueo | Firmware, cerrada por el orquestador | — | hecha | probado: compila con ESP-IDF 5.3.2. Simulado en PC: `make -C firmware/esp32/test/host`. Pendiente: la placa |
+| 1.3 Transcripción con proceso persistente | Voz (transcripción), cerrada por el orquestador | — | hecha | probado: `whisper-server.test.ts` (servidor falso) y medición con los binarios y modelos reales |
+| 1.4 Fin de frase | Orquestador | 1.1 a 1.3 | hecha | probado: `silero.test.ts` y medición. Voces sintéticas |
+| Origen y licencias de lo reutilizado | Licencias | — | hecha | `docs/REUTILIZACION.md`, `THIRD_PARTY_NOTICES.md` |
+| Revisión de la fase | Revisor | todo lo anterior | hecha | nada grave; 2 fallos medios corregidos con prueba (ver abajo) |
+
+## Cierre de la fase 1
+
+Node 24.24.0: tipos, lint, 699 pruebas en 93 archivos, build, dashboard, e2e y pruebas de firmware en PC, en verde.
+Cobertura: líneas 89,95 %, sentencias 86,73 %, funciones 85,36 %, ramas 77,74 %. `git diff 8aaa3af` no toca WhatsApp.
+
+## Mediciones de la fase 1
+
+En 4 núcleos, con frases en español generadas con Piper (voces `es_AR-daniela-high` y `es_MX-claude-high`). **No hay voz
+humana real en español en estas mediciones**: sirven para comparar opciones, no como error esperable en uso.
+
+**Micrófono con el parlante trabado 2 s** (modelo en PC): antes se perdían 9 bloques de 20 y `audio_stop` se atendía a
+los 2134 ms; ahora no se pierde ninguno y se atiende a los 101 ms.
+
+**Transcripción** (`scripts/bench-stt.ts`; 24 frases, limpias y con ruido rosa a 10 dB; WER es la parte de palabras mal):
+
+| Motor y modelo | p50 | p95 | Memoria | WER limpio | WER con ruido |
+|---|---|---|---|---|---|
+| cli base (antes) | 1259 ms | 1340 ms | 283 MB | 19,7 % | — |
+| **server base (ahora)** | 1120 ms | 1250 ms | 311 MB | 19,7 % | 28,8 % |
+| cli small | 3916 ms | 4563 ms | 751 MB | 16,7 % | — |
+| server small | 3301 ms | 3850 ms | 779 MB | 16,7 % | 20,2 % |
+
+Tiempos con audio limpio. El proceso persistente ahorra poco aquí (unos 140 ms con base) porque lo que pesa es
+transcribir, no cargar. `base` sigue por defecto; `small` conviene con una CPU más rápida. `large-v3-turbo-q5_0`: sin medir.
+
+**Fin de frase** (12 frases: seguidas y con una pausa de 0,6, 1,0 o 1,5 s en el medio):
+
+| | Energía | Silero |
+|---|---|---|
+| Cortes en pausas de 0,6 s: silencio / ruido 20 dB / 10 dB | 1 / 6 / 6 de 12 | 0 / 2 / 1 de 12 |
+| Cortes en pausas de 1,0 y 1,5 s | todas | todas |
+| Cortes sin pausa, ruido 10 dB | 2 de 12 | 0 |
+| Fin de frase que nunca llega, ruido 10 dB | 5 de 48 | 0 |
+| Fin de frase detectado en silencio, p50 / p95 | 740 / 770 ms | 808 / 833 ms |
+| Turnos falsos en 60 s de golpes y teclas | 45 | 0 |
+| Costo por trozo de 32 ms | despreciable | 0,9 ms (p95 1,6) |
+
+Se adopta Silero. Smart Turn v3.2 no se adopta: sumado a cualquiera de los dos detectores no bajó los cortes (con Silero en
+silencio, 24 de 36 con y sin él), llevó el p95 a unos 2 s y cuesta 69 ms por consulta. Las voces sintéticas pueden
+perjudicarlo, porque se guía por la entonación. Las pausas de 1 s o más siguen cortando la frase: lo que se dice antes de
+la respuesta se suma a lo anterior.
+
+## Contratos compartidos
+
+Los define el orquestador. Un agente que necesite cambiarlos lo propone, no lo hace.
+
+**Ritmo de voz (protocolo v1, sin mensajes nuevos).**
+- El servidor manda el audio al ritmo de reproducción con un adelanto máximo de `VOICE_PLAYBACK_LEAD_MS` (400
+  por defecto) más un trozo. Un trozo binario dura como mucho 100 ms.
+- `audio_end` significa "no viene más audio de este turno" y sale con el último trozo; el equipo todavía puede
+  tener audio por reproducir.
+- El turno sigue en `speaking` hasta el fin estimado de la reproducción, más un margen de 200 ms. Hasta entonces,
+  una interrupción manda `audio_stop`. Después sale `state` con `listening` o `idle`.
+- Después de `audio_stop` no sale ningún binario del turno viejo. Un `audio_start` posterior es audio nuevo y el
+  equipo no lo puede borrar con el viejo.
+- El protocolo 0 recibe el mismo ritmo, sin mensajes nuevos.
+
+**Transcripción.** `voice-backend` expone la interfaz `SpeechToText` (`transcribeBuffer(pcm, sampleRate, signal)` y
+`cleanup()`); `voice-server` no sabe qué motor hay detrás.
+
+## Decisiones y riesgos
+
+- Fases 0 y 1 van en una sola rama y un solo PR: la fase 0 no cambia código.
+- Los agentes de 1.1, 1.2 y 1.3 se cortaron por un límite de uso antes de terminar. El orquestador revisó, completó y
+  probó su trabajo. La 1.4 la hizo entera, porque dependía de las tres.
+- El fin de la reproducción es una estimación del servidor. Si la red retrasa el audio más de unos 200 ms, el final de la
+  respuesta puede sonar cuando el turno ya cerró, y hablar encima ahí no lo corta.
+- El Revisor encontró que un aviso cortado antes de sonar se perdía y que `whisper-server` podía quedar huérfano si
+  Node moría durante el arranque. Los dos están corregidos. Con SIGKILL a Node fuera de Docker, whisper sigue vivo.
+- Los avisos que esperan un equipo libre están en memoria: reiniciar la voz los pierde (quedan en el panel). Lo que
+  sonó sin conexión se cuenta una sola vez: si se corta, no se repite.
+- Silero usa cerca del 5 % de un núcleo por micrófono abierto, en el mismo hilo que marca el ritmo del audio. Con muchos
+  equipos a la vez conviene `VOICE_VAD=energy`.
+- Con `wss://` el ESP32 envía y recibe a la vez sobre la misma sesión TLS: falta probarlo en la placa.
+- Decisiones del dueño, en `docs/REUTILIZACION.md`: la voz `es_AR-daniela-high` si hay uso comercial, y la GPL de espeak-ng si
+  se distribuye la imagen.

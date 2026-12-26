@@ -22,28 +22,42 @@ COPY apps apps
 COPY scripts scripts
 RUN pnpm build && pnpm --filter @social-pilot/dashboard build
 
-# whisper.cpp compilado en glibc para el destino Debian de la voz + modelo base.
+# whisper.cpp compilado en glibc para el destino Debian de la voz.
 FROM debian:bookworm-slim AS whisper
 RUN apt-get update \
  && apt-get install -y --no-install-recommends build-essential cmake git curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 ARG WHISPER_CPP_REF=v1.9.6
-ARG WHISPER_MODEL=base
-# SHA-1 que publica whisper.cpp en models/README.md para cada modelo. Si cambiás
-# WHISPER_MODEL, pasá también el suyo (--build-arg WHISPER_MODEL_SHA1=...).
-ARG WHISPER_MODEL_SHA1=465707469ff3a37a2b9b8d8f89f2f99de7299dac
 RUN git clone --depth 1 --branch ${WHISPER_CPP_REF} https://github.com/ggml-org/whisper.cpp.git /opt/whisper.cpp
 RUN cmake -S /opt/whisper.cpp -B /opt/whisper.cpp/build \
       -DCMAKE_BUILD_TYPE=Release \
       -DBUILD_SHARED_LIBS=OFF \
       -DWHISPER_BUILD_TESTS=OFF \
       -DWHISPER_BUILD_EXAMPLES=ON \
-      -DWHISPER_BUILD_SERVER=OFF \
- && cmake --build /opt/whisper.cpp/build --config Release -j"$(nproc)"
-RUN mkdir -p /opt/models \
+      -DWHISPER_BUILD_SERVER=ON \
+ && cmake --build /opt/whisper.cpp/build --config Release --target whisper-cli whisper-server -j"$(nproc)"
+
+# Modelo de whisper, en una etapa aparte: cambiarlo no recompila whisper.cpp.
+FROM debian:bookworm-slim AS whisper-model
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+# base, small o large-v3-turbo-q5_0. El SHA-1 de cada uno es el que publica whisper.cpp
+# en models/README.md; WHISPER_MODEL_SHA1 solo hace falta para reemplazarlo.
+ARG WHISPER_MODEL=base
+ARG WHISPER_MODEL_SHA1=
+RUN case "${WHISPER_MODEL}" in \
+      base) sha1=465707469ff3a37a2b9b8d8f89f2f99de7299dac ;; \
+      small) sha1=55356645c2b361a969dfd0ef2c5a50d530afd8d5 ;; \
+      large-v3-turbo-q5_0) sha1=e050f7970618a659205450ad97eb95a18d69c9ee ;; \
+      *) echo "WHISPER_MODEL inválido: '${WHISPER_MODEL}'. Valores posibles: base, small, large-v3-turbo-q5_0." >&2; exit 1 ;; \
+    esac \
+ && sha1="${WHISPER_MODEL_SHA1:-$sha1}" \
+ && mkdir -p /opt/models \
  && curl -fsSL -o "/opt/models/ggml-${WHISPER_MODEL}.bin" \
       "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${WHISPER_MODEL}.bin" \
- && echo "${WHISPER_MODEL_SHA1}  /opt/models/ggml-${WHISPER_MODEL}.bin" | sha1sum -c -
+ && { echo "${sha1}  /opt/models/ggml-${WHISPER_MODEL}.bin" | sha1sum -c - \
+      || { echo "El SHA-1 de ggml-${WHISPER_MODEL}.bin no es ${sha1}. Si definiste WHISPER_MODEL_SHA1, revisa que sea el de este modelo." >&2; exit 1; }; }
 
 # Solo dependencias de producción para el backend.
 FROM node:24-alpine AS prod-deps
@@ -89,8 +103,8 @@ COPY --from=build /app/apps/dashboard/dist /usr/share/nginx/html
 EXPOSE 80
 
 # Servidor WebSocket del asistente de voz (STT whisper.cpp + TTS Piper + LLM/MCP).
-# Base Debian porque el release oficial de Piper es glibc; whisper-cli se compila
-# en glibc para que corra en esta imagen.
+# Base Debian porque el release oficial de Piper es glibc; whisper-server y whisper-cli
+# (su respaldo) se compilan en glibc para que corran en esta imagen.
 FROM node:24-bookworm-slim AS voice
 ARG WHISPER_MODEL=base
 ARG PIPER_VERSION=2023.11.14-2
@@ -105,7 +119,9 @@ ARG PIPER_VOICE_JSON_SHA256=aedbf69647e1d754c62ecf8e0366ca5f16af3e768e3c6b5329af
 ENV NODE_ENV=production \
     VOICE_PORT=8790 \
     VOICE_HOST=0.0.0.0 \
+    WHISPER_SERVER_BIN=/opt/whisper/whisper-server \
     WHISPER_CPP_BIN=/opt/whisper/whisper-cli \
+    WHISPER_MODEL=${WHISPER_MODEL} \
     WHISPER_MODEL_PATH=/opt/whisper/models/ggml-${WHISPER_MODEL}.bin \
     PIPER_BIN=/opt/piper/piper \
     PIPER_MODELS_DIR=/opt/piper/models \
@@ -134,8 +150,11 @@ COPY --from=build /app/packages/core/dist packages/core/dist
 COPY --from=build /app/packages/assistant/dist packages/assistant/dist
 COPY --from=build /app/packages/voice-backend/dist packages/voice-backend/dist
 COPY --from=build /app/packages/voice-server/dist packages/voice-server/dist
+COPY packages/voice-server/models packages/voice-server/models
+COPY LICENSE THIRD_PARTY_NOTICES.md ./
+COPY --from=whisper /opt/whisper.cpp/build/bin/whisper-server /opt/whisper/whisper-server
 COPY --from=whisper /opt/whisper.cpp/build/bin/whisper-cli /opt/whisper/whisper-cli
-COPY --from=whisper /opt/models/ggml-${WHISPER_MODEL}.bin /opt/whisper/models/ggml-${WHISPER_MODEL}.bin
+COPY --from=whisper-model /opt/models/ggml-${WHISPER_MODEL}.bin /opt/whisper/models/ggml-${WHISPER_MODEL}.bin
 RUN mkdir -p /data && chown -R node:node /data /opt/whisper /opt/piper
 USER node
 VOLUME ["/data"]

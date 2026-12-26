@@ -50,10 +50,14 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 - `VOICE_AUTH_TOKEN` — token compartido que el ESP32-S3 envía en `auth` (obligatorio en producción). Cada equipo puede tener además su token propio (Ajustes > Dispositivos); solo con ese token un dispositivo aprueba acciones de la cola con el botón.
 - `VOICE_HOST_PORT` — puerto local del WebSocket (default `8790`; el contenedor escucha en `8790`).
 - `MCP_HTTP_URL` — MCP HTTP que consume la voz (en compose: `http://mcp-http:8788/mcp`).
-- `WHISPER_CPP_BIN` / `WHISPER_MODEL_PATH` — binario y modelo `ggml` de whisper.cpp (la imagen ya los incluye).
+- `WHISPER_ENGINE` — `server` (default: `whisper-server` con el modelo cargado, en `127.0.0.1`) o `cli` (un proceso por transcripción). Si el servidor falla, esa transcripción se hace con el CLI.
+- `WHISPER_MODEL` — `base` (default), `small` o `large-v3-turbo-q5_0`. En Docker obliga a reconstruir la imagen.
+- `WHISPER_SERVER_BIN` / `WHISPER_CPP_BIN` / `WHISPER_MODEL_PATH` — binarios y modelo `ggml` de whisper.cpp (la imagen ya los incluye). `WHISPER_MODEL_PATH` gana sobre `WHISPER_MODEL`.
+- `VOICE_PLAYBACK_LEAD_MS` — audio que se manda por adelantado (default `400`). El servidor manda al ritmo de reproducción; de eso depende poder interrumpirlo.
+- `VOICE_VAD` — `silero` (default, modelo en `packages/voice-server/models`) o `energy`, que es también el respaldo si el modelo no carga o el audio no es de 16 kHz.
 - `PIPER_BIN` / `PIPER_MODELS_DIR` / `PIPER_VOICE` — binario, modelos y voz de Piper (la imagen trae `es_AR-daniela-high`).
 - El STT recibe PCM 16-bit por WebSocket; no graba micrófono. Si falta el binario o el modelo, falla con error visible.
-- La respuesta se sintetiza con Piper y vuelve como PCM 16-bit (`audio_start` → binario → `audio_end`); un nuevo `audio_start` del dispositivo corta la síntesis en curso (barge-in).
+- La respuesta se sintetiza con Piper y vuelve como PCM 16-bit (`audio_start` → binario → `audio_end`); hablar encima o un nuevo `audio_start` del dispositivo la corta hasta que termina de sonar, no solo mientras se sintetiza (barge-in).
 
 ## Variables de entorno (MinIO / almacenamiento de objetos)
 

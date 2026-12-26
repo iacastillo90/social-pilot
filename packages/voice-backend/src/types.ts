@@ -2,19 +2,31 @@ import type { MCPClientConfig } from '@social-pilot/assistant';
 
 export type SupportedLanguage = 'es-AR' | 'en-US' | 'es-ES';
 
+export const WHISPER_MODELS = ['base', 'small', 'large-v3-turbo-q5_0'] as const;
+export type WhisperModel = (typeof WHISPER_MODELS)[number];
+
+export const WHISPER_RUNNERS = ['server', 'cli'] as const;
+export type WhisperRunner = (typeof WHISPER_RUNNERS)[number];
+
 export interface VoiceBackendConfig {
   /** Configuración de STT */
   stt: {
     /** Motor: 'whisper-cpp' (usa whisper.cpp) */
     engine: 'whisper-cpp';
-    /** Modelo de Whisper: 'tiny', 'base', 'small', 'medium', 'large' */
-    model: 'tiny' | 'base' | 'small' | 'medium' | 'large';
+    /** Proceso: 'server' deja el modelo cargado; 'cli' lo carga en cada trozo (default 'server') */
+    runner?: WhisperRunner;
+    /** Modelo de Whisper (default 'base') */
+    model: WhisperModel;
     /** Idioma para transcripción */
     language: SupportedLanguage;
-    /** Ruta al modelo whisper.cpp (default: env WHISPER_MODEL_PATH) */
+    /** Ruta al modelo whisper.cpp (default: env WHISPER_MODEL_PATH); gana sobre `model` */
     modelPath?: string;
+    /** Carpeta con `ggml-<model>.bin` (default: env WHISPER_MODELS_DIR) */
+    modelsDir?: string;
     /** Ruta al binario whisper.cpp (default: env WHISPER_CPP_BIN o `whisper-cli`) */
     binaryPath?: string;
+    /** Ruta a whisper-server (default: env WHISPER_SERVER_BIN o `whisper-server`) */
+    serverBinaryPath?: string;
     /** Tiempo máximo de una transcripción en ms (default 120000) */
     timeoutMs?: number;
     /** Umbral de silencio para detener grabación (0-1) */

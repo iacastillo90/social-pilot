@@ -54,7 +54,11 @@ idf.py build flash monitor
 La primera compilación descarga ESP-SR, el cliente WebSocket y el driver de LEDs. El CI
 compila el firmware en cada PR y deja los binarios como artefacto (`firmware-esp32s3`).
 
-Las pruebas de la lógica pura (mensajes del protocolo, conversión de audio, validaciones)
+Las versiones de los componentes están fijas en `main/idf_component.yml`. Para subir una, cambia el número,
+borra `managed_components/` y `dependencies.lock`, compila y repite las pruebas en la placa. `dependencies.lock`
+no está en el repo: lo genera `idf.py reconfigure` con acceso al registro de Espressif.
+
+Las pruebas de la lógica pura (mensajes del protocolo, conversión de audio, cola del parlante, validaciones)
 corren en la PC sin ESP-IDF:
 
 ```bash
@@ -145,13 +149,23 @@ el portal con contraseña y el cifrado de flash y NVS están en [SEGURIDAD.md](S
 
 Esto compila en CI, pero no se probó en un equipo real. Hay que verificar:
 
+- **Conversación larga por `wss://`**, hablando encima: el envío y la recepción usan candados separados
+  (`CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK`) sobre la misma sesión TLS. Si se corta o falla, apagalo.
 - **Pines y cableado** de la tabla de arriba con tu placa (sobre todo el GPIO del LED).
 - **Nivel del micrófono**: si el servidor no entiende o satura, ajustá `SP_MIC_SHIFT` (más alto, más ganancia).
 - **Palabra de activación**: que "Hi ESP" despierte a 1–2 metros y no se dispare sola.
 - **Cancelación de eco**: que puedas interrumpir mientras habla sin que el asistente se escuche a sí mismo.
   Depende de la distancia entre micrófono y parlante y del volumen.
-- **Reproducción**: que la voz de Piper suene sin cortes a 22 050 Hz.
-- **Reconexión**: cortar el Wi-Fi o reiniciar el servidor y ver que vuelve solo.
+- **Reproducción**: que la voz de Piper suene sin cortes a 22 050 Hz. Si se corta con un Wi-Fi flojo, sube
+  `VOICE_PLAYBACK_LEAD_MS` en el servidor (400 por defecto).
+- **Interrupción**: pide una respuesta de unos 20 segundos y habla encima al principio, a la mitad y en la última
+  palabra. Tiene que callarse enseguida (menos de medio segundo), entender lo que dijiste y no repetir un resto
+  de la respuesta vieja al empezar la nueva.
+- **Micrófono mientras habla**: en `idf.py monitor` no tiene que aparecer "Cola del parlante llena" ni errores de
+  envío del cliente WebSocket durante una respuesta larga.
+- **Cambio de frecuencia**: que la campana (16 kHz) y la voz (22 050 Hz) seguidas no suenen aceleradas ni con un clic fuerte.
+- **Reconexión**: cortar el Wi-Fi o reiniciar el servidor y ver que vuelve solo. Con el token rechazado reintenta
+  una vez por minuto.
 - **Aprobación con el botón**: crear un borrador de publicación y aprobarlo manteniendo Aprobar.
 - **OTA**: publicar un manifiesto con una versión mayor y ver que actualiza y confirma.
 - **OTA firmada**: con `sdkconfig.signed`, que acepte una imagen firmada y rechace una sin firmar o con otra clave.
@@ -170,6 +184,7 @@ Esto compila en CI, pero no se probó en un equipo real. Hay que verificar:
 |---|---|
 | `main/app_main.c` | Arranque y máquina de estados de la conversación |
 | `main/audio.c` | I2S, ESP-SR (eco, detección de voz y palabra de activación) y reproducción |
+| `main/play_queue.c` | Cola del parlante: nunca espera y separa el audio nuevo del cortado (lógica pura) |
 | `main/voice_client.c` | WebSocket con el protocolo v1 |
 | `main/portal.c` | Portal de configuración (red abierta + formulario) |
 | `main/net.c`, `main/config_store.c` | Wi-Fi y configuración en NVS |
@@ -178,4 +193,4 @@ Esto compila en CI, pero no se probó en un equipo real. Hay que verificar:
 | `main/reminders.c` | Lista de recordatorios sin conexión (lógica pura) |
 | `main/ota.c` | Actualización por Wi-Fi con vuelta atrás y firma opcional |
 | `sdkconfig.signed`, `SEGURIDAD.md` | Actualizaciones firmadas y guía de cifrado |
-| `main/proto.c` | Lógica pura (se prueba en la PC con `test/host`, junto con `face.c` y `reminders.c`) |
+| `main/proto.c` | Lógica pura (se prueba en la PC con `test/host`, junto con `face.c`, `reminders.c` y `play_queue.c`) |
