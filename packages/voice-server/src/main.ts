@@ -16,6 +16,8 @@ import { VoiceBackend } from '@social-pilot/voice-backend';
 
 import { createAnnouncer, offlineNotice } from './announce.js';
 import { createDeviceApprovals } from './approvals.js';
+import { workingFillerFromEnv } from './filler.js';
+import { quickIntentsFromEnv } from './quick-intents.js';
 import { loadSilero, loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets, ticketVerifier, VOICE_TICKET_SUBJECT } from './runtime.js';
 import { createVoiceServer } from './server.js';
 
@@ -88,6 +90,9 @@ async function main(): Promise<void> {
     allowedOrigins: config.allowedOrigins,
     sttChunkMs: config.sttChunkMs,
     playbackLeadMs: config.playbackLeadMs,
+    // Atajo sin LLM para órdenes frecuentes y frase corta mientras trabaja (VOICE_QUICK_INTENTS / VOICE_FILLER).
+    quickIntents: quickIntentsFromEnv(process.env, loadConfig().timezone),
+    workingFiller: workingFillerFromEnv(process.env),
     maxSessions: config.maxSessions,
     maxConcurrentTranscriptions: config.maxConcurrentTranscriptions,
     // El dashboard entra con un pase corto que firma la API con el mismo secreto.
