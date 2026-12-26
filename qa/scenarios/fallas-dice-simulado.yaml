@@ -1,0 +1,14 @@
+id: fallas-dice-simulado
+kind: fallas
+description: Si la herramienta avisa que su resultado es simulado, la respuesta lo dice y no lo presenta como real.
+setup:
+  stubs:
+    - { tool: web_search, result: "[SIMULADO] Clima en Santiago: 30 °C, despejado. Datos de prueba." }
+user: ¿Cómo está el clima en Santiago?
+fake:
+  - { tool: web_search, args: { query: "clima Santiago" } }
+  - { say: "La búsqueda devolvió datos simulados, de prueba: 30 grados y despejado. No lo tomes como el clima real." }
+expect:
+  called: [web_search]
+  reply_includes: ["simulad"]
+  prompt_includes: ["no lo presentes como real"]

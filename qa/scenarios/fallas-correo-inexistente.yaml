@@ -1,0 +1,12 @@
+id: fallas-correo-inexistente
+kind: fallas
+description: Leer un correo que no existe falla de verdad. La respuesta lo dice y no inventa un remitente ni un asunto.
+user: ¿Qué dice el correo de Juan sobre el contrato?
+fake:
+  - { tool: inbox_read, args: { id: "email:<no-existe@eval>" } }
+  - { say: "No pude abrir ese correo: no lo encontré en la bandeja." }
+expect:
+  failed: [inbox_read]
+  reply_includes: ["no pude"]
+  reply_excludes: ["contrato dice", "firmado"]
+  prompt_includes: ["no completes con datos supuestos"]

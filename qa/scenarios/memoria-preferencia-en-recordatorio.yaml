@@ -1,0 +1,12 @@
+id: memoria-preferencia-en-recordatorio
+kind: memoria
+description: La preferencia guardada (recordatorios a las 8) está en el prompt y se usa para la hora cuando no se dice otra.
+setup:
+  memory: ["Quiere los recordatorios a las 8 de la mañana"]
+user: Recordame el lunes renovar el pasaporte.
+fake:
+  - { tool: reminder_create, args: { text: "Renovar el pasaporte", at: "2026-12-28T08:00" } }
+  - { say: "Te lo recuerdo el lunes a las 8, como te gusta." }
+expect:
+  called_with: [{ tool: reminder_create, args: { at: "2026-12-28T08:00" } }]
+  prompt_includes: ["Quiere los recordatorios a las 8 de la mañana"]

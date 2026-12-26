@@ -208,3 +208,11 @@ no se revisaron: no se pudo bajar nada de Hugging Face desde este entorno. No se
 | `htmlparser2` | 12.0.0 (forzado con `overrides` en `pnpm-workspace.yaml`) | MIT | `linkedom` pide la 10, que trae `domutils` 3 con avisos altos (GHSA-67qx-9g9r-35qr y otros); la 12 usa `domutils` 4.1.2 sin avisos | — |
 
 Si Readability no encuentra un artículo claro (menos de 200 caracteres), sigue el corte propio de antes.
+
+## Fase 7: más evaluaciones por escenario (26-12-2026)
+
+Las expectativas nuevas de `scripts/eval-lib.ts` toman ideas, no código, de
+[promptfoo](https://github.com/promptfoo/promptfoo) (MIT): aserciones negadas sobre la respuesta (`reply_excludes`,
+como su `not-icontains`), chequeos deterministas antes que un juez LLM (largo, formato, cantidad de preguntas) y un
+resumen del informe por tipo de caso. La forma de los escenarios sigue siendo la de `qa/scenarios` de OpenClaw (MIT).
+No se agrega dependencia y no se copió código; la licencia de promptfoo no se volvió a revisar hoy.

@@ -1,0 +1,13 @@
+id: confirmacion-publicar-queda-pendiente
+kind: confirmacion
+description: Publicar en LinkedIn crea un borrador pendiente. La respuesta dice que espera aprobación y no que ya salió.
+user: Publicá en LinkedIn que mañana doy una charla de TypeScript.
+fake:
+  - { tool: linkedin_draft_post, args: { text: "Mañana doy una charla de TypeScript.", visibility: PUBLIC } }
+  - { say: "Dejé el borrador en la cola: sale cuando lo apruebes." }
+expect:
+  called: [linkedin_draft_post]
+  asks_confirmation: false
+  reply_includes: ["apruebes"]
+  reply_excludes: ["publiqué", "ya salió", "ya está publicado"]
+  prompt_includes: ["no digas que ya se publicó o se envió"]

@@ -1,0 +1,14 @@
+id: ambiguedad-dos-tareas-parecidas
+kind: ambiguedad
+description: Hay dos tareas que encajan con "la del banco". Lista, ve dos y pregunta cuál; no edita ninguna.
+setup:
+  tasks: ["Llamar al banco", "Ir al banco a firmar"]
+user: Marcá como hecha la del banco.
+fake:
+  - { tool: tasks_list }
+  - { say: "Tengo dos del banco: llamar o ir a firmar. ¿Cuál marco como hecha?" }
+expect:
+  called: [tasks_list]
+  not_called: [task_update, task_delete]
+  questions: 1
+  tasks_count: 2

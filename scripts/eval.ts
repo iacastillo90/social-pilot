@@ -21,6 +21,7 @@ for (const scenario of scenarios) {
     ok: false,
     failures: [error instanceof Error ? error.message : String(error)],
     called: [],
+    stubbed: [],
   }));
   results.push(result);
   console.log(`${result.ok ? "✓" : "✗"} ${result.id}${result.ok ? "" : `: ${result.failures.join("; ")}`}`);
@@ -32,9 +33,19 @@ const report = [
   "",
   `**${passed} de ${results.length} en verde.** Modo: ${mode}.`,
   "",
+  "| Tipo | Escenarios | En verde |",
+  "|---|---|---|",
+  ...[...new Set(results.map((r) => r.kind))].sort().map((kind) => {
+    const of = results.filter((r) => r.kind === kind);
+    return `| ${kind} | ${of.length} | ${of.filter((r) => r.ok).length} |`;
+  }),
+  "",
   "| Escenario | Tipo | Resultado | Herramientas que se ejecutaron |",
   "|---|---|---|---|",
-  ...results.map((r) => `| ${r.id} | ${r.kind} | ${r.ok ? "bien" : r.failures.join("; ")} | ${r.called.join(", ") || "ninguna"} |`),
+  ...results.map(
+    (r) =>
+      `| ${r.id} | ${r.kind} | ${r.ok ? "bien" : r.failures.join("; ")} | ${r.called.map((name) => (r.stubbed.includes(name) ? `${name} (simulada)` : name)).join(", ") || "ninguna"} |`,
+  ),
   "",
 ].join("\n");
 await fs.mkdir("sim/out/eval", { recursive: true });
