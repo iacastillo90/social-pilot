@@ -120,6 +120,22 @@ Se usan sin modificar. Las versiones directas son exactas en `idf_component.yml`
 las indirectas (esp-dsp) dependen del día en que se compile.
 La licencia de esp-sr no menciona aparte los modelos de WakeNet; el firmware usa "Hi, ESP" (`WN9_HIESP`).
 
+### cJSON 1.7.18 (solo pruebas en la PC)
+
+- **Fuente:** <https://github.com/DaveGamble/cJSON>, commit `acc76239bee01d8e9c858ae2cab296704e52d916`, el que trae ESP-IDF
+  5.3.2 (copiado de la imagen `espressif/idf:v5.3.2`).
+- **Licencia:** MIT (`LICENSE`, incluida en `firmware/esp32/test/host/third_party/cJSON`).
+- **Qué se tomó:** `cJSON.c` y `cJSON.h`, sin cambios, para que la prueba en la PC use el mismo analizador que el equipo.
+- **Alternativa descartada:** un analizador propio para las pruebas: probaría otra cosa.
+
+### QEMU de Espressif 9.2.2 (solo pruebas)
+
+- **Fuente:** <https://github.com/espressif/qemu>, versión `esp-develop-9.2.2-20250817`, binario oficial x86_64 con SHA-256
+  fijo en `sim/device/qemu.ts`.
+- **Licencia:** GPL-2.0. Se descarga al correr `sim:qemu` y se ejecuta como proceso aparte: no se distribuye ni se enlaza.
+- **Alternativa descartada:** el QEMU 9.0.0 que trae la imagen de ESP-IDF 5.3.2: no emula la memoria externa del S3 y el
+  firmware no arranca. La red por `open_eth` sigue el ejemplo `protocol_examples_common` de ESP-IDF (Unlicense o CC0-1.0).
+
 ### Silero VAD (en uso)
 
 - **Fuente:** <https://github.com/snakers4/silero-vad>, v6.3, commit `63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01` (paquete de

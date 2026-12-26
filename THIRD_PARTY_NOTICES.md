@@ -138,6 +138,11 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+## Incluido solo para las pruebas en la PC
+
+cJSON 1.7.18, licencia MIT, Copyright (c) 2009-2017 Dave Gamble and cJSON contributors. La licencia completa está junto al
+código, en `firmware/esp32/test/host/third_party/cJSON/LICENSE`. ESP-IDF también lo incluye en el firmware.
+
 ## Código de este repo
 
 `packages/voice-server/src/playback.ts` toma una idea, sin copiar código, de `xinnan-tech/xiaozhi-esp32-server` (MIT,

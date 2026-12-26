@@ -106,7 +106,8 @@ herramienta) y de Muse (lo que escribe en tu nombre lo apruebas tú).
 ## Fase 5: asistente físico con ESP32-S3
 
 Estado: **hecha en código, falta probarla en el equipo**. El firmware vive en `firmware/esp32`
-(ESP-IDF 5.3, se compila en CI) y su README lista lo que hay que verificar en el hardware.
+(ESP-IDF 5.3, se compila en CI) se prueba simulado (`sim:device`, `sim:qemu`)
+y [PRUEBA_HARDWARE.md](PRUEBA_HARDWARE.md) lista lo que hay que verificar con la placa.
 
 Lo que quedó:
 

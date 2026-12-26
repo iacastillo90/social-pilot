@@ -279,16 +279,18 @@ describe("VoiceServer: el turno dura lo que suena", () => {
 
   it("al desconectarse o apagar el servidor no quedan temporizadores", async () => {
     await start(10_000);
+    const idle = clock.pending; // Solo el ping periódico a las conexiones.
+    expect(idle).toBe(1);
     const client = await connect();
     await ask(client);
-    expect(clock.pending).toBe(1);
+    expect(clock.pending).toBe(idle + 1);
     client.close();
     await vi.waitFor(() => expect(server.connectionCount()).toBe(0));
-    expect(clock.pending).toBe(0);
+    expect(clock.pending).toBe(idle);
 
     const other = await connect();
     await ask(other);
-    expect(clock.pending).toBe(1);
+    expect(clock.pending).toBe(idle + 1);
     await server.stop();
     expect(clock.pending).toBe(0);
   });

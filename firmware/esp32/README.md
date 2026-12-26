@@ -147,48 +147,46 @@ servidor; si se reinicia antes, vuelve sola a la anterior. Solo acepta `https`.
 Para que solo acepte imágenes firmadas con tu clave, compilá con `sdkconfig.signed`; los pasos,
 el portal con contraseña y el cifrado de flash y NVS están en [SEGURIDAD.md](SEGURIDAD.md).
 
+## Probar sin la placa
+
+```bash
+make -C firmware/esp32/test/host   # la lógica del equipo, con ASan y UBSan
+corepack pnpm sim:device           # ese mismo código contra el servidor de voz: 20 escenarios
+corepack pnpm sim:qemu             # el firmware compilado, dentro de QEMU (Docker, Linux x86_64)
+```
+
+`sim:device` usa un reloj simulado: tarda medio minuto y da siempre el mismo resultado. Deja en `sim/out/device` un
+informe y, por escenario, lo que sonaría (`parlante.wav`), lo que oyó el micrófono, la línea de tiempo y la pantalla.
+`--only` elige escenarios, `--list` los muestra. Con `--real` usa Whisper y Piper de esta máquina (las variables
+`WHISPER_*` y `PIPER_*` del servidor de voz), y `--wav grabacion.wav` le hace oír una grabación tuya.
+
+`app_main.c` solo conecta el hardware. Las decisiones están en `app_logic.c`, `voice_rx.c`, `ui_model.c`,
+`play_queue.c` y `reminders.c`, que no dependen de ESP-IDF. En la PC, `test/host/fake_device.c` imita lo demás: la
+cola del parlante de 512 KB y los 65 ms del I2S, el micrófono cada 32 ms, la cola de envío, NVS, los reintentos y
+el ping del cliente WebSocket.
+
 ## Qué falta probar en el hardware
 
-Esto compila en CI, pero no se probó en un equipo real. Hay que verificar:
+Nada de esto se probó en un equipo real. La simulación **no** dice nada sobre la cancelación de eco, el alcance de
+"Hi ESP", el nivel del micrófono, el ruido eléctrico, el calor, el Wi-Fi ni la calidad del parlante. Los pasos, con
+el valor esperado y qué ajustar, están en [docs/PRUEBA_HARDWARE.md](../../docs/PRUEBA_HARDWARE.md). Además:
 
-- **Conversación larga por `wss://`**, hablando encima: el envío y la recepción usan candados separados
-  (`CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK`) sobre la misma sesión TLS. Si se corta o falla, apagalo.
-- **Pines y cableado** de la tabla de arriba con tu placa (sobre todo el GPIO del LED).
-- **Nivel del micrófono**: si el servidor no entiende o satura, ajustá `SP_MIC_SHIFT` (más alto, más ganancia).
-- **Palabra de activación**: que "Hi ESP" despierte a 1–2 metros y no se dispare sola.
-- **Cancelación de eco**: que puedas interrumpir mientras habla sin que el asistente se escuche a sí mismo.
-  Depende de la distancia entre micrófono y parlante y del volumen.
-- **Reproducción**: que la voz de Piper suene sin cortes a 22 050 Hz. Si se corta con un Wi-Fi flojo, sube
-  `VOICE_PLAYBACK_LEAD_MS` en el servidor (400 por defecto).
-- **Interrupción**: pide una respuesta de unos 20 segundos y habla encima al principio, a la mitad y en la última
-  palabra. Tiene que callarse enseguida (menos de medio segundo), entender lo que dijiste y no repetir un resto
-  de la respuesta vieja al empezar la nueva.
-- **Micrófono mientras habla**: en `idf.py monitor` no tiene que aparecer "Cola del parlante llena" ni errores de
-  envío del cliente WebSocket durante una respuesta larga.
 - **Cambio de frecuencia**: que la campana (16 kHz) y la voz (22 050 Hz) seguidas no suenen aceleradas ni con un clic fuerte.
-- **Reconexión**: cortar el Wi-Fi o reiniciar el servidor y ver que vuelve solo. Con el token rechazado reintenta
-  una vez por minuto.
-- **Aprobación con el botón**: crear un borrador de publicación, aprobarlo manteniendo Aprobar y oír el resultado.
-  Repetirlo apretando antes de que termine la frase: tiene que volver a decirla sin aprobar.
-- **OTA**: publicar un manifiesto con una versión mayor y ver que actualiza y confirma.
-- **OTA firmada**: con `sdkconfig.signed`, que acepte una imagen firmada y rechace una sin firmar o con otra clave.
-- **Portal con contraseña**: que el celular se conecte a la red del portal con `SP_PORTAL_PASSWORD`.
-- **Cifrado de flash y NVS**: en modo development y en un equipo de repuesto, siguiendo SEGURIDAD.md.
-- **Memoria**: que no haya reinicios por falta de RAM con conversaciones largas (`idf.py monitor`).
 - **Pantalla**: compilada con `sdkconfig.display`, que la cara se vea bien, parpadee y cambie con cada estado.
-- **Volumen y brillo por voz**: pedirlos y ver que cambian y que siguen igual después de reiniciar.
-- **Recordatorio sin red**: crear uno para dentro de 2 minutos, cortar el Wi-Fi, oír el tono y,
-  al reconectar, que el asistente lo mencione una sola vez.
-- **Tono**: que se oiga bien con el volumen bajo y alto.
+- **OTA**, firmada y sin firmar, **portal con contraseña** y **cifrado**: siguiendo SEGURIDAD.md.
 
 ## Estructura
 
 | Archivo | Qué hace |
 |---|---|
-| `main/app_main.c` | Arranque y máquina de estados de la conversación |
+| `main/app_main.c` | Arranque: conecta el hardware con la lógica |
+| `main/app_logic.c` | Qué hace el equipo ante cada evento: conversación, aprobaciones, recordatorios (lógica pura) |
+| `main/voice_rx.c` | Arma los mensajes que llegan por partes y los interpreta (lógica pura) |
+| `main/ui_model.c` | Colores de los LEDs, cara de cada estado y lectura de los botones (lógica pura) |
+| `main/sp_limits.h` | Tamaños de colas y tiempos, compartidos con la simulación |
 | `main/audio.c` | I2S, ESP-SR (eco, detección de voz y palabra de activación) y reproducción |
 | `main/play_queue.c` | Cola del parlante: nunca espera y separa el audio nuevo del cortado (lógica pura) |
-| `main/voice_client.c` | WebSocket con el protocolo v1 |
+| `main/voice_client.c` | WebSocket con el protocolo v1 y cola de envío del micrófono (2 s) |
 | `main/portal.c` | Portal de configuración (red abierta + formulario) |
 | `main/net.c`, `main/config_store.c` | Wi-Fi y configuración en NVS |
 | `main/ui.c` | LEDs, botones y refresco de la pantalla |
@@ -196,4 +194,6 @@ Esto compila en CI, pero no se probó en un equipo real. Hay que verificar:
 | `main/reminders.c` | Lista de recordatorios sin conexión (lógica pura) |
 | `main/ota.c` | Actualización por Wi-Fi con vuelta atrás y firma opcional |
 | `sdkconfig.signed`, `SEGURIDAD.md` | Actualizaciones firmadas y guía de cifrado |
-| `main/proto.c` | Lógica pura (se prueba en la PC con `test/host`, junto con `face.c`, `reminders.c` y `play_queue.c`) |
+| `main/proto.c` | Mensajes y conversión de audio (lógica pura) |
+| `test/host/` | Pruebas en la PC y equipo simulado (`sim_device.c`) |
+| `qemu/` | El firmware para QEMU, con micrófono, parlante, luces y red de mentira |
