@@ -149,7 +149,7 @@ la respuesta se suma a lo anterior.
 | Rutina de bandeja: agrupar, marcar lo urgente con el motivo, resumir y proponer respuestas | pendiente | el juego de datos ya trae la urgencia esperada y el motivo para medirla |
 | Google por MCP (`google_workspace_mcp`, solo lectura) con servidor falso | pendiente | |
 | Notas de voz de Telegram con Bot API falsa y `ffmpeg` | pendiente | |
-| `docs/CREDENCIALES.md`, `.env.example` y `corepack pnpm doctor` | pendiente | |
+| `docs/CREDENCIALES.md` y `corepack pnpm run doctor` | hecha | `scripts/doctor.test.ts`: no muestra valores, exige los tokens en producción, marca pares incompletos y formatos. Se llama con `run` porque `pnpm doctor` es un comando de pnpm. Falta sumar las variables del correo a `.env.example` cuando se conecte en la API |
 | Tabla de utilidad con un LLM local | pendiente | con el modelo falso solo se afirma que el flujo funciona |
 
 Decisión: `postal-mime` en vez de `mailparser` (ver `docs/REUTILIZACION.md`, fase 4).
