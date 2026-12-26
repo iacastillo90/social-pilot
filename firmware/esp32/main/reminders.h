@@ -48,10 +48,15 @@ int sp_rem_replace(sp_reminders_t *r, const sp_reminder_t *items, int n);
 /*
  * Saca los que ya vencieron a `now`. Con `offline`, los que vencieron hace menos de
  * `max_late_s` se copian a `out` (hasta `max`) y quedan anotados como sonados; los más
- * viejos (el equipo estuvo apagado) se descartan sin sonar. Conectado, se descartan
- * todos: el servidor los dice en voz alta. Devuelve cuántos copió a `out`.
+ * viejos (el equipo estuvo apagado) se descartan sin sonar. Conectado no suena nada (lo
+ * dice el servidor), pero cada uno se guarda SP_REM_CONFIRM_S más: si en ese tiempo se
+ * descubre que la conexión estaba muerta, suena. Devuelve cuántos copió a `out`.
  */
+#define SP_REM_CONFIRM_S 60
 int sp_rem_take_due(sp_reminders_t *r, int64_t now, bool offline, int64_t max_late_s, sp_reminder_t *out, int max);
+
+/* El servidor está diciendo avisos: lo que ya venció (con unos segundos de margen entre los relojes) corre por su cuenta. */
+void sp_rem_drop_due(sp_reminders_t *r, int64_t now);
 
 /* Ids sonados sin conexión que todavía no se informaron. */
 int sp_rem_fired(const sp_reminders_t *r, const char **ids, int max);

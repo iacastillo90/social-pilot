@@ -83,6 +83,10 @@ int sp_rem_take_due(sp_reminders_t *r, int64_t now, bool offline, int64_t max_la
             r->items[keep++] = *it;
             continue;
         }
+        if (!offline && now - it->at <= SP_REM_CONFIRM_S) {
+            r->items[keep++] = *it;
+            continue;
+        }
         if (offline && now - it->at <= max_late_s) {
             note_fired(r, it->id);
             if (out && taken < max) out[taken++] = *it;
@@ -90,6 +94,16 @@ int sp_rem_take_due(sp_reminders_t *r, int64_t now, bool offline, int64_t max_la
     }
     r->count = keep;
     return taken;
+}
+
+void sp_rem_drop_due(sp_reminders_t *r, int64_t now)
+{
+    if (!sp_clock_valid(now)) return;
+    int keep = 0;
+    for (int i = 0; i < r->count; i++) {
+        if (r->items[i].at > now + 5) r->items[keep++] = r->items[i];
+    }
+    r->count = keep;
 }
 
 int sp_rem_fired(const sp_reminders_t *r, const char **ids, int max)
