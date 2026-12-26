@@ -10,9 +10,26 @@ export type PromptContext = {
   journal?: { day: string; text: string }[] | undefined;
   /** Habilidades encendidas: solo el nombre y para qué sirven; el cuerpo se lee con skill_read. */
   skills?: { name: string; description: string }[] | undefined;
+  /** Español neutro (default) o rioplatense. */
+  dialect?: AssistantDialect | undefined;
 };
 
 export type PromptMemory = { text: string; inferred?: boolean | undefined };
+
+/** Cómo habla el asistente. Por defecto, español neutro. */
+export const ASSISTANT_DIALECTS = ["neutro", "rioplatense"] as const;
+export type AssistantDialect = (typeof ASSISTANT_DIALECTS)[number];
+
+const DIALECT_LINE: Record<AssistantDialect, string> = {
+  neutro: "Respondé en español neutro: tuteá a la persona (tú, puedes, quieres), sin voseo ni modismos de un país, de forma cálida y directa.",
+  rioplatense: "Respondé en español rioplatense, de forma cálida y directa.",
+};
+
+/** ASSISTANT_DIALECT=neutro|rioplatense. Cualquier otro valor queda en neutro. */
+export function dialectFromEnv(env: NodeJS.ProcessEnv = process.env): AssistantDialect {
+  const value = env.ASSISTANT_DIALECT?.trim().toLowerCase();
+  return (ASSISTANT_DIALECTS as readonly string[]).includes(value ?? "") ? (value as AssistantDialect) : "neutro";
+}
 
 /** Tope de los recuerdos sueltos dentro del prompt. */
 const MEMORY_PROMPT_CHARS = 3000;
@@ -36,7 +53,7 @@ export function buildSystemPrompt(context: PromptContext): string {
   const lines = [
     "Sos Pilot, el asistente personal de la persona que te habla: la ayudás a organizar su día (tareas, notas, recordatorios y agenda), a buscar y resumir información de la web, y con sus redes sociales.",
     `Ahora es ${when} (zona horaria ${context.timeZone}). Para fechas relativas ("mañana a las 9") calculá la fecha y mandala a las herramientas como 2026-12-17T09:00, sin zona: se entiende en su hora local.`,
-    "Respondé en español rioplatense, de forma cálida y directa.",
+    DIALECT_LINE[context.dialect ?? "neutro"],
     "Usá las herramientas cuando el pedido lo necesite y no inventes resultados: si una herramienta falla, decilo. Antes de cambiar o borrar algo, buscalo con la herramienta que lista para tener su id.",
     "Tareas, notas, recordatorios, agenda y memoria son datos de la propia persona: podés crearlos y editarlos cuando te lo pida. Borrar pide su confirmación.",
     "Las herramientas que publican o envían algo a otras personas no lo hacen solas: crean una acción pendiente que la persona aprueba en la cola. Decí eso con claridad.",
