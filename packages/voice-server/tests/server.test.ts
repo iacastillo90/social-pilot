@@ -92,6 +92,49 @@ describe("VoiceServer (protocolo ESP32-S3)", () => {
     client.close();
   });
 
+  it("no aprueba lo que el equipo no terminó de decir, ni un texto editado después", async () => {
+    let action = { id: "act_1", type: "publish_post", summary: "una publicación: VIEJO", payloadHash: "h1" };
+    const approvals = {
+      next: vi.fn(async () => ({ count: 1, action })),
+      decide: vi.fn(async () => "approved" as const),
+    };
+    server = createVoiceServer({
+      port: PORT,
+      authToken: "secret",
+      verifyDeviceToken: async () => ({ id: "dev" }),
+      approvals,
+      // Medio segundo de audio por frase.
+      speak: async (_text, _session, { onChunk }) => onChunk({ pcm: Buffer.alloc(16000, 1), sampleRate: 16000 }),
+    });
+    await server.start();
+    const device = await TestClient.connect();
+    const press = (payloadHash: string) => device.send({ type: "decide_pending", id: "act_1", decision: "approve", payloadHash });
+    device.send({ type: "auth", token: "spd", deviceId: "x", protocol: 1 });
+    expect((await device.until("announce")).at(-1)?.text).toContain("VIEJO");
+    await device.until("audio_start");
+
+    // Se edita mientras suena el texto viejo: el equipo recibe el hash nuevo sin haberlo oído.
+    action = { ...action, summary: "una publicación: NUEVO", payloadHash: "h2" };
+    await server.refreshPending();
+    expect((await device.until("pending")).at(-1)).toMatchObject({ action: { payloadHash: "h2" } });
+    press("h2");
+    // El equipo olvida la acción al apretar: se le manda de nuevo y se le dice desde el principio.
+    expect((await device.until("error")).at(-1)).toMatchObject({ code: "NOT_HEARD" });
+    expect((await device.until("pending")).at(-1)).toMatchObject({ action: { payloadHash: "h2" } });
+    expect((await device.until("announce")).at(-1)?.text).toContain("NUEVO");
+
+    // Apretar antes de que termine tampoco vale.
+    await device.until("audio_start");
+    press("h2");
+    expect((await device.until("error")).at(-1)).toMatchObject({ code: "NOT_HEARD" });
+    expect(approvals.decide).not.toHaveBeenCalled();
+    await device.until("announce");
+    await vi.waitFor(() => expect(server.canAnnounce()).toBe(true), { timeout: 5000 });
+    press("h2");
+    expect((await device.until("pending_result")).at(-1)).toMatchObject({ status: "approved" });
+    device.close();
+  });
+
   it("dice qué pasa al aprobar y después cuenta el resultado en el mismo equipo, una vez", async () => {
     const action = { id: "act_1", type: "publish_post", summary: "una publicación: Hola", payloadHash: "h1" };
     let pending = true;

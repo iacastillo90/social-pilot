@@ -315,11 +315,14 @@ export function createTelegramBot(deps: TelegramDeps) {
       try {
         const url = (action.result as { url?: unknown } | null | undefined)?.url;
         const link = outcome.status === "executed" && typeof url === "string" ? `\n${url}` : "";
-        const about = describeForTelegram(action, deps.timeZone).split("\n\nVence:")[0]!.slice(0, 200);
+        // Por caracteres completos: Telegram rechaza un emoji partido.
+        const about = [...describeForTelegram(action, deps.timeZone).split("\n\nVence:")[0]!].slice(0, 200).join("");
         await send(chatId, `${outcome.text}${link}\n\n${about}`);
       } catch (error) {
-        reporting.delete(action.id); // Se vuelve a intentar en la próxima vuelta.
-        throw error;
+        // Se vuelve a intentar en la próxima vuelta, sin frenar los demás resultados.
+        reporting.delete(action.id);
+        log(`resultado sin avisar: ${error instanceof Error ? error.message : String(error)}`);
+        continue;
       }
       await deps.approvalsStore.markOutcomeReported(action.id);
       count += 1;

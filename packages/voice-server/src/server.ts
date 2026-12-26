@@ -1,7 +1,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import type { RawData } from 'ws';
 import { isValidConversationId, type ToolProvider, type TurnEvent } from '@social-pilot/assistant';
-import { createLogger, isOriginAllowed, safeTokenEqual, type Logger } from '@social-pilot/core';
+import { createLogger, isOriginAllowed, runsOnApproval, safeTokenEqual, type ActionType, type Logger } from '@social-pilot/core';
 
 import { createDeviceTools } from './device-tools.js';
 import { systemClock, type Clock } from './playback.js';
@@ -20,7 +20,7 @@ import {
 } from './protocol.js';
 import { SpeechQueue } from './speech.js';
 import { ChunkedTranscriber } from './transcriber.js';
-import { approvalPrompt, type DeviceApprovals } from './approvals.js';
+import { approvalPrompt, type DeviceApprovals, type PendingSummary as DevicePending } from './approvals.js';
 import { SILERO_SAMPLE_RATE, type SileroModel } from './silero.js';
 import { EnergyVad, SileroVad, type VadOptions, type VoiceDetector } from './vad.js';
 import { Semaphore } from './limit.js';
@@ -187,6 +187,10 @@ type SocketSession = {
   pendingKey?: string;
   /** Acciones que ya se le dijeron en voz alta. */
   pendingSpoken?: Set<string>;
+  /** Las que se terminaron de decir (id y hash): solo esas se pueden aprobar para ejecutar. */
+  pendingHeard?: Set<string>;
+  /** La última que se le mandó. */
+  pendingAction?: DevicePending;
   /** Resultados que ya se le dijeron o se le están diciendo. */
   outcomesSpeaking?: Set<string>;
   /** Respondió al último ping. */
@@ -550,6 +554,22 @@ export class VoiceServer {
       this.send(ws, { type: 'error', code: 'INVALID_DECISION', message: 'decide_pending necesita id, decision y payloadHash' });
       return;
     }
+    // Aprobar ejecuta: la persona tiene que haber oído justo esto, completo. Si se editó
+    // después, el hash es otro y hay que decirlo de nuevo. WhatsApp solo se aprueba y sigue igual.
+    const key = `${msg.id}:${msg.payloadHash}`;
+    const shown = entry.pendingAction?.id === msg.id ? entry.pendingAction : undefined;
+    const runs = !shown || runsOnApproval({ type: shown.type as ActionType });
+    if (msg.decision === 'approve' && runs && !entry.pendingHeard?.has(key)) {
+      // Al apretar, el equipo calla lo que suena y olvida la acción: se corta acá también,
+      // y se manda y se dice de nuevo desde el principio.
+      this.interrupt(entry);
+      if (!entry.vadMode) this.setState(entry, 'idle');
+      entry.pendingSpoken?.delete(key);
+      delete entry.pendingKey;
+      this.send(ws, { type: 'error', code: 'NOT_HEARD', message: 'Primero hay que oír la acción completa; después se aprueba' });
+      await this.refreshPending();
+      return;
+    }
     try {
       const status = await this.config.approvals.decide(msg.id, msg.decision, msg.payloadHash, entry.session.deviceId);
       this.send(ws, { type: 'pending_result', id: msg.id, status });
@@ -559,6 +579,7 @@ export class VoiceServer {
         code: 'PENDING_DECISION_FAILED',
         message: error instanceof Error ? error.message : String(error),
       });
+      delete entry.pendingKey; // El equipo olvidó la acción al apretar: hay que mandársela otra vez.
     }
     await this.refreshPending();
   }
@@ -585,19 +606,25 @@ export class VoiceServer {
       if (!this.sessions.has(entry.ws)) continue;
       if (entry.pendingKey !== key) {
         entry.pendingKey = key;
+        if (snapshot.action) entry.pendingAction = snapshot.action;
+        else delete entry.pendingAction;
         this.send(entry.ws, { type: 'pending', count: snapshot.count, action: snapshot.action });
       }
       const action = snapshot.action;
       entry.pendingSpoken ??= new Set();
-      if (!action || entry.pendingSpoken.has(action.id) || !this.isIdleDevice(entry)) continue;
+      if (!action) continue;
+      const spokenKey = `${action.id}:${action.payloadHash}`;
+      if (entry.pendingSpoken.has(spokenKey) || !this.isIdleDevice(entry)) continue;
       const spoken = entry.pendingSpoken;
-      spoken.add(action.id);
+      const heardKeys = (entry.pendingHeard ??= new Set());
+      spoken.add(spokenKey);
       void this.announceTo(
         entry,
         `pending:${action.id}`,
         approvalPrompt(action, snapshot.count),
+        () => heardKeys.add(spokenKey),
       ).then((heard) => {
-        if (!heard) spoken.delete(action.id); // Se vuelve a decir en la próxima revisión.
+        if (!heard) spoken.delete(spokenKey); // Se vuelve a decir en la próxima revisión.
       });
     }
   }
@@ -1038,8 +1065,8 @@ export class VoiceServer {
     return heard.filter(Boolean).length;
   }
 
-  /** Devuelve false si se cortó o falló antes de que sonara algo. */
-  private async announceTo(entry: SocketSession, id: string, text: string): Promise<boolean> {
+  /** Devuelve false si se cortó o falló antes de que sonara algo. `onFinished`: sonó completo. */
+  private async announceTo(entry: SocketSession, id: string, text: string, onFinished?: () => void): Promise<boolean> {
     this.interrupt(entry);
     const turn = new AbortController();
     entry.turn = turn;
@@ -1057,6 +1084,7 @@ export class VoiceServer {
       });
       await speech?.finish(text);
       await speech?.played();
+      if (!failed && !turn.signal.aborted) onFinished?.();
       return started || !(failed || turn.signal.aborted);
     } finally {
       if (entry.turn === turn) {

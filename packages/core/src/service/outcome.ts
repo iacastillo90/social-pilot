@@ -39,6 +39,10 @@ export function describeOutcome(action: PendingAction): ActionOutcome | null {
   const where = connector
     ? ((action.payload as { connectorName?: string }).connectorName ?? "el conector")
     : NETWORK_NAMES[networkOf(action)];
+  if (action.status === "executed" && !connector && networkOf(action) === "tiktok") {
+    // El adaptador termina al subir el archivo: TikTok lo procesa después y puede rechazarlo.
+    return { status: "executed", text: "Listo: el video se subió a TikTok, que todavía tiene que procesarlo." };
+  }
   if (action.status === "executed") return { status: "executed", text: connector ? `Listo: se ejecutó en ${where}.` : `Listo: se publicó en ${where}.` };
   if (action.status === "failed" && action.uncertain) {
     return {

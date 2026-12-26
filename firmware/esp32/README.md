@@ -97,7 +97,9 @@ mantenelo apretado al encender. Si borrás el dispositivo en el dashboard, el LE
 - **Rechazar** (largo): cancela y cierra la conversación.
 - **Aprobar / Rechazar** (largo, con el LED ámbar parpadeando y sin conversación abierta): aprueba
   o rechaza la acción de la cola (por ejemplo, una publicación). Antes de que puedas decidir, el
-  equipo la dice en voz alta; la decisión queda en la auditoría con el nombre del dispositivo.
+  equipo la dice en voz alta y hay que oírla completa: si no, la repite. Aprobar una publicación o una
+  acción de un conector también la ejecuta, y el equipo dice cómo terminó. La decisión queda en la
+  auditoría con el nombre del dispositivo.
   Solo funciona con el token propio del dispositivo, no con el token compartido.
 - **Configurar** (largo): borra la configuración y vuelve al portal.
 - **Aprobar** o **Rechazar** (corto, mientras suena un recordatorio): lo apaga, sin abrir una conversación.
@@ -166,7 +168,8 @@ Esto compila en CI, pero no se probó en un equipo real. Hay que verificar:
 - **Cambio de frecuencia**: que la campana (16 kHz) y la voz (22 050 Hz) seguidas no suenen aceleradas ni con un clic fuerte.
 - **Reconexión**: cortar el Wi-Fi o reiniciar el servidor y ver que vuelve solo. Con el token rechazado reintenta
   una vez por minuto.
-- **Aprobación con el botón**: crear un borrador de publicación y aprobarlo manteniendo Aprobar.
+- **Aprobación con el botón**: crear un borrador de publicación, aprobarlo manteniendo Aprobar y oír el resultado.
+  Repetirlo apretando antes de que termine la frase: tiene que volver a decirla sin aprobar.
 - **OTA**: publicar un manifiesto con una versión mayor y ver que actualiza y confirma.
 - **OTA firmada**: con `sdkconfig.signed`, que acepte una imagen firmada y rechace una sin firmar o con otra clave.
 - **Portal con contraseña**: que el celular se conecte a la red del portal con `SP_PORTAL_PASSWORD`.

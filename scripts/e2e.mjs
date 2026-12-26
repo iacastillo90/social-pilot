@@ -150,9 +150,11 @@ async function fakeConnector() {
       if (method === "initialize") {
         return reply({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "simulado", version: "0" } });
       }
-      if (method === "tools/list") return reply({ tools: ["quick", "slow"].map((name) => ({ name, inputSchema: { type: "object" } })) });
+      if (method === "tools/list") return reply({ tools: ["quick", "late", "slow"].map((name) => ({ name, inputSchema: { type: "object" } })) });
       calls.push(params.name);
-      if (params.name === "quick") reply({ content: [{ type: "text", text: "hecho (simulado)" }] });
+      const done = () => reply({ content: [{ type: "text", text: "hecho (simulado)" }] });
+      if (params.name === "quick") done();
+      if (params.name === "late") setTimeout(done, 1000);
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -219,13 +221,22 @@ async function approveAndExecute({ call, storage, env, base, api }) {
     // Aprobada mientras la API estaba caída: sale al volver.
     const waiting = await queue("quick");
     await press(waiting);
-    await waitForHealth(base, start("packages/api/dist/main.js", env));
+    const second = start("packages/api/dist/main.js", env);
+    await waitForHealth(base, second);
     await until(async () => (await statusOf(waiting)) === "executed");
     check((await statusOf(waiting)) === "executed" && connector.count("quick") === 3, "lo aprobado con la API caída sale una vez al volver", connector.count("quick"));
     const doubtful = await approvalsStore.get(slow.id);
     check(doubtful?.status === "failed" && doubtful.uncertain === true, "el envío cortado queda incierto", doubtful);
     check(connector.count("slow") === 1, "y no se reintenta", connector.count("slow"));
     check((await statusOf(old)) === "approved", "una acción aprobada de antes no se dispara", await statusOf(old));
+
+    const late = await queue("late");
+    await press(late);
+    await until(() => connector.count("late") === 1);
+    second.kill("SIGTERM");
+    await new Promise((resolve) => second.once("exit", resolve));
+    check((await statusOf(late)) === "executed", "un apagado normal espera el envío en curso", await statusOf(late));
+    await waitForHealth(base, start("packages/api/dist/main.js", env)); // Lo que sigue usa la API.
   } finally {
     connector.close();
   }

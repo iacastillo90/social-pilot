@@ -231,10 +231,9 @@ function shutdown(signal: string): void {
   logger.info("shutting down", { signal });
   periodic.stop();
   stopTelegram?.();
-  void connectorHub.close();
   void server.routines?.close();
   // Espera lo que ya salió hacia una red, para guardar cómo terminó.
-  const executions = server.executor.stop();
+  const executions = server.executor.stop().then(() => connectorHub.close());
   server.close(() => void executions.then(() => process.exit(0)));
   server.closeIdleConnections();
   setTimeout(() => {

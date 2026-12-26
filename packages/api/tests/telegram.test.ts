@@ -195,10 +195,24 @@ describe("aprobaciones por Telegram", () => {
     await service.executeRequested(action.id);
     const working = telegram.fn;
     telegram.fn = (async () => new Response("{}", { status: 500 })) as typeof fetch;
-    await expect(bot().reportOutcomes()).rejects.toThrow("sendMessage");
+    expect(await bot().reportOutcomes()).toBe(0);
     telegram.fn = working;
     expect(await bot().reportOutcomes()).toBe(1);
     expect(await bot().reportOutcomes()).toBe(0);
+  });
+
+  it("un resultado que Telegram no acepta no frena a los demás, y no se parten emojis", async () => {
+    facebook = { publish: async () => ({ externalId: "9" }) };
+    for (const text of ["mala", `buena ${"😀".repeat(300)}`, `x${"😀".repeat(300)}`]) {
+      const action = await service.draftPost({ text, visibility: "PUBLIC", network: "facebook" });
+      await service.approve(action.id, { by: "Iván", execute: { channel: "telegram", ref: "555" } });
+      await service.executeRequested(action.id);
+    }
+    const working = telegram.fn;
+    telegram.fn = (async (input: string, init?: RequestInit) =>
+      String(init?.body).includes("mala") ? new Response("{}", { status: 400 }) : working(input, init)) as typeof fetch;
+    expect(await bot().reportOutcomes()).toBe(2);
+    expect(texts("sendMessage").every((t) => !/\p{Surrogate}/u.test(t))).toBe(true);
   });
 
   it("un botón viejo, que decía Aprobar, solo aprueba; y WhatsApp conserva ese botón", async () => {

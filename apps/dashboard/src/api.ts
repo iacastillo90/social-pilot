@@ -258,6 +258,8 @@ export function humanError(message: string, status?: number): string {
   return message;
 }
 
+const STILL_RUNNING = "Está aprobada y todavía no sabemos cómo terminó. Mira el Calendario en unos minutos; no hace falta aprobarla de nuevo.";
+
 const TOKEN_KEY = "social-pilot.token";
 
 export function getToken(): string {
@@ -349,7 +351,10 @@ export const api = {
     const done = await request<Action>(`/actions/${a.id}/approve`, {
       method: "POST",
       body: JSON.stringify({ payloadHash: a.payloadHash, execute: true, ...(reviewer ? { reviewer } : {}) }),
+    }).catch((error: unknown) => {
+      throw error instanceof ApiError && error.status === 504 ? new Error(STILL_RUNNING) : error;
     });
+    if (done.status === "executing") throw new Error(STILL_RUNNING);
     if (done.status !== "executed") throw new Error(humanError(done.error ?? "No se pudo ejecutar."));
     return done;
   },

@@ -61,7 +61,8 @@ const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 const DESCRIPTION_MAX = 1024;
 const RESULT_MAX = 20_000;
 
-type Entry = { key: string; session?: Promise<RemoteSession>; tools?: RemoteTool[]; listedAt?: number; error?: string };
+/** `calls`: escrituras en curso. Una sesión retirada con llamadas se cierra al terminar la última. */
+type Entry = { calls?: number; retired?: boolean; key: string; session?: Promise<RemoteSession>; tools?: RemoteTool[]; listedAt?: number; error?: string };
 
 /** Texto legible de un resultado MCP: el texto tal cual, el resto descrito. */
 export function connectorResultText(result: { content?: unknown; structuredContent?: unknown }): string {
@@ -166,6 +167,10 @@ export class ConnectorHub implements ToolProvider {
   private async drop(id: string): Promise<void> {
     const entry = this.entries.get(id);
     this.entries.delete(id);
+    if (entry?.calls) {
+      entry.retired = true;
+      return;
+    }
     await entry?.session?.then((s) => s.close()).catch(() => undefined);
   }
 
@@ -192,13 +197,18 @@ export class ConnectorHub implements ToolProvider {
    */
   private async callOnce(connector: Connector, tool: string, args: Record<string, unknown>, options: { signal?: AbortSignal | undefined } = {}): Promise<{ text: string; isError: boolean }> {
     await this.remoteTools(connector, { signal: options.signal, fresh: true });
-    const { session } = await this.session(connector);
+    const { entry, session } = await this.session(connector);
+    entry.calls = (entry.calls ?? 0) + 1;
     try {
       return await session.callTool(tool, args, { signal: options.signal, timeoutMs: this.timeoutMs });
     } catch (error) {
-      await this.drop(connector.id);
       if (isRemoteRejection(error)) throw error;
+      // Otra llamada pudo haber abierto ya una sesión nueva: esa no se toca.
+      if (this.entries.get(connector.id) === entry) await this.drop(connector.id);
       throw new UncertainResultError(`Resultado incierto: ${connector.name} no respondió (${errorText(error)})`, { cause: error });
+    } finally {
+      entry.calls -= 1;
+      if (entry.retired && entry.calls === 0) await session.close().catch(() => undefined);
     }
   }
 

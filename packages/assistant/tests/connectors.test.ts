@@ -177,6 +177,41 @@ describe("ConnectorHub with a real MCP server over Streamable HTTP", () => {
     expect(calls).toEqual(["create_event", "refuse"]);
   });
 
+  it("a failed call does not cut another one in flight on the same connector", async () => {
+    let finish = () => {};
+    let closed = 0;
+    const flaky = new ConnectorHub({
+      store: createConnectorStore({ storageDir: dir }),
+      credentials: { connectorToken: async () => undefined },
+      queue: (input) => service.queueConnectorCall(input),
+      connect: async () => {
+        let cut = (_error: Error) => {};
+        return {
+          listTools: async () => [],
+          callTool: async (name: string) => {
+            if (name === "refuse") throw new McpError(ErrorCode.InvalidParams, "no");
+            if (name === "hang") throw new McpError(ErrorCode.RequestTimeout, "timeout");
+            await new Promise<void>((resolve, reject) => ((finish = resolve), (cut = reject)));
+            return { text: "ok", isError: false };
+          },
+          close: async () => {
+            closed += 1;
+            cut(new Error("Connection closed"));
+          },
+        };
+      },
+    });
+    const run = (tool: string) => flaky.execute({ connector: "cal", connectorName: "Calendario", tool, args: {}, summary: "" });
+    const slow = run("slow");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await expect(run("refuse")).rejects.toThrow("no");
+    await expect(run("hang")).rejects.toBeInstanceOf(UncertainResultError);
+    expect(closed).toBe(0);
+    finish();
+    await expect(slow).resolves.toEqual({ text: "ok" });
+    expect(closed).toBe(1);
+  });
+
   it("applies per-tool decisions from Ajustes and re-checks them before running an approved call", async () => {
     const store = createConnectorStore({ storageDir: dir });
     await store.update("cal", { tools: { delete_all: "deny", create_event: "allow" } });

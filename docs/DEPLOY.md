@@ -121,7 +121,7 @@ Los registros son una línea JSON por evento; `LOG_LEVEL=debug` en `.env` da má
 panel trae un `requestId`: buscalo en esos registros (`docker compose logs backend | grep <requestId>`).
 
 Si el servidor se cae mientras publica, al volver marca esa publicación como fallida y lo avisa en el panel.
-No la reintenta: revisá en la red si salió antes de publicarla de nuevo.
+Queda como "Resultado incierto" y no la reintenta: revisá en la red si salió antes de publicarla de nuevo.
 
 Los contenedores corren sin privilegios nuevos (`no-new-privileges`), los de Node sin capacidades de Linux,
 y cada uno con tope de memoria y de procesos (ver `x-hardening` en `docker-compose.yml`). Si un servicio
