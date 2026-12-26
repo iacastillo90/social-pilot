@@ -241,7 +241,8 @@ No se agrega dependencia y no se copió código; la licencia de promptfoo no se 
 - **Solo para medir:** `scripts/bench-stt.ts --engines sherpa-whisper` usa Whisper base en sherpa-onnx (release
   `asr-models`, MIT por OpenAI) para comparar en el mismo motor. El proyecto sigue usando whisper.cpp.
 - **Riesgo:** el binario de `sherpa-onnx-linux-x64` pesa unos 35 MB y pnpm instala las dependencias opcionales por
-  defecto. Quien no quiera bajarlo puede instalar con `--no-optional`.
+  defecto. Fuera de Docker, quien no quiera bajarlo puede instalar con `--no-optional`. Las imágenes ya no lo traen
+  salvo que se construyan con `VOICE_PARAKEET=1` (fase 8).
 
 ## Fase 8: órdenes frecuentes sin LLM (26-12-2026)
 

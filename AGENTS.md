@@ -66,6 +66,10 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 - `TTS_MODEL` — modelo que se pide al servidor (default `kokoro`).
 - `TTS_SAMPLE_RATE` — frecuencia del PCM que devuelve el servidor (default `24000`, de 8000 a 48000).
 - `TTS_API_KEY` — clave del servidor de voz, si la pide (opcional; nunca en la URL).
+- `TTS_ENGINE=kokoro` — Kokoro v1.0 en el mismo proceso, con el paquete opcional `sherpa-onnx-node` (Apache-2.0). Usa `TTS_MODEL_DIR` (carpeta del modelo, fuera del repo y de la imagen), `TTS_VOICE` (`ef_dora` por defecto, `em_alex` o `em_santa`), `TTS_SPEED` (default `1.0`) y `TTS_THREADS` (default `2`). En esta CPU es más lento que Piper, que sigue por defecto.
+- `VOICE_PARAKEET` — argumento de construcción de la imagen voice: `0` (default) sin `sherpa-onnx-node`, `1` con él (Parakeet o Kokoro).
+- `VOICE_QUICK_INTENTS` — `off` apaga el atajo que contesta sin LLM la hora, la fecha, el volumen y "para" (encendido por defecto).
+- `VOICE_FILLER` / `VOICE_FILLER_MS` — `off` apaga la frase corta que se dice si el asistente usa una herramienta y no habló en `VOICE_FILLER_MS` (default `700`).
 - El STT recibe PCM 16-bit por WebSocket; no graba micrófono. Si falta el binario o el modelo, falla con error visible.
 - La respuesta se sintetiza con Piper y vuelve como PCM 16-bit (`audio_start` → binario → `audio_end`); hablar encima o un nuevo `audio_start` del dispositivo la corta hasta que termina de sonar, no solo mientras se sintetiza (barge-in).
 
