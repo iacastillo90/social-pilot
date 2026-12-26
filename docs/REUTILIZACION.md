@@ -242,3 +242,12 @@ No se agrega dependencia y no se copió código; la licencia de promptfoo no se 
   `asr-models`, MIT por OpenAI) para comparar en el mismo motor. El proyecto sigue usando whisper.cpp.
 - **Riesgo:** el binario de `sherpa-onnx-linux-x64` pesa unos 35 MB y pnpm instala las dependencias opcionales por
   defecto. Quien no quiera bajarlo puede instalar con `--no-optional`.
+
+## Fase 8: órdenes frecuentes sin LLM (26-12-2026)
+
+El atajo de voz (`packages/voice-server/src/quick-intents.ts`) toma la idea, no el código, de
+[Speech-to-Phrase](https://github.com/OHF-Voice/speech-to-phrase) y [hassil](https://github.com/OHF-Voice/hassil) de
+Home Assistant (Apache-2.0): reconocer un conjunto cerrado de frases con plantillas antes de llamar a un modelo, y
+solo cuando la frase entera coincide. Aquí son unas pocas expresiones regulares propias en español (hora, fecha,
+volumen y "para"); todo lo demás sigue yendo al LLM. No se agrega dependencia ni se copió código ni plantillas.
+

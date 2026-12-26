@@ -21,6 +21,8 @@ import {
   type VoiceState,
 } from './protocol.js';
 import { SpeechQueue } from './speech.js';
+import { DEFAULT_FILLER_DELAY_MS, FillerPhrases, WorkingFiller, type WorkingFillerConfig } from './filler.js';
+import { matchQuickIntent, sayDate, sayTime, sayVolume, type QuickIntent, type QuickIntentsConfig } from './quick-intents.js';
 import { ChunkedTranscriber } from './transcriber.js';
 import { approvalPrompt, type DeviceApprovals, type PendingSummary as DevicePending } from './approvals.js';
 import { SILERO_SAMPLE_RATE, type SileroModel } from './silero.js';
@@ -141,6 +143,16 @@ export interface VoiceServerConfig {
   deviceCommandTimeoutMs?: number;
   /** Tamaño máximo de un mensaje del WebSocket (default 256 KB; el audio llega en trozos chicos). */
   maxMessageBytes?: number;
+  /**
+   * Órdenes frecuentes que se atienden sin el modelo (hora, fecha, volumen,
+   * "para"). Apagado si falta; `main` lo prende salvo con VOICE_QUICK_INTENTS=off.
+   */
+  quickIntents?: QuickIntentsConfig | undefined;
+  /**
+   * Frase corta ("Un momento, lo reviso.") si una herramienta arranca y el
+   * turno todavía no dijo nada. Apagada si falta; `main` la prende salvo con VOICE_FILLER=off.
+   */
+  workingFiller?: WorkingFillerConfig | undefined;
   /** Tiempo para mandar `auth` después de conectar (default 10 s); pasado eso se cierra. */
   authTimeoutMs?: number;
   /** Cada cuánto se manda un ping; quien no responde al siguiente se desconecta (default 30 s, 0 lo apaga). */
@@ -231,9 +243,11 @@ export class VoiceServer {
   private heartbeat: unknown;
   private readonly logger: Logger;
   private readonly clock: Clock;
+  private readonly fillerPhrases: FillerPhrases | undefined;
 
   constructor(config: VoiceServerConfig) {
     this.config = config;
+    this.fillerPhrases = config.workingFiller ? new FillerPhrases(config.workingFiller.phrases) : undefined;
     this.logger = config.logger ?? createLogger({ service: 'voice' });
     this.clock = config.clock ?? systemClock;
     this.sttLimit = new Semaphore(config.maxConcurrentTranscriptions ?? VOICE_LIMITS.maxConcurrentTranscriptions);
@@ -946,13 +960,17 @@ export class VoiceServer {
     let firstAudio: number | null = null;
     let sttChunks = 0;
     let speech: SpeechQueue | undefined;
+    let filler: WorkingFiller | undefined;
     this.setState(entry, 'thinking');
 
     try {
       let text = '';
+      /** Lo que dijo en esta frase, sin lo que quedó de la anterior. */
+      let heard = '';
       if (utterance) {
         const result = await utterance.transcriber.finish();
         text = result.text;
+        heard = text;
         sttChunks = result.chunks;
       }
       if (signal.aborted) return;
@@ -966,9 +984,22 @@ export class VoiceServer {
         this.send(ws, { type: 'transcription', text, confidence: 0.9 });
         if (!text) return; // Solo ruido: no hay nada que responder.
       }
+
+      // Atajo: una orden frecuente dicha con claridad se atiende sin el modelo.
+      // Solo en los equipos: el chat del dashboard sigue la conversación guardada y el atajo no queda en ella.
+      const quick = utterance && !input.confirmation && session.client === 'device' ? this.matchQuick(heard, text) : undefined;
+      if (quick?.kind === 'stop') {
+        // "Para" o "cancela": lo que sonaba ya se cortó al empezar este turno; no hay nada que responder.
+        this.logQuick(entry, quick);
+        return;
+      }
       if (v1) this.send(ws, { type: 'conversation', id: session.conversationId });
 
-      if (!this.config.respond) throw new Error('El asistente no está configurado.');
+      const quickReply = quick ? await this.quickReply(entry, quick, signal) : undefined;
+      if (signal.aborted) return;
+      if (quick && quickReply !== undefined) this.logQuick(entry, quick);
+
+      if (quickReply === undefined && !this.config.respond) throw new Error('El asistente no está configurado.');
       speech = this.createSpeech(entry, signal, {
         // El protocolo 0 no transmite el texto: se habla la respuesta entera.
         whole: !v1,
@@ -976,8 +1007,22 @@ export class VoiceServer {
           firstAudio = this.clock.now();
         },
       });
+      const turnSpeech = speech;
+      const phrases = this.fillerPhrases;
+      if (turnSpeech && phrases && v1 && quickReply === undefined) {
+        filler = new WorkingFiller({
+          clock: this.clock,
+          delayMs: this.config.workingFiller?.delayMs ?? DEFAULT_FILLER_DELAY_MS,
+          started: () => signal.aborted || entry.turnSpoke || firstText !== null,
+          // Solo suena: no se manda como texto ni queda en la conversación.
+          say: () => turnSpeech.say(phrases.pick()),
+        });
+      }
 
-      const response = await this.config.respond(text, session, {
+      const respond = this.config.respond;
+      const response =
+        quickReply ??
+        (await (respond as NonNullable<typeof respond>)(text, session, {
         signal,
         ...(input.confirmation ? { confirmation: input.confirmation } : {}),
         ...(entry.deviceTools ? { tools: entry.deviceTools } : {}),
@@ -985,16 +1030,20 @@ export class VoiceServer {
           ? {
               onText: (delta: string) => {
                 if (signal.aborted || !delta) return;
+                filler?.cancel();
                 firstText ??= this.clock.now();
                 this.send(ws, { type: 'response_delta', text: delta });
                 speech?.push(delta);
               },
               onEvent: (event: TurnEvent) => {
-                if (!signal.aborted) this.forwardEvent(ws, event);
+                if (signal.aborted) return;
+                if (event.type === 'tool_call') filler?.toolStarted();
+                this.forwardEvent(ws, event);
               },
             }
           : {}),
-      });
+        }));
+      filler?.cancel();
       if (signal.aborted) return;
       firstText ??= this.clock.now();
       this.send(ws, { type: 'response_text', text: response });
@@ -1022,12 +1071,75 @@ export class VoiceServer {
       });
       await speech?.abandon();
     } finally {
+      filler?.cancel();
       await speech?.played();
       if (entry.turn === turn) {
         entry.turn = undefined;
         entry.turnSpoke = false;
         this.setState(entry, entry.vadMode ? 'listening' : 'idle');
       }
+    }
+  }
+
+  /**
+   * La orden de atajo de la frase, si el atajo está prendido. "Para" se busca
+   * solo en lo que se dijo ahora: si quedó una frase anterior sin responder, igual la cancela.
+   */
+  private matchQuick(heard: string, text: string): QuickIntent | undefined {
+    if (!this.config.quickIntents) return undefined;
+    if (matchQuickIntent(heard)?.kind === 'stop') return { kind: 'stop' };
+    return matchQuickIntent(text);
+  }
+
+  /** Queda en el registro como un turno más, marcado como atajo (sin el texto de la persona). */
+  private logQuick(entry: SocketSession, intent: QuickIntent): void {
+    this.logger.info('turn quick intent', { intent: intent.kind, client: entry.session.client, deviceId: entry.session.deviceId });
+  }
+
+  /**
+   * La respuesta del atajo, o undefined para que responda el modelo (no hay
+   * equipo con volumen, o no se pudo leer el volumen actual). El volumen va
+   * por la misma herramienta del equipo que usa el modelo, con sus límites.
+   */
+  private async quickReply(entry: SocketSession, intent: QuickIntent, signal: AbortSignal): Promise<string | undefined> {
+    const timeZone = this.config.quickIntents?.timeZone;
+    const now = new Date((this.config.wallNow ?? Date.now)());
+    switch (intent.kind) {
+      case 'time':
+        return timeZone ? sayTime(now, timeZone) : undefined;
+      case 'date':
+        return timeZone ? sayDate(now, timeZone) : undefined;
+      case 'volume_set':
+      case 'volume_step': {
+        const tools = entry.deviceTools;
+        if (!tools) return undefined;
+        try {
+          if (!(await tools.listTools()).some((t) => t.name === 'device_set_volume')) return undefined;
+        } catch {
+          return undefined;
+        }
+        let level: number;
+        if (intent.kind === 'volume_set') {
+          level = intent.level;
+        } else {
+          const current = await tools
+            .callTool('device_status', {}, { signal })
+            .then((raw) => (JSON.parse(raw) as { volume?: unknown }).volume)
+            .catch(() => undefined);
+          if (typeof current !== 'number' || !Number.isFinite(current)) return undefined;
+          level = Math.max(0, Math.min(100, Math.round(current + intent.delta)));
+        }
+        try {
+          const raw = await tools.callTool('device_set_volume', { level }, { signal });
+          const applied = (JSON.parse(raw) as { volume?: unknown }).volume;
+          return sayVolume(typeof applied === 'number' && Number.isFinite(applied) ? applied : level);
+        } catch (error) {
+          if (signal.aborted) return undefined;
+          return `No pude cambiar el volumen: ${error instanceof Error ? error.message : String(error)}`;
+        }
+      }
+      default:
+        return undefined;
     }
   }
 
