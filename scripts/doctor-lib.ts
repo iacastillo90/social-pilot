@@ -86,10 +86,18 @@ export function diagnose(env: Env): Finding[] {
   together(env, out, "Correo", ["EMAIL_IMAP_HOST", "EMAIL_SMTP_HOST", "EMAIL_USER", "EMAIL_PASSWORD"], ["EMAIL_FROM"]);
   together(env, out, "Calendario", ["CALDAV_URL", "CALDAV_USER", "CALDAV_PASSWORD"], ["CALDAV_CALENDARS"]);
   const engine = env.TTS_ENGINE?.trim().toLowerCase();
-  if (engine && engine !== "piper" && engine !== "speech-server") {
-    out.push({ level: "aviso", area: "Voz", text: "TTS_ENGINE solo acepta piper o speech-server: queda Piper." });
+  if (engine && engine !== "piper" && engine !== "speech-server" && engine !== "kokoro") {
+    out.push({ level: "aviso", area: "Voz", text: "TTS_ENGINE solo acepta piper, kokoro o speech-server: queda Piper." });
   } else if (engine === "speech-server" && (!env.TTS_URL?.trim() || !env.TTS_VOICE?.trim())) {
     out.push({ level: "error", area: "Voz", text: "TTS_ENGINE=speech-server necesita TTS_URL y TTS_VOICE; si faltan, sigue Piper." });
+  } else if (engine === "kokoro") {
+    // Mismas reglas que loadVoiceConfig: con un valor inválido la voz no arranca.
+    const voice = env.TTS_VOICE?.trim();
+    if (!env.TTS_MODEL_DIR?.trim()) {
+      out.push({ level: "error", area: "Voz", text: "TTS_ENGINE=kokoro necesita TTS_MODEL_DIR con la carpeta del modelo." });
+    } else if (voice && !["ef_dora", "em_alex", "em_santa"].includes(voice)) {
+      out.push({ level: "error", area: "Voz", text: "TTS_VOICE con Kokoro acepta las voces en español ef_dora, em_alex o em_santa." });
+    }
   }
   // Mismas reglas que loadVoiceConfig: con un valor inválido la voz no arranca.
   const stt = env.STT_ENGINE?.trim();

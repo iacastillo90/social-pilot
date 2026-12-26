@@ -30,6 +30,7 @@ import { loadVoiceConfig } from './config.js';
 import { createSpeechToText } from './stt/index.js';
 import type { WhisperCppSTT } from './stt/whisper-cpp.js';
 import { createPiperTTS, type PiperSpeakOptions, type PiperTTS } from './tts/piper.js';
+import { SherpaKokoroTTS } from './tts/sherpa-kokoro.js';
 import { SpeechServerTTS, speechServerFromEnv } from './tts/speech-server.js';
 import type { EventCallback, STTResult, TTSResult, VoiceBackendConfig, VoiceBackendEvent } from './types.js';
 
@@ -132,17 +133,7 @@ export class VoiceBackend {
     this.mcp = mcp;
 
     this.stt = this.deps.stt ?? createSpeechToText({ config: this.config.stt, logger: this.logger });
-    // TTS_ENGINE=speech-server: voz desde un servidor aparte (Kokoro-FastAPI u otro); si no, Piper.
-    const speech = speechServerFromEnv();
-    if (speech && 'error' in speech) this.logger.error('TTS: sigue Piper', { error: speech.error });
-    this.tts =
-      this.deps.tts ??
-      (speech && !('error' in speech)
-        ? new SpeechServerTTS(speech)
-        : createPiperTTS({
-            config: this.config.tts,
-            onError: (err) => this.emit({ type: 'error', message: `TTS: ${err.message}` }),
-          }));
+    this.tts = this.deps.tts ?? this.createTextToSpeech();
 
     // El LLM se lee de Ajustes > Asistente en cada turno: misma fuente que el dashboard.
     const credentials = this.deps.credentials ?? createCredentialsStore();
@@ -171,6 +162,26 @@ export class VoiceBackend {
     });
 
     this.logger.info('Backend de voz listo');
+  }
+
+  /**
+   * TTS_ENGINE=kokoro: Kokoro en el mismo proceso (sherpa-onnx-node, opcional). TTS_ENGINE=speech-server:
+   * voz desde un servidor aparte (Kokoro-FastAPI u otro). Si no, Piper.
+   */
+  private createTextToSpeech(): TextToSpeech {
+    if (this.config.tts.engine === 'kokoro') {
+      const kokoro = new SherpaKokoroTTS({ config: this.config.tts, logger: this.logger });
+      // Si falla, ya quedó en el registro y la primera respuesta lo vuelve a intentar con el error a la vista.
+      kokoro.initialize().catch(() => undefined);
+      return kokoro;
+    }
+    const speech = speechServerFromEnv();
+    if (speech && 'error' in speech) this.logger.error('TTS: sigue Piper', { error: speech.error });
+    if (speech && !('error' in speech)) return new SpeechServerTTS(speech);
+    return createPiperTTS({
+      config: this.config.tts,
+      onError: (err) => this.emit({ type: 'error', message: `TTS: ${err.message}` }),
+    });
   }
 
   /** Transcribe PCM 16-bit mono que llega por WebSocket. */
@@ -231,7 +242,7 @@ export class VoiceBackend {
   }
 
   /**
-   * Sintetiza el texto con Piper y transmite PCM 16-bit por `onChunk`.
+   * Sintetiza el texto con el motor elegido (Piper por defecto) y transmite PCM 16-bit por `onChunk`.
    * `signal` corta la síntesis cuando el dispositivo vuelve a hablar.
    */
   async synthesize(text: string, options: PiperSpeakOptions = {}): Promise<TTSResult> {

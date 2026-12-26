@@ -234,4 +234,15 @@ describe("VoiceBackend", () => {
     await expect(backend.synthesize("hola")).rejects.toThrow(/no está inicializado/);
     expect(backend.getConfig().audio.sampleRate).toBe(16000);
   });
+
+  it("con TTS kokoro arma Kokoro y deja el error a la vista si falta el modelo", async () => {
+    const { deps } = build(scriptedLlm([]));
+    const { tts: _unused, ...withoutTts } = deps;
+    void _unused;
+    const backend = new VoiceBackend({ tts: { engine: "kokoro", voice: "ef_dora", modelDir: path.join(dir, "sin-modelo") } }, withoutTts);
+    await backend.initialize();
+    // No hay voz simulada: la síntesis falla diciendo qué falta.
+    await expect(backend.synthesize("Hola.")).rejects.toThrow(/No se encontró la carpeta del modelo Kokoro/);
+    await backend.shutdown();
+  });
 });
