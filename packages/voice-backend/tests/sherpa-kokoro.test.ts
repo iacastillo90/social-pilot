@@ -137,7 +137,7 @@ describe("SherpaKokoroTTS", () => {
     const loader = vi.fn<KokoroLoader>(async () => fakeSynthesizer().tts);
     const unknown = new SherpaKokoroTTS({ config: config({ kokoroVoice: "af_heart" }), logger, loadTts: loader });
     await expect(unknown.speak("Hola.")).rejects.toThrow(/Voz de Kokoro desconocida: "af_heart".*ef_dora, em_alex, em_santa/);
-    const noDir = new SherpaKokoroTTS({ config: config({ modelDir: undefined }), logger, loadTts: loader });
+    const noDir = new SherpaKokoroTTS({ config: { engine: "kokoro", voice: "es_AR-daniela-high" }, logger, loadTts: loader });
     await expect(noDir.initialize()).rejects.toThrow(/TTS_MODEL_DIR/);
     await expect(noDir.speak("Hola.")).rejects.toThrow(/TTS_MODEL_DIR/);
     expect(loader).not.toHaveBeenCalled();
