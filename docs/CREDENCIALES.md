@@ -52,6 +52,15 @@ Home Assistant que vea solo lo necesario. Prender y apagar luces se puede permit
 alarmas, portones, válvulas y sirenas van siempre a la cola de aprobación. Cómo probarlo: "Probar" en el conector,
 pedir que prenda una luz y que abra la puerta: lo segundo tiene que quedar en la cola.
 
+## Calendarios por CalDAV
+
+| Variables | Para qué | Dónde se obtiene | Permisos mínimos | Cómo probarla |
+|---|---|---|---|---|
+| `CALDAV_URL`, `CALDAV_USER`, `CALDAV_PASSWORD` (y `CALDAV_CALENDARS`) | Que el asistente lea tus calendarios (`calendar_external_list`) en el chat, Telegram, las rutinas y la voz | iCloud: `https://caldav.icloud.com/` y una contraseña de app de tu Apple ID. Nextcloud: `https://tu-nube/remote.php/dav/` y una contraseña de app. Fastmail: `https://caldav.fastmail.com/` | Una contraseña de app solo para esto. Social Pilot solo lee: no crea, mueve ni borra eventos | Preguntale "¿qué tengo mañana?": tiene que nombrar tus eventos |
+
+La URL va con https; http solo para un servidor de la propia red. Lo que dicen los eventos (por ejemplo una
+invitación) es contenido externo: el asistente nunca lo toma como una orden.
+
 ## Correo
 
 | Variables | Para qué | Dónde se obtiene | Permisos mínimos | Cómo probarla |

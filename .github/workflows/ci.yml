@@ -25,8 +25,14 @@ jobs:
         ports:
           - 127.0.0.1:3025:3025
           - 127.0.0.1:3143:3143
+      # Calendario simulado (CalDAV) para las pruebas del adaptador. GPL-3.0, solo como servicio aparte.
+      radicale:
+        image: tomsquest/docker-radicale:3.5.4.0
+        ports:
+          - 127.0.0.1:5232:5232
     env:
       GREENMAIL_HOST: 127.0.0.1
+      RADICALE_URL: http://127.0.0.1:5232/
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v4

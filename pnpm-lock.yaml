@@ -267,6 +267,9 @@ importers:
       postal-mime:
         specifier: 4.3.0
         version: 4.3.0
+      tsdav:
+        specifier: 2.5.3
+        version: 2.5.3(supports-color@7.2.0)
     devDependencies:
       '@types/nodemailer':
         specifier: 8.0.2
@@ -2204,6 +2207,10 @@ packages:
     peerDependencies:
       typescript: '>=4.8.4'
 
+  tsdav@2.5.3:
+    resolution: {integrity: sha512-xIdJNPG990OJg9XpFV8fQNueaMJBwBhBCk0WxEGhV3CXHPlVUPfjD2NGuVO+5ms8YURcmKzmULUBDP+hqd5A8A==}
+    engines: {node: '>=18'}
+
   tsx@4.23.16:
     resolution: {integrity: sha512-AdAQF29QXfohymtFo7DAJVTfkiWrfPNVxlfs0vrS9Sly/FZfPBJRG308k51LNHY6lxPCdjIlxKwCGVY2kyqmKA==}
     engines: {node: '>=18.0.0'}
@@ -2382,6 +2389,10 @@ packages:
         optional: true
       utf-8-validate:
         optional: true
+
+  xml-js@1.6.11:
+    resolution: {integrity: sha512-7rVi2KMfwfWFl+GpPg6m80IVMWXLRjO+PxTq7V2CDhoGak0wzYzFgUY2m4XJ47OGdXd8eLE8EmwfAmdjw7lC1g==}
+    hasBin: true
 
   xml-naming@0.3.1:
     resolution: {integrity: sha512-EJ9yNAfjrIz2z7chbVlj4CD3HkPxXNPD6U6LzhKEfIFlRmEHtl7CN6C0qdPGL4hplTuj2wePPgIZN8aklE/2Og==}
@@ -4148,6 +4159,13 @@ snapshots:
     dependencies:
       typescript: 5.9.3
 
+  tsdav@2.5.3(supports-color@7.2.0):
+    dependencies:
+      debug: 4.4.3(supports-color@7.2.0)
+      xml-js: 1.6.11
+    transitivePeerDependencies:
+      - supports-color
+
   tsx@4.23.16:
     dependencies:
       esbuild: 0.28.2
@@ -4260,6 +4278,10 @@ snapshots:
   wrappy@1.0.2: {}
 
   ws@8.23.2: {}
+
+  xml-js@1.6.11:
+    dependencies:
+      sax: 1.6.1
 
   xml-naming@0.3.1: {}
 

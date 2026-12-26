@@ -8,7 +8,7 @@
  * Mismo modelo de aprobación que stdio: ninguna herramienta aprueba; un humano
  * aprueba desde la CLI o el dashboard.
  */
-import { createNetworkPublisherResolver, createPublisherResolver } from "@social-pilot/adapters";
+import { calDavConfigFromEnv, createCalDavSource, createNetworkPublisherResolver, createPublisherResolver } from "@social-pilot/adapters";
 import {
   createApprovalsStore,
   createAuditLog,
@@ -37,6 +37,10 @@ const resolvePublisher = createPublisherResolver(credentials);
 // Sin almacén de medios en este proceso: lo que lleve imagen o video se ejecuta desde el dashboard.
 const resolveNetworkPublisher = createNetworkPublisherResolver({ credentials, env: process.env });
 const auth = await resolveMcpHttpAuth(process.env, loadConfig().storageDir);
+// Calendarios propios por CalDAV (solo lectura): así también los ve la voz.
+const calDav = calDavConfigFromEnv(process.env);
+if (calDav && "error" in calDav) console.error(`[social-pilot mcp-http] calendario apagado: ${calDav.error}`);
+const externalCalendar = calDav && "config" in calDav ? createCalDavSource(calDav.config) : undefined;
 
 const running = await startMcpHttpServer(
   {
@@ -46,6 +50,7 @@ const running = await startMcpHttpServer(
     draftLog: createDraftLog(),
     resolvePublisher,
     resolveNetworkPublisher,
+    ...(externalCalendar ? { externalCalendar } : {}),
   },
   {
     port,

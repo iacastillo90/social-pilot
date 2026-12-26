@@ -4,6 +4,8 @@ import {
   createImapSource,
   createNetworkPublisherResolver,
   createPublisherResolver,
+  calDavConfigFromEnv,
+  createCalDavSource,
   createSmtpSender,
   emailAccountFromEnv,
 } from "@social-pilot/adapters";
@@ -98,6 +100,10 @@ if (emailAccount && "error" in emailAccount) logger.error("email disabled", { er
 // IMAP no se consulta en cada vuelta del programador (30 s): cada EMAIL_POLL_MS, por defecto 5 minutos.
 const EMAIL_POLL_MS = Math.max(60_000, Number(process.env.EMAIL_POLL_MS ?? 300_000) || 300_000);
 let lastEmailPoll = 0;
+// Calendarios propios por CalDAV (opcional, solo lectura).
+const calDav = calDavConfigFromEnv(process.env);
+if (calDav && "error" in calDav) logger.error("calendar disabled", { error: calDav.error });
+const externalCalendar = calDav && "config" in calDav ? createCalDavSource(calDav.config) : undefined;
 const inbox = new InboxStore(config.storageDir, { retentionDays: INBOX_RETENTION_DAYS });
 // Telegram: con el token solo, conversa con cuentas emparejadas; con las dos listas, también aprueba.
 const telegramConfig = telegramConfigFromEnv(process.env);
@@ -116,6 +122,7 @@ const server = createApiServer({
   connectorHub,
   ...(emailReply ? { emailReply } : {}),
   inbox,
+  ...(externalCalendar ? { externalCalendar } : {}),
   mediaStore,
   profileStore,
   personaStore,

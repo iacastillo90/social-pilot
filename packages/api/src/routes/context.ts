@@ -35,6 +35,7 @@ import {
   type EmailReplyInput,
   type InboxStore,
 } from "@social-pilot/core";
+import type { ExternalCalendarSource } from "@social-pilot/adapters";
 import { createInProcessToolProvider } from "@social-pilot/mcp-server";
 
 import type { CvExtractors } from "../cv.js";
@@ -112,6 +113,8 @@ export type ApiDependencies = {
   emailReply?: ((payload: ConnectorCallPayload) => Promise<{ text: string }>) | undefined;
   /** Bandeja de entrada: el chat la lee con inbox_list e inbox_read (y responde con inbox_draft_reply si hay correo). */
   inbox?: InboxStore | undefined;
+  /** Calendarios propios por CalDAV, solo lectura (calendar_external_list). */
+  externalCalendar?: ExternalCalendarSource | undefined;
   /** Solo para tests: cómo abrir la sesión con un conector. */
   connectorConnect?: ConnectRemote | undefined;
   /**
@@ -280,6 +283,7 @@ export function createApiContext(deps: ApiDependencies) {
               resolvePublisher: () => service.getPublisher(),
               resolveNetworkPublisher: deps.resolveNetworkPublisher,
               ...(deps.inbox ? { inbox: deps.inbox } : {}),
+              ...(deps.externalCalendar ? { externalCalendar: deps.externalCalendar } : {}),
               ...(deps.inbox && deps.emailReply ? { queueEmailReply: (input: EmailReplyInput) => service.queueEmailReply(input) } : {}),
             }) as ToolProvider),
           )),

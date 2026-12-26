@@ -160,6 +160,23 @@ Decisión: `postal-mime` en vez de `mailparser` (ver `docs/REUTILIZACION.md`, fa
 | Cámara (contrato y simulador con imágenes fijas) | a medias | contrato en `docs/CAMARA.md` (solo con gesto, LED, no se guarda, nunca en segundo plano). Sin código: el asistente todavía no mira imágenes, así que el simulador queda para después de ese paso |
 | Palabra de activación propia (informe de viabilidad con microWakeWord) | hecha (informe) | `docs/PALABRA_DE_ACTIVACION.md`: sin mediciones (Hugging Face bloqueado); recomienda medir primero un modelo ya entrenado en la placa |
 
+## Ola 6: más funciones útiles con repos abiertos (26-12-2026, propuesta)
+
+Licencias revisadas en el registro de npm el 26-12-2026. Todas compatibles con Apache-2.0. Cada punto, apagado por
+defecto y con pruebas en simulación.
+
+| Pieza | Repo y licencia | Qué suma | Esfuerzo | Estado |
+|---|---|---|---|---|
+| Calendarios propios por CalDAV | `natelindev/tsdav`, MIT | "¿Qué tengo mañana?" con los calendarios de verdad (iCloud, Nextcloud, Fastmail, Google por CalDAV), en el chat, Telegram, rutinas y voz. Solo lectura | bajo | **hecha (simulado)**: `calendar_external_list`, probado contra Radicale en la CI. Sin probar con un proveedor real |
+| Mejor lectura de páginas | `mozilla/readability`, Apache-2.0 (con `linkedom`, ISC) | `web_read` saca el artículo y no el menú ni los avisos: mejores resúmenes y menos texto ajeno para el modelo | bajo | pendiente |
+| Bandeja de salida durable y evaluaciones por escenario | `openclaw/openclaw`, MIT (`src/infra/outbound/delivery-queue*`, `qa/scenarios`) | Puntos 5 y 6 de la fase 6 del plan: reintentos seguros y casos en YAML que corren al cambiar de modelo o de prompt. Tomar la idea o portar módulos chicos, con aviso de copyright | medio | pendiente |
+| Navegador aislado | `microsoft/playwright-mcp`, Apache-2.0 | Leer páginas que necesitan JavaScript, como servicio aparte, solo lectura, con lista de dominios y sin red interna. Primero el documento de amenazas (punto 8 del plan); nada de redes sociales | medio-alto | pendiente |
+| Voz Kokoro en español | `hexgrad/kokoro`, Apache-2.0 (`kokoro-js` o `Kokoro-FastAPI`, Apache-2.0) | Una voz más natural en español neutro, como servicio aparte; hay que revisar la licencia de cada voz | medio | pendiente: Hugging Face bloqueado desde este entorno |
+
+Descartados por ahora: `mem0` (Apache-2.0) porque el repo ya tiene memoria con bloques, inferidos y búsqueda;
+`chrono-node` (MIT) porque el modelo ya resuelve las fechas relativas; `ical.js` (MPL-2.0) porque el servidor CalDAV ya
+expande las repeticiones.
+
 ## Contratos compartidos
 
 Los define el orquestador. Un agente que necesite cambiarlos lo propone, no lo hace.

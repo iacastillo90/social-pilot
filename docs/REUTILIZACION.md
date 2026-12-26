@@ -180,3 +180,14 @@ días (ninguna dependencia nueva de otra persona trae código copiado a este rep
 
 El paso de HTML a texto del correo es propio (`emailHtmlToText` en `packages/core/src/inbox`): no interpreta el HTML
 y deja a la vista el texto que el HTML escondía.
+
+## Fase 6: calendarios propios por CalDAV (26-12-2026)
+
+Licencias revisadas en el registro de npm el 26-12-2026.
+
+| Paquete | Versión | Licencia | Para qué | Descartado |
+|---|---|---|---|---|
+| `tsdav` | 2.5.3 (publicada el 22-12-2026) | MIT; dependencias `debug` y `xml-js`, MIT | Leer los calendarios de la persona por CalDAV (iCloud, Nextcloud, Fastmail, Google por CalDAV, Radicale), con las repeticiones expandidas por el servidor | `ical.js` (MPL-2.0) para leer el iCalendar: alcanza con un lector propio de VEVENT porque el servidor ya expande las repeticiones |
+| Radicale (imagen `tomsquest/docker-radicale:3.5.4.0`) | 3.5.4 | GPL-3.0 | Servidor CalDAV simulado, **solo como servicio aparte** en la CI y en las pruebas; no se copia código | — |
+
+El lector de eventos (`parseIcsEvents` en `packages/adapters/src/calendar`) es propio.

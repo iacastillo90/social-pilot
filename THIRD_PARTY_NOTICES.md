@@ -138,6 +138,11 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+## Calendarios por CalDAV
+
+tsdav 2.5.3, licencia MIT, Copyright (c) 2021 natelindev. Se usa como dependencia de `@social-pilot/adapters`; sus
+dependencias `debug` y `xml-js` también son MIT. Radicale (GPL-3.0) se usa solo como contenedor aparte en las pruebas.
+
 ## Incluido solo para las pruebas en la PC
 
 cJSON 1.7.18, licencia MIT, Copyright (c) 2009-2017 Dave Gamble and cJSON contributors. La licencia completa está junto al
