@@ -140,13 +140,19 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## Transcripción opcional con Parakeet (`STT_ENGINE=parakeet`)
 
-No va en la imagen `voice` ni en el repo: se usa solo si se elige ese motor.
+No va en el repo ni, por defecto, en la imagen `voice`: el paquete entra solo si la imagen se construye con
+`VOICE_PARAKEET=1`, y se usa solo si se elige ese motor.
 
 - `sherpa-onnx-node` 2.0.4 (y su binario `sherpa-onnx-linux-x64` u otro según la plataforma), licencia Apache-2.0
   (campo `license` de ambos paquetes), de los autores de k2-fsa/sherpa-onnx (las cabeceras de su código dicen
   Copyright Xiaomi Corporation; no se revisó un archivo NOTICE). Dependencia **opcional** de
   `@social-pilot/voice-backend`; se carga con `import()` solo con `STT_ENGINE=parakeet`. El binario trae
   `libonnxruntime.so` (ONNX Runtime, MIT, Copyright (c) Microsoft Corporation), sin su `ThirdPartyNotices.txt`.
+- **ONNX Runtime** 1.28.2 (`libonnxruntime.so` dentro de `sherpa-onnx-linux-x64`; la versión sale del propio
+  binario), licencia MIT, Copyright (c) Microsoft Corporation. Licencia:
+  <https://github.com/microsoft/onnxruntime/blob/v1.28.2/LICENSE>. Avisos de sus propias dependencias, que el paquete
+  npm no incluye: <https://github.com/microsoft/onnxruntime/blob/v1.28.2/ThirdPartyNotices.txt>. Es dependencia
+  indirecta de la imagen `voice` solo cuando se construye con `VOICE_PARAKEET=1`.
 - Modelo **Parakeet TDT 0.6B v3** (`nvidia/parakeet-tdt-0.6b-v3`), de NVIDIA, licencia CC-BY-4.0
   (<https://creativecommons.org/licenses/by/4.0/>). Se usa la conversión a ONNX int8 de sherpa-onnx
   (`sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8`). Atribución: «Parakeet TDT 0.6B v3, de NVIDIA, bajo CC-BY-4.0;

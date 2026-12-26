@@ -83,6 +83,45 @@ Solo para pruebas en la red local sin dominio: `VOICE_BIND=0.0.0.0` en `.env` pu
 en la LAN y el equipo usa `ws://IP-DEL-SERVIDOR:8790`. Ahí el token viaja sin cifrar; no lo uses
 en una red que no controles.
 
+## 4.1 Transcripción con Parakeet en Docker
+
+La imagen `voice` transcribe con whisper.cpp y, por defecto, no trae `sherpa-onnx-node` (unos 35 MB con su
+ONNX Runtime). Para usar Parakeet TDT 0.6B v3 (`STT_ENGINE=parakeet`):
+
+1. Bajá el modelo **fuera del repo**, por ejemplo a `/srv/social-pilot/models` en el servidor. La conversión a
+   ONNX int8 de sherpa-onnx está en el release `asr-models` de <https://github.com/k2-fsa/sherpa-onnx>
+   (`sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2`). La carpeta tiene que tener `encoder*.onnx`,
+   `decoder*.onnx`, `joiner*.onnx` y `tokens.txt`. No la subas al repo ni la copies a la imagen.
+2. En `.env`:
+
+   ```bash
+   VOICE_PARAKEET=1
+   STT_ENGINE=parakeet
+   STT_MODEL_DIR=/opt/models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
+   # STT_THREADS=2
+   ```
+
+3. Montá la carpeta en solo lectura con un `docker-compose.override.yml` (Compose lo lee solo):
+
+   ```yaml
+   services:
+     voice:
+       volumes:
+         - /srv/social-pilot/models:/opt/models:ro
+   ```
+
+4. Reconstruí la imagen: `docker compose --profile voice up --build -d voice`. `VOICE_PARAKEET` es un
+   argumento de construcción (`0` o `1`; otro valor corta la construcción): cambiarlo en `.env` no hace nada
+   hasta reconstruir. Sin Compose: `docker build --target voice --build-arg VOICE_PARAKEET=1 .`.
+
+Si falta el paquete (imagen construida con `0`) o la carpeta, el registro de `voice` lo dice al arrancar y la
+primera frase vuelve con el error. Whisper sigue igual en las dos variantes.
+
+**Crédito del modelo (CC-BY-4.0):** «Parakeet TDT 0.6B v3, de NVIDIA, bajo CC-BY-4.0
+(<https://creativecommons.org/licenses/by/4.0/>); convertido a ONNX por el proyecto sherpa-onnx». Si
+redistribuís el modelo o una imagen que lo traiga, mantené este crédito. El resto de las licencias (sherpa-onnx,
+ONNX Runtime) está en `THIRD_PARTY_NOTICES.md`.
+
 ## 5. Respaldos
 
 Todo el estado vive en el volumen `social-pilot-data` (cola, auditoría, cupos, perfil, conversaciones,
