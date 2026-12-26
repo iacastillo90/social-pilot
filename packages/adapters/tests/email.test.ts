@@ -100,7 +100,8 @@ describe("respuesta de correo aprobada", () => {
   it("si no conecta, falló; si se corta después, el resultado es incierto", async () => {
     const fail = (code?: string) =>
       createEmailReplyExecutor({ send: async () => Promise.reject(Object.assign(new Error("corte"), code ? { code } : {})) });
-    await expect(fail("ECONNREFUSED")(payload({ to: ["a@b.co"], subject: "s", text: "t" }))).rejects.toMatchObject({ name: "PublishError" });
+    await expect(fail("ECONNREFUSED")(payload({ to: ["a@b.co"], subject: "s", text: "t" }))).rejects.toMatchObject({ name: "NotSentError", retryable: true });
+    await expect(fail("EAUTH")(payload({ to: ["a@b.co"], subject: "s", text: "t" }))).rejects.toMatchObject({ name: "NotSentError", retryable: false });
     await expect(fail()(payload({ to: ["a@b.co"], subject: "s", text: "t" }))).rejects.toMatchObject({ name: "UncertainResultError" });
   });
 

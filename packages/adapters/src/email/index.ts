@@ -3,6 +3,7 @@ import nodemailer from "nodemailer";
 import PostalMime from "postal-mime";
 
 import {
+  NotSentError,
   EMAIL_CONNECTOR,
   EMAIL_SEND_TOOL,
   emailHtmlToText,
@@ -169,6 +170,8 @@ export function createSmtpSender(config: EmailAccountConfig): EmailSender {
 
 /** Errores de conexión que garantizan que el correo no salió. */
 const NOT_SENT = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EAUTH", "EENVELOPE", "ECONNECTION"]);
+/** De esos, los pasajeros: vale la pena reintentar (las credenciales o un destinatario malo, no). */
+const TRANSIENT = new Set(["ECONNREFUSED", "EAI_AGAIN", "ECONNECTION"]);
 
 /**
  * Ejecuta la acción aprobada "Correo · responder" (`queueEmailReply` en core). Si el
@@ -194,7 +197,7 @@ export function createEmailReplyExecutor(sender: EmailSender): (payload: Connect
     } catch (error) {
       const code = (error as { code?: unknown }).code;
       const message = error instanceof Error ? error.message : String(error);
-      if (typeof code === "string" && NOT_SENT.has(code)) throw new PublishError(`No se envió el correo: ${message}`);
+      if (typeof code === "string" && NOT_SENT.has(code)) throw new NotSentError(`No se envió el correo: ${message}`, TRANSIENT.has(code));
       throw new UncertainResultError(`No sé si salió el correo: ${message}`);
     }
   };

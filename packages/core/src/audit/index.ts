@@ -13,6 +13,7 @@ export type AuditOutcome =
   | "executing"
   | "executed"
   | "blocked_quota"
+  | "retry"
   | "expired"
   | "error";
 

@@ -36,6 +36,7 @@ const OUTCOME: Record<string, { label: string; tone: Tone }> = {
   executing: { label: "Publicación iniciada", tone: "mute" },
   executed: { label: "Publicada", tone: "ok" },
   blocked_quota: { label: "Límite diario", tone: "warn" },
+  retry: { label: "Reintento", tone: "warn" },
   expired: { label: "Vencida", tone: "mute" },
   error: { label: "Error", tone: "bad" },
 };
