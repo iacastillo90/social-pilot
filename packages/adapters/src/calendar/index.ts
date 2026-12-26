@@ -34,8 +34,13 @@ export interface ExternalCalendarSource {
 export const EXTERNAL_EVENTS_MAX = 200;
 const TEXT_MAX = 500;
 
-export function createCalDavSource(config: CalDavConfig, fetchImpl?: typeof fetch): ExternalCalendarSource {
-  const wanted = new Set((config.calendars ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean));
+export function createCalDavSource(
+  config: CalDavConfig,
+  fetchImpl?: typeof fetch,
+): ExternalCalendarSource {
+  const wanted = new Set(
+    (config.calendars ?? []).map((n) => n.trim().toLowerCase()).filter(Boolean),
+  );
   let client: Promise<DAVClient> | undefined;
   const connect = () =>
     (client ??= (async () => {
@@ -51,41 +56,57 @@ export function createCalDavSource(config: CalDavConfig, fetchImpl?: typeof fetc
     })().catch((error: unknown) => {
       client = undefined;
       // Sin la URL ni el usuario en el mensaje.
-      throw new Error(`No pude entrar al calendario (${error instanceof Error ? error.name : "error"}).`);
+      throw new Error(
+        `No pude entrar al calendario (${error instanceof Error ? error.name : "error"}).`,
+      );
     }));
 
   return {
-    async listEvents({ from, to }) {
-      const c = await connect();
-      const calendars = (await c.fetchCalendars()).filter((cal: DAVCalendar) => {
-        const name = calendarName(cal);
-        const hasEvents = !cal.components || cal.components.includes("VEVENT");
-        return hasEvents && (wanted.size === 0 || wanted.has(name.toLowerCase()));
-      });
-      const events: ExternalEvent[] = [];
-      for (const calendar of calendars) {
-        const objects = await c.fetchCalendarObjects({
-          calendar,
-          timeRange: { start: from.toISOString(), end: to.toISOString() },
-          expand: true,
-        });
-        for (const object of objects) {
-          if (typeof object.data !== "string") continue;
-          events.push(...parseIcsEvents(object.data, calendarName(calendar)));
-          if (events.length >= EXTERNAL_EVENTS_MAX) break;
-        }
+    async listEvents(range) {
+      try {
+        return await list(range);
+      } catch (error) {
+        // Una sesión vencida o un servidor que cambió: la próxima vez se entra de nuevo.
+        client = undefined;
+        throw error instanceof Error && error.message.startsWith("No pude entrar")
+          ? error
+          : new Error("No pude leer el calendario.");
       }
-      return events
-        .filter((e) => overlaps(e, from, to))
-        .sort((a, b) => a.start.localeCompare(b.start))
-        .slice(0, EXTERNAL_EVENTS_MAX);
     },
   };
+
+  async function list({ from, to }: { from: Date; to: Date }): Promise<ExternalEvent[]> {
+    const c = await connect();
+    const calendars = (await c.fetchCalendars()).filter((cal: DAVCalendar) => {
+      const name = calendarName(cal);
+      const hasEvents = !cal.components || cal.components.includes("VEVENT");
+      return hasEvents && (wanted.size === 0 || wanted.has(name.toLowerCase()));
+    });
+    const events: ExternalEvent[] = [];
+    for (const calendar of calendars) {
+      const objects = await c.fetchCalendarObjects({
+        calendar,
+        timeRange: { start: from.toISOString(), end: to.toISOString() },
+        expand: true,
+      });
+      for (const object of objects) {
+        if (typeof object.data !== "string") continue;
+        events.push(...parseIcsEvents(object.data, calendarName(calendar)));
+        if (events.length >= EXTERNAL_EVENTS_MAX) break;
+      }
+    }
+    return events
+      .filter((e) => overlaps(e, from, to))
+      .sort((a, b) => a.start.localeCompare(b.start))
+      .slice(0, EXTERNAL_EVENTS_MAX);
+  }
 }
 
 function calendarName(cal: DAVCalendar): string {
   const name = typeof cal.displayName === "string" ? cal.displayName : "";
-  return name.trim() || decodeURIComponent(cal.url.replace(/\/+$/, "").split("/").pop() ?? "calendario");
+  return (
+    name.trim() || decodeURIComponent(cal.url.replace(/\/+$/, "").split("/").pop() ?? "calendario")
+  );
 }
 
 function overlaps(e: ExternalEvent, from: Date, to: Date): boolean {
@@ -116,7 +137,8 @@ export function parseIcsEvents(ics: string, calendar: string): ExternalEvent[] {
           };
           if (current.DTEND) event.end = icsDate(current.DTEND.value);
           if (current.LOCATION) event.location = clip(unescapeText(current.LOCATION.value));
-          if (current.DESCRIPTION) event.description = clip(unescapeText(current.DESCRIPTION.value));
+          if (current.DESCRIPTION)
+            event.description = clip(unescapeText(current.DESCRIPTION.value));
           if (!/^CANCELLED$/i.test(current.STATUS?.value ?? "")) out.push(event);
         }
       }
@@ -151,7 +173,9 @@ function clip(text: string): string {
 }
 
 /** CALDAV_URL, CALDAV_USER, CALDAV_PASSWORD y CALDAV_CALENDARS (opcional, separados por coma). */
-export function calDavConfigFromEnv(env: NodeJS.ProcessEnv = process.env): { config: CalDavConfig } | { error: string } | undefined {
+export function calDavConfigFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): { config: CalDavConfig } | { error: string } | undefined {
   const names = ["CALDAV_URL", "CALDAV_USER", "CALDAV_PASSWORD"] as const;
   const present = names.filter((n) => env[n]?.trim());
   if (present.length === 0) return undefined;
@@ -162,9 +186,14 @@ export function calDavConfigFromEnv(env: NodeJS.ProcessEnv = process.env): { con
     // Mismas reglas que un conector: https en cualquier lado, http solo dentro de la propia red.
     serverUrl = validateConnectorUrl(env.CALDAV_URL!.trim());
   } catch (error) {
-    return { error: `CALDAV_URL: ${error instanceof Error ? error.message : "no es una URL válida"}` };
+    return {
+      error: `CALDAV_URL: ${error instanceof Error ? error.message : "no es una URL válida"}`,
+    };
   }
-  const calendars = (env.CALDAV_CALENDARS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const calendars = (env.CALDAV_CALENDARS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
   return {
     config: {
       serverUrl,
