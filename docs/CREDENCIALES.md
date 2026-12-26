@@ -1,0 +1,47 @@
+# Credenciales
+
+Qué hace falta para pasar de lo simulado a lo real. Ninguna se guarda en el repo: van en `.env` (a partir de
+`.env.example`) o, las de las redes, cifradas desde **Ajustes > Conexiones**, que tienen prioridad.
+
+Antes de arrancar, `corepack pnpm run doctor` revisa la configuración: dice qué falta, qué está mal formado y qué es
+débil, sin conectar con ningún servicio ni mostrar ningún valor. (Con `run`: `pnpm doctor` a secas es un comando
+propio de pnpm.)
+
+"Cómo probarla" es siempre con una acción de prueba que **vos** aprobás en la cola: nada sale sin ese paso.
+
+## Del propio servidor
+
+| Variable | Para qué | Dónde se obtiene | Cómo probarla |
+|---|---|---|---|
+| `SOCIAL_PILOT_SECRET_KEY` | Cifra las credenciales guardadas desde el panel | La generás vos: `openssl rand -hex 32` | Guardá un token en Ajustes > Conexiones y reiniciá: tiene que seguir ahí |
+| `DASHBOARD_TOKEN` | Entrar al panel y a la API | La generás vos (largo y al azar) | Abrí el panel: sin el token, la API responde 401 |
+| `MCP_HTTP_TOKEN` | MCP por HTTP | La generás vos | Conectá un cliente MCP con el token |
+| `VOICE_AUTH_TOKEN` | Token compartido de la voz; cada equipo tiene además el suyo (Ajustes > Dispositivos) | La generás vos | El ESP32 o `sim:device` se conecta; con otro token, `auth_error` |
+| `PUBLIC_URL` | Dirección https pública (la usa Instagram para bajar las imágenes) | Tu dominio con HTTPS (ver `docs/DEPLOY.md`) | `curl -I` desde afuera responde |
+
+## Redes y canales
+
+Los permisos mínimos son los que usa el código hoy; los nombres exactos de cada plataforma cambian, así que
+confirmalos en su consola antes de pedirlos.
+
+| Variables | Para qué | Dónde se obtiene | Permisos mínimos | Cómo probarla |
+|---|---|---|---|---|
+| `LINKEDIN_ACCESS_TOKEN`, y para renovar `LINKEDIN_REFRESH_TOKEN`, `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | Publicar en tu perfil | App en el portal de desarrolladores de LinkedIn, OAuth de miembro | `w_member_social` (más `openid` y `profile` si no ponés `LINKEDIN_AUTHOR_URN`) | Un borrador aprobado sale en tu perfil; mejor con visibilidad limitada |
+| `FACEBOOK_PAGE_ID`, `FACEBOOK_PAGE_ACCESS_TOKEN` | Publicar en una página | App de Meta y token de página (Graph API v21.0) | Publicar en la página (sin verificar el nombre exacto del permiso) | Una publicación aprobada en una página de prueba |
+| `INSTAGRAM_USER_ID`, `INSTAGRAM_ACCESS_TOKEN` | Publicar en una cuenta profesional | App de Meta con la cuenta de Instagram vinculada | Publicar contenido (sin verificar el nombre exacto) | Necesita `PUBLIC_URL` https; una imagen aprobada |
+| `TIKTOK_ACCESS_TOKEN` (y `TIKTOK_REFRESH_TOKEN`, `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`) | Publicar videos (Direct Post) | App en TikTok for Developers | Publicar video; sin auditoría de TikTok solo privado (`TIKTOK_PRIVACY=SELF_ONLY`) | Un video aprobado que queda privado |
+| `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN` | Mensajes por la Cloud API oficial | Cuenta de WhatsApp Business en Meta | Mandar mensajes del número | Un mensaje a tu propio número. Fuera de 24 h exige plantilla y cobra |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_IDS`, `TELEGRAM_ALLOWED_USER_IDS` | Conversar y aprobar por Telegram | @BotFather; los ids, de tu chat con el bot | Ninguno aparte del token | Escribile al bot desde tu cuenta |
+| `BRAVE_SEARCH_API_KEY` o `WEB_SEARCH_URL` | Búsqueda web del asistente | Brave Search API, o tu SearxNG | Solo búsqueda | Preguntale algo que necesite buscar |
+| `MINIO_*` | Guardar imágenes y videos en MinIO (opcional) | Tu servidor MinIO | Un bucket propio | Subí una imagen desde el panel |
+
+## Correo (fase 4, todavía sin conectar en la API)
+
+El adaptador IMAP y SMTP y la respuesta por la cola están hechos y probados contra GreenMail (`sim:inbox`), pero la
+API todavía no los lee del entorno. Cuando se conecten, harán falta servidor, puerto, usuario y contraseña de
+aplicación de IMAP y de SMTP, con TLS. Recomendación: una contraseña de aplicación solo para esto, nunca la principal.
+
+## Simulación
+
+`sim:device`, `sim:qemu` y `sim:inbox` no necesitan ninguna credencial real: usan tokens de prueba, `127.0.0.1` y
+GreenMail. `GREENMAIL_HOST` apunta a un GreenMail ya levantado (la CI lo hace).
