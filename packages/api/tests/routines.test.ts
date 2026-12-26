@@ -111,6 +111,7 @@ describe("routine routes", () => {
     const empty = await call("GET", "/routines");
     expect(empty.json).toMatchObject({ routines: [], errors: [] });
     expect(empty.json.template).toContain("schedule:");
+    expect(empty.json.templates.inbox).toContain("inbox_list");
 
     const created = await call("POST", "/routines", { yaml: ROUTINE_TEMPLATE });
     expect(created.status).toBe(201);

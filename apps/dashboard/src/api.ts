@@ -454,7 +454,7 @@ export const api = {
     test: (id: string) => request<ConnectorStatus>(`/connectors/${encodeURIComponent(id)}/test`, { method: "POST", body: "{}" }),
   },
   routines: {
-    list: () => request<{ routines: Routine[]; errors: { file: string; error: string }[]; template: string }>("/routines"),
+    list: () => request<{ routines: Routine[]; errors: { file: string; error: string }[]; template: string; templates?: { morning: string; inbox: string } }>("/routines"),
     create: (yaml: string) => request<Routine>("/routines", { method: "POST", body: JSON.stringify({ yaml }) }),
     update: (id: string, yaml: string) => request<Routine>(`/routines/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ yaml }) }),
     setEnabled: (id: string, enabled: boolean) =>

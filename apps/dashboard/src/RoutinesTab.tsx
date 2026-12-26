@@ -49,9 +49,16 @@ export function RoutinesTab({ toast }: { toast: ToastFn }) {
             Rutinas <span className="muted">{list.length}</span>
           </h3>
           {!editing && (
-            <button type="button" className="btn sm" onClick={() => setEditing({ id: null, yaml: routines.data?.template ?? "" })}>
-              Nueva rutina
-            </button>
+            <span className="routines-new">
+              <button type="button" className="btn sm" onClick={() => setEditing({ id: null, yaml: routines.data?.template ?? "" })}>
+                Nueva rutina
+              </button>
+              {routines.data?.templates?.inbox && (
+                <button type="button" className="btn sm ghost" onClick={() => setEditing({ id: null, yaml: routines.data?.templates?.inbox ?? "" })}>
+                  Rutina de la bandeja
+                </button>
+              )}
+            </span>
           )}
         </div>
         {routines.data?.errors.map((e) => (
