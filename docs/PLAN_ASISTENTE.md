@@ -156,6 +156,16 @@ la respuesta se suma a lo anterior.
 
 Decisión: `postal-mime` en vez de `mailparser` (ver `docs/REUTILIZACION.md`, fase 4).
 
+## Fase 5: extras (26-12-2026, en curso)
+
+| Pieza | Estado | Evidencia |
+|---|---|---|
+| Voz y tono: dialecto configurable, español neutro por defecto | hecha (texto) | `ASSISTANT_DIALECT=neutro\|rioplatense`; `packages/assistant/tests/dialect.test.ts` y `pnpm run doctor`. Las instrucciones internas del prompt siguen escritas con voseo; solo cambia cómo responde. Sin medir con un LLM real |
+| Voz y tono: otra voz de Piper y Kokoro, con muestras WAV | pendiente | Hugging Face bloqueado desde este entorno: no se pudieron bajar voces ni sacar sus hashes. La voz ya se cambia con `PIPER_VOICE` y sus hashes en el Dockerfile |
+| Home Assistant (simulador con luces, enchufe, sensor y cerradura) | pendiente | el conector MCP con "Solo lectura" y la cola de aprobación ya sirven de base |
+| Cámara (contrato y simulador con imágenes fijas) | pendiente | |
+| Palabra de activación propia (informe de viabilidad con microWakeWord) | pendiente | |
+
 ## Contratos compartidos
 
 Los define el orquestador. Un agente que necesite cambiarlos lo propone, no lo hace.
