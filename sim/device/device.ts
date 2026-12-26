@@ -4,7 +4,8 @@ import { noise } from "./wav.js";
 import { FIRMWARE_PLAY_BUFFER_BYTES, SpeakerModel } from "./speaker.js";
 
 /**
- * ESP32-S3 simulado: habla el protocolo de voz v1 como `firmware/esp32/main`.
+ * ESP32-S3 simulado: habla el protocolo de voz v1 como `firmware/esp32/main`. Los botones, los LED y el
+ * fin por silencio siguen las reglas de `main/conv.c`; si cambian allá, hay que cambiarlas acá.
  * No reemplaza la prueba en la placa: no hay eco, Wi-Fi, I2S ni palabra de
  * activación reales (ver docs/PRUEBA_HARDWARE.md).
  */

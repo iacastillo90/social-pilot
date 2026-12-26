@@ -78,7 +78,7 @@ Riesgos y decisiones:
 | WAV de lo que sonaría, línea de tiempo en JSON e informe | hecha | `sim/out/device/`; la CI lo guarda como artefacto `sim-device` |
 | En la CI | hecha | paso "ESP32 simulado" del job de TypeScript |
 | Variante `--real` (Whisper y Piper locales) | pendiente | hoy sale con error y lo dice |
-| Nivel B: máquina de estados de `app_main.c` en la PC | pendiente | |
+| Nivel B: máquina de estados de `app_main.c` en la PC | hecha | `main/conv.c` (pura) con `test/host/test_conv.c`: botones, confirmar, cola, fin por silencio, avisos, cortes; con ASan y UBSan. `app_main.c` compila con ESP-IDF 5.3.2 usándola |
 | Nivel C: QEMU | pendiente | no se intentó: en este entorno el registro de componentes de ESP-IDF está bloqueado; queda para la CI o una máquina con red |
 | `docs/PRUEBA_HARDWARE.md` | hecha | pasos, valor esperado y qué ajustar si falla |
 
@@ -91,8 +91,10 @@ pedazos de 97 bytes no hay huecos; si el servidor se cae mientras habla, al equi
 escenarios usan un tono como voz, salvo el de ruido, que usa Silero con voz real.
 
 Riesgos:
-- El simulador copia la lógica del firmware a mano. Si cambia `app_main.c`, hay que cambiar `sim/device/device.ts`;
-  el nivel B lo resolvería probando el mismo código C.
+- El simulador en TypeScript copia a mano las reglas de `main/conv.c`. Si cambian, hay que cambiar
+  `sim/device/device.ts` también; las dos están probadas por separado (escenarios y `test_conv.c`).
+- Al pasar la lógica a `conv.c` se dejó de poner el LED en rojo un instante cuando se aprieta Aprobar sin servidor:
+  ya estaba en rojo respirando, y el cambio duraba menos de 100 ms.
 - Los escenarios corren en tiempo real (unos 3 minutos). Los tiempos medidos dependen de la carga de la máquina; los
   chequeos tienen margen, pero en una CI muy cargada un escenario de interrupción podría fallar por tiempo.
 

@@ -25,5 +25,6 @@ Deja en `sim/out/device/` un WAV por escenario con lo que **sonaría**, la líne
 calidad del parlante: para eso está [docs/PRUEBA_HARDWARE.md](../docs/PRUEBA_HARDWARE.md). La voz de la persona es
 un tono (salvo en el escenario de ruido), así que tampoco mide el reconocimiento.
 
-Pendiente de esta fase: la variante `--real` con Whisper y Piper locales, y los niveles B (máquina de estados del
-firmware en la PC) y C (QEMU). El estado está en [docs/PLAN_ASISTENTE.md](../docs/PLAN_ASISTENTE.md).
+La máquina de estados del firmware (`firmware/esp32/main/conv.c`) se prueba aparte en la PC
+(`make -C firmware/esp32/test/host`, nivel B). Pendiente de esta fase: la variante `--real` con Whisper y Piper
+locales y el nivel C (QEMU). El estado está en [docs/PLAN_ASISTENTE.md](../docs/PLAN_ASISTENTE.md).

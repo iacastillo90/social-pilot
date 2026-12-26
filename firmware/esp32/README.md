@@ -185,7 +185,8 @@ Esto compila en CI, pero no se probó en un equipo real. Hay que verificar:
 
 | Archivo | Qué hace |
 |---|---|
-| `main/app_main.c` | Arranque y máquina de estados de la conversación |
+| `main/app_main.c` | Arranque, recordatorios y órdenes del servidor |
+| `main/conv.c` | Máquina de estados de la conversación: botones, mensajes y LEDs (lógica pura) |
 | `main/audio.c` | I2S, ESP-SR (eco, detección de voz y palabra de activación) y reproducción |
 | `main/play_queue.c` | Cola del parlante: nunca espera y separa el audio nuevo del cortado (lógica pura) |
 | `main/voice_client.c` | WebSocket con el protocolo v1 |
@@ -196,4 +197,4 @@ Esto compila en CI, pero no se probó en un equipo real. Hay que verificar:
 | `main/reminders.c` | Lista de recordatorios sin conexión (lógica pura) |
 | `main/ota.c` | Actualización por Wi-Fi con vuelta atrás y firma opcional |
 | `sdkconfig.signed`, `SEGURIDAD.md` | Actualizaciones firmadas y guía de cifrado |
-| `main/proto.c` | Lógica pura (se prueba en la PC con `test/host`, junto con `face.c`, `reminders.c` y `play_queue.c`) |
+| `main/proto.c` | Lógica pura (se prueba en la PC con `test/host`, junto con `conv.c`, `face.c`, `reminders.c` y `play_queue.c`) |

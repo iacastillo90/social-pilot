@@ -7,9 +7,12 @@ test_proto: test_proto.c $(SRCS) $(HDRS)
 	$(CC) $(CFLAGS) -o $@ test_proto.c $(SRCS) -lm
 test_play_queue: test_play_queue.c ../../main/play_queue.c ../../main/play_queue.h
 	$(CC) $(CFLAGS) -pthread -o $@ test_play_queue.c ../../main/play_queue.c
-test: test_proto test_play_queue
+test_conv: test_conv.c ../../main/conv.c ../../main/conv.h ../../main/ui_types.h $(SRCS) $(HDRS)
+	$(CC) $(CFLAGS) -o $@ test_conv.c ../../main/conv.c ../../main/proto.c -lm
+test: test_proto test_play_queue test_conv
 	./test_proto
 	./test_play_queue
+	./test_conv
 clean:
-	rm -f test_proto test_play_queue
+	rm -f test_proto test_play_queue test_conv
 .PHONY: all test clean
