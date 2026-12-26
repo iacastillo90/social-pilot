@@ -40,6 +40,7 @@ export type ConnectorStatus = {
   name: string;
   url: string;
   enabled: boolean;
+  readOnly: boolean;
   state: "ok" | "error" | "off";
   error?: string;
   tools: { name: string; description: string; decision: ConnectorDecision; defaultDecision: ConnectorDecision; readOnly: boolean }[];
@@ -227,6 +228,8 @@ export class ConnectorHub implements ToolProvider {
   }
 
   private decisionFor(connector: Connector, tool: RemoteTool | undefined, name: string): ConnectorDecision {
+    // En solo lectura, lo que el servidor no marca como lectura no existe para el modelo.
+    if (connector.readOnly && tool?.annotations?.readOnlyHint !== true) return "deny";
     return connector.tools[name] ?? defaultConnectorDecision(tool?.annotations);
   }
 
@@ -308,6 +311,7 @@ export class ConnectorHub implements ToolProvider {
     if (!connector) throw new Error(`El conector ${payload.connectorName} ya no existe.`);
     if (!connector.enabled) throw new Error(`El conector ${connector.name} está apagado.`);
     if (connector.tools[payload.tool] === "deny") throw new Error(`La herramienta ${payload.tool} de ${connector.name} ya no está permitida.`);
+    if (connector.readOnly) throw new Error(`${connector.name} está en solo lectura: no ejecuto cambios.`);
     const result = await this.callOnce(connector, payload.tool, payload.args);
     if (result.isError) throw new Error(result.text);
     return { text: result.text };
@@ -318,7 +322,7 @@ export class ConnectorHub implements ToolProvider {
     const connectors = (await this.options.store.list()).filter((c) => !options.only || c.id === options.only);
     return Promise.all(
       connectors.map(async (connector): Promise<ConnectorStatus> => {
-        const base = { id: connector.id, name: connector.name, url: connector.url, enabled: connector.enabled };
+        const base = { id: connector.id, name: connector.name, url: connector.url, enabled: connector.enabled, readOnly: connector.readOnly === true };
         if (!connector.enabled && !options.fresh) return { ...base, state: "off", tools: [] };
         try {
           const tools = await this.remoteTools(connector, { fresh: options.fresh ?? false });
