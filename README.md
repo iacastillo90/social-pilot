@@ -189,6 +189,7 @@ corepack pnpm test:coverage
 
 # Prueba de punta a punta: API y MCP como procesos reales, sin credenciales ni redes
 corepack pnpm build && corepack pnpm e2e
+corepack pnpm sim:device   # ESP32 simulado contra el servidor de voz real (ver sim/README.md)
 ```
 
 ## Uso básico

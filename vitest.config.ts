@@ -17,7 +17,7 @@ export default defineConfig({
   test: {
     environment: "node",
     testTimeout: 20000,
-    include: ["packages/**/tests/**/*.test.ts", "apps/**/tests/**/*.test.{ts,tsx}", "scripts/**/*.test.ts"],
+    include: ["packages/**/tests/**/*.test.ts", "apps/**/tests/**/*.test.{ts,tsx}", "scripts/**/*.test.ts", "sim/**/*.test.ts"],
     // `corepack pnpm test:coverage` (y la CI) mide la lógica: el backend y los módulos .ts del dashboard.
     // Los puntos de entrada solo arman dependencias. Los componentes .tsx tienen pruebas con happy-dom
     // (archivos .test.tsx), pero no entran al piso: se cubren de a poco, por flujo crítico.

@@ -39,6 +39,15 @@ jobs:
       - run: corepack pnpm --filter @social-pilot/dashboard build
       - name: Prueba de punta a punta (API y MCP reales, sin redes)
         run: corepack pnpm e2e
+      - name: ESP32 simulado (servidor de voz real; transcripción, modelo y voz falsos)
+        run: corepack pnpm sim:device
+      - name: Guardar el informe y los audios del ESP32 simulado
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sim-device
+          path: sim/out/device/
+          retention-days: 14
 
   firmware:
     name: Firmware ESP32-S3
