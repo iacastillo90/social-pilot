@@ -80,3 +80,19 @@ describe("bandeja de entrada", () => {
     expect(text).not.toContain("x()");
   });
 });
+
+describe("respuesta de correo en la cola", () => {
+  it("valida destinatarios y deja todo a la vista", async () => {
+    const { ActionService, createApprovalsStore, createAuditLog, FileQuotaStore } = await import("../src/index.js");
+    const dir = tmp();
+    const service = new ActionService({ approvalsStore: createApprovalsStore(dir), auditLog: createAuditLog(dir), quotaStore: new FileQuotaStore(dir, {}, "UTC") });
+    await expect(service.queueEmailReply({ to: ["no-es-correo"], subject: "s", text: "t" })).rejects.toThrow(/inválidos/);
+    await expect(service.queueEmailReply({ to: [], subject: "s", text: "t" })).rejects.toThrow(/inválidos/);
+    const action = await service.queueEmailReply({ to: ["Ana@Example.com"], subject: "Re: hola\r\nBcc: otro@x.com", text: "x".repeat(500) });
+    const payload = action.payload as { connector: string; args: { to: string[]; subject: string }; summary: string };
+    expect(payload.connector).toBe("email");
+    expect(payload.args.to).toEqual(["ana@example.com"]);
+    expect(payload.args.subject).toBe("Re: hola Bcc: otro@x.com"); // sin saltos: no se inyectan cabeceras
+    expect(payload.summary).toContain("x".repeat(500)); // el texto entero, no recortado
+  });
+});

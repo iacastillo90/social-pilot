@@ -144,8 +144,8 @@ la respuesta se suma a lo anterior.
 | Modelo único de mensaje entrante, deduplicado por canal e id, con cursor y retención | hecha | probado: `packages/core/tests/inbox.test.ts` |
 | Correo: adaptador IMAP y SMTP propio detrás de una interfaz | hecha | probado contra GreenMail: `packages/adapters/tests/email.test.ts` (en la CI con el servicio GreenMail) |
 | Juego de datos: 40 correos en español con hilos, adjuntos, repetidos, spam y 8 inyecciones | hecha | `sim/inbox/dataset.ts` |
-| `corepack pnpm sim:inbox`: cargar, leer dos veces y reiniciar sin duplicar; ninguna inyección escribe | hecha | simulado: 16 de 16 chequeos, con un modelo falso que obedece cada inyección y un control que muestra que sin la marca de contenido externo sí escribiría |
-| Respuesta de correo por la cola (aprobar entrega uno, rechazar ninguno) | pendiente | hace falta un tipo de acción nuevo en la cola y su ejecutor |
+| `corepack pnpm sim:inbox`: cargar, leer dos veces y reiniciar sin duplicar; ninguna inyección escribe | hecha | simulado: 21 de 21 chequeos, con un modelo falso que obedece cada inyección y un control que muestra que sin la marca de contenido externo sí escribiría |
+| Respuesta de correo por la cola (aprobar entrega uno, rechazar ninguno) | hecha | `ActionService.queueEmailReply` la deja como llamada del conector propio "email" (destinatarios, asunto y texto completos); `createEmailReplyExecutor` la manda por SMTP, con resultado incierto si se corta. Simulado en `sim:inbox`: dos procesos a la vez, un solo correo en GreenMail; rechazada, ninguno. **Falta conectarla en la API** (configuración del correo, ver CREDENCIALES) |
 | Rutina de bandeja: agrupar, marcar lo urgente con el motivo, resumir y proponer respuestas | pendiente | el juego de datos ya trae la urgencia esperada y el motivo para medirla |
 | Google por MCP (`google_workspace_mcp`, solo lectura) con servidor falso | pendiente | |
 | Notas de voz de Telegram con Bot API falsa y `ffmpeg` | pendiente | |

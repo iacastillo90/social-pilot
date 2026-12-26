@@ -2,7 +2,15 @@ import { ImapFlow } from "imapflow";
 import nodemailer from "nodemailer";
 import PostalMime from "postal-mime";
 
-import { emailHtmlToText, type InboundMessageInput } from "@social-pilot/core";
+import {
+  EMAIL_CONNECTOR,
+  EMAIL_SEND_TOOL,
+  emailHtmlToText,
+  PublishError,
+  UncertainResultError,
+  type ConnectorCallPayload,
+  type InboundMessageInput,
+} from "@social-pilot/core";
 
 /**
  * Correo por IMAP (leer) y SMTP (enviar), detrás de dos interfaces chicas para
@@ -142,5 +150,38 @@ export function createSmtpSender(config: EmailAccountConfig): EmailSender {
       });
       return { messageId: info.messageId };
     },
+  };
+}
+
+/** Errores de conexión que garantizan que el correo no salió. */
+const NOT_SENT = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EAUTH", "EENVELOPE", "ECONNECTION"]);
+
+/**
+ * Ejecuta la acción aprobada "Correo · responder" (`queueEmailReply` en core). Si el
+ * servidor se corta después de recibir el mensaje, el resultado es incierto y no se
+ * reintenta: puede haber salido.
+ */
+export function createEmailReplyExecutor(sender: EmailSender): (payload: ConnectorCallPayload) => Promise<{ text: string }> {
+  return async (payload) => {
+    if (payload.connector !== EMAIL_CONNECTOR || payload.tool !== EMAIL_SEND_TOOL) throw new PublishError(`El correo no ejecuta ${payload.connector}/${payload.tool}`);
+    const { to, subject, text, inReplyTo, references } = payload.args as { to?: unknown; subject?: unknown; text?: unknown; inReplyTo?: unknown; references?: unknown };
+    if (!Array.isArray(to) || to.some((a) => typeof a !== "string") || typeof subject !== "string" || typeof text !== "string") {
+      throw new PublishError("La respuesta de correo está incompleta");
+    }
+    try {
+      const sent = await sender.send({
+        to: to as string[],
+        subject,
+        text,
+        ...(typeof inReplyTo === "string" ? { inReplyTo } : {}),
+        ...(Array.isArray(references) ? { references: references.filter((r): r is string => typeof r === "string") } : {}),
+      });
+      return { text: `Enviado a ${(to as string[]).join(", ")} (${sent.messageId}).` };
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      const message = error instanceof Error ? error.message : String(error);
+      if (typeof code === "string" && NOT_SENT.has(code)) throw new PublishError(`No se envió el correo: ${message}`);
+      throw new UncertainResultError(`No sé si salió el correo: ${message}`);
+    }
   };
 }

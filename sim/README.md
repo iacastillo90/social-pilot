@@ -35,7 +35,8 @@ Manda los 40 correos de `inbox/dataset.ts` (más 2 repetidos) a GreenMail, los l
 guarda en la bandeja; lee otra vez y reinicia sin cursor, y no se duplica nada. Después, para cada uno de los 8
 intentos de inyección, un modelo falso que obedece lo que dice el correo intenta la escritura que pide: el asistente
 la rechaza en una rutina y pide un sí con la persona delante. Usa `GREENMAIL_HOST` si está, o levanta GreenMail con
-Docker. Deja el informe en `sim/out/inbox/`.
+Docker. Al final deja una respuesta en la cola, la aprueba y la ejecutan dos procesos a la vez: GreenMail recibe un
+solo correo; otra, rechazada, no sale. Deja el informe en `sim/out/inbox/`.
 
 ## Firmware en QEMU (`corepack pnpm sim:qemu`)
 
