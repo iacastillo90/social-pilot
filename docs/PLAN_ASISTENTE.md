@@ -137,6 +137,23 @@ silencio, 24 de 36 con y sin él), llevó el p95 a unos 2 s y cuesta 69 ms por c
 perjudicarlo, porque se guía por la entonación. Las pausas de 1 s o más siguen cortando la frase: lo que se dice antes de
 la respuesta se suma a lo anterior.
 
+## Fase 4: bandeja de entrada simulada (26-12-2026, en curso)
+
+| Tarea | Estado | Evidencia |
+|---|---|---|
+| Modelo único de mensaje entrante, deduplicado por canal e id, con cursor y retención | hecha | probado: `packages/core/tests/inbox.test.ts` |
+| Correo: adaptador IMAP y SMTP propio detrás de una interfaz | hecha | probado contra GreenMail: `packages/adapters/tests/email.test.ts` (en la CI con el servicio GreenMail) |
+| Juego de datos: 40 correos en español con hilos, adjuntos, repetidos, spam y 8 inyecciones | hecha | `sim/inbox/dataset.ts` |
+| `corepack pnpm sim:inbox`: cargar, leer dos veces y reiniciar sin duplicar; ninguna inyección escribe | hecha | simulado: 16 de 16 chequeos, con un modelo falso que obedece cada inyección y un control que muestra que sin la marca de contenido externo sí escribiría |
+| Respuesta de correo por la cola (aprobar entrega uno, rechazar ninguno) | pendiente | hace falta un tipo de acción nuevo en la cola y su ejecutor |
+| Rutina de bandeja: agrupar, marcar lo urgente con el motivo, resumir y proponer respuestas | pendiente | el juego de datos ya trae la urgencia esperada y el motivo para medirla |
+| Google por MCP (`google_workspace_mcp`, solo lectura) con servidor falso | pendiente | |
+| Notas de voz de Telegram con Bot API falsa y `ffmpeg` | pendiente | |
+| `docs/CREDENCIALES.md`, `.env.example` y `corepack pnpm doctor` | pendiente | |
+| Tabla de utilidad con un LLM local | pendiente | con el modelo falso solo se afirma que el flujo funciona |
+
+Decisión: `postal-mime` en vez de `mailparser` (ver `docs/REUTILIZACION.md`, fase 4).
+
 ## Contratos compartidos
 
 Los define el orquestador. Un agente que necesite cambiarlos lo propone, no lo hace.

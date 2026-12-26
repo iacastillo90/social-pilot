@@ -149,3 +149,18 @@ pausas y a veces tarda 2 s en cerrar la frase (mediciones en `docs/PLAN_ASISTENT
 - Commit exacto de espeak-ng y de piper-phonemize dentro del binario de Piper.
 - La licencia de lessac y la página de OpenSLR se leyeron con una herramienta que resume páginas, no en el original
   completo. Conviene abrirlas antes de decidir.
+
+## Fase 4: bandeja de entrada (26-12-2026)
+
+Dependencias nuevas de `packages/adapters`, con la licencia del registro de npm y versiones fijas de al menos tres
+días (ninguna dependencia nueva de otra persona trae código copiado a este repo):
+
+| Paquete | Versión | Licencia | Para qué | Descartado |
+|---|---|---|---|---|
+| `imapflow` | 2.15.2 | MIT | Leer el correo por IMAP, casilla en solo lectura | — |
+| `nodemailer` | 11.1.0 | MIT-0 | Mandar por SMTP | — |
+| `postal-mime` | 4.3.0 | MIT-0, sin dependencias | Pasar el correo crudo a texto y adjuntos | `mailparser` 3.15.9: trae `html-to-text` → `domutils` con seis avisos de seguridad (dos altos) sobre HTML muy anidado, justo lo que puede mandar un desconocido; las versiones que lo sacan tenían menos de un día |
+| GreenMail (imagen `greenmail/standalone:2.1.8`) | 2.1.8 | Apache-2.0 | Servidor de correo simulado, solo como servicio en la CI y en `sim:inbox` | — |
+
+El paso de HTML a texto del correo es propio (`emailHtmlToText` en `packages/core/src/inbox`): no interpreta el HTML
+y deja a la vista el texto que el HTML escondía.

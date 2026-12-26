@@ -29,6 +29,14 @@ La máquina de estados del firmware (`firmware/esp32/main/conv.c`) se prueba apa
 (`make -C firmware/esp32/test/host`, nivel B). Pendiente de esta fase: la variante `--real` con Whisper y Piper
 locales.
 
+## Bandeja de entrada (`corepack pnpm sim:inbox`)
+
+Manda los 40 correos de `inbox/dataset.ts` (más 2 repetidos) a GreenMail, los lee con el adaptador IMAP real y los
+guarda en la bandeja; lee otra vez y reinicia sin cursor, y no se duplica nada. Después, para cada uno de los 8
+intentos de inyección, un modelo falso que obedece lo que dice el correo intenta la escritura que pide: el asistente
+la rechaza en una rutina y pide un sí con la persona delante. Usa `GREENMAIL_HOST` si está, o levanta GreenMail con
+Docker. Deja el informe en `sim/out/inbox/`.
+
 ## Firmware en QEMU (`corepack pnpm sim:qemu`)
 
 Arranca el firmware real en el QEMU de Espressif contra el servidor de voz real (con los mismos falsos) y comprueba
