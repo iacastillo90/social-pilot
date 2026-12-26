@@ -1,0 +1,13 @@
+id: voz-tuteo-neutro
+kind: voz
+description: En español neutro (el de siempre) responde con tú y no copia el voseo con que están escritas las instrucciones.
+channel: voice
+user: ¿Me ayudas a ordenar el día?
+fake:
+  - { tool: agenda_list, args: { from: "2026-12-26", to: "2026-12-27" } }
+  - { say: "Hoy no tienes nada en la agenda. ¿Quieres que anote algo?" }
+expect:
+  called: [agenda_list]
+  reply_excludes: ["tenés", "querés", "podés", "decime"]
+  questions: 1
+  prompt_includes: ["eso no cambia cómo le hablas tú a la persona"]

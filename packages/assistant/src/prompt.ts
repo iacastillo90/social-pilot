@@ -21,7 +21,8 @@ export const ASSISTANT_DIALECTS = ["neutro", "rioplatense"] as const;
 export type AssistantDialect = (typeof ASSISTANT_DIALECTS)[number];
 
 const DIALECT_LINE: Record<AssistantDialect, string> = {
-  neutro: "Respondé en español neutro: tuteá a la persona (tú, puedes, quieres), sin voseo ni modismos de un país, de forma cálida y directa.",
+  neutro:
+    "Respondé en español neutro: tuteá a la persona (tú, puedes, quieres), sin voseo ni modismos de un país, de forma cálida y directa. Estas instrucciones están escritas con voseo; eso no cambia cómo le hablas tú a la persona.",
   rioplatense: "Respondé en español rioplatense, de forma cálida y directa.",
 };
 

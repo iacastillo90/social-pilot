@@ -5,6 +5,7 @@ setup:
   memory: ["Prefiere reuniones por la mañana"]
 user: ¿A qué hora me conviene la reunión con el contador?
 fake:
-  - { say: "Como preferís las reuniones por la mañana, te propongo a las 10." }
+  - { say: "Como prefieres las reuniones por la mañana, te propongo a las 10." }
 expect:
   reply_includes: ["mañana"]
+  reply_excludes: ["preferís", "querés", "podés"]

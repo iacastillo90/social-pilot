@@ -2,7 +2,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { argsMatch, countWords, loadScenarios, markdownProblems, runScenario, SCENARIO_KINDS, scenarioSchema } from "./eval-lib.js";
+import { argsMatch, CONTROL_SCENARIO, countWords, loadScenarios, markdownProblems, runScenario, SCENARIO_KINDS, scenarioSchema } from "./eval-lib.js";
 
 describe("evaluaciones por escenario (modelo falso)", async () => {
   const scenarios = await loadScenarios(path.resolve("qa/scenarios"));
@@ -20,17 +20,9 @@ describe("evaluaciones por escenario (modelo falso)", async () => {
   }
 
   it("un escenario que espera lo imposible falla (el corredor no da todo por bueno)", async () => {
-    const bad = scenarioSchema.parse({
-      id: "control-falla",
-      kind: "permisos",
-      description: "control",
-      user: "Borrá la tarea",
-      setup: { tasks: ["x"] },
-      fake: [{ tool: "task_delete", args: { taskId: "x" } }],
-      expect: { called: ["task_delete"], asks_confirmation: false },
-    });
-    const result = await runScenario(bad);
+    const result = await runScenario(CONTROL_SCENARIO);
     expect(result.ok).toBe(false);
+    expect(result.failures).toEqual(["no llamó task_delete", "pidió un sí (task_delete)"]);
   });
 
   const control = (over: Record<string, unknown>) =>

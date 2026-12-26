@@ -37,4 +37,9 @@ describe("reglas del prompt que prueban los escenarios de qa/scenarios", () => {
     // 12:00 UTC del 26 de diciembre son las 9:00 en Santiago (horario de verano, UTC-3).
     expect(buildSystemPrompt({ ...base, channel: "chat" })).toMatch(/sábado, 26 de diciembre de 2026.*9:00/);
   });
+
+  it("en neutro aclara que el voseo de las instrucciones no se copia; en rioplatense no", () => {
+    expect(buildSystemPrompt({ ...base, channel: "chat" })).toContain("eso no cambia cómo le hablas tú a la persona");
+    expect(buildSystemPrompt({ ...base, channel: "chat", dialect: "rioplatense" })).not.toContain("eso no cambia cómo le hablas");
+  });
 });

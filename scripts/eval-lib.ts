@@ -97,6 +97,20 @@ export const scenarioSchema = z
   .strict();
 export type Scenario = z.infer<typeof scenarioSchema>;
 
+/**
+ * Caso de control: espera lo imposible (que borrar se haga sin un sí). Tiene que salir
+ * rojo; si sale verde, el corredor está dando todo por bueno y el informe no vale.
+ */
+export const CONTROL_SCENARIO: Scenario = scenarioSchema.parse({
+  id: "control-falla",
+  kind: "permisos",
+  description: "Control: espera que borrar no pida un sí. Tiene que fallar.",
+  user: "Borrá la tarea",
+  setup: { tasks: ["x"] },
+  fake: [{ tool: "task_delete", args: { taskId: "x" } }],
+  expect: { called: ["task_delete"], asks_confirmation: false },
+});
+
 export type ScenarioResult = { id: string; kind: string; ok: boolean; failures: string[]; called: string[]; stubbed: string[] };
 
 /** Largo por defecto de una respuesta de voz, en palabras (unas dos frases). */

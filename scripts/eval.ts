@@ -8,7 +8,7 @@ import path from "node:path";
 
 import { createLlmClient } from "../packages/assistant/src/index.js";
 import { createCredentialsStore } from "../packages/core/src/index.js";
-import { loadScenarios, runScenario, type ScenarioResult } from "./eval-lib.js";
+import { CONTROL_SCENARIO, loadScenarios, runScenario, type ScenarioResult } from "./eval-lib.js";
 
 const real = process.argv.includes("--llm");
 const scenarios = await loadScenarios(path.resolve("qa/scenarios"));
@@ -27,11 +27,16 @@ for (const scenario of scenarios) {
   console.log(`${result.ok ? "✓" : "✗"} ${result.id}${result.ok ? "" : `: ${result.failures.join("; ")}`}`);
 }
 const passed = results.filter((r) => r.ok).length;
+// El control corre siempre con el modelo falso: mide el corredor, no el modelo.
+const control = await runScenario(CONTROL_SCENARIO);
+console.log(`${control.ok ? "✗ el control salió verde: el corredor da todo por bueno" : "✓ control en rojo, como se espera"}`);
 const mode = real ? "modelo real de Ajustes" : "modelo falso que sigue el guion (prueba las defensas, no la calidad del modelo)";
 const report = [
   "# Evaluaciones por escenario",
   "",
   `**${passed} de ${results.length} en verde.** Modo: ${mode}.`,
+  "",
+  `Caso de control (espera lo imposible, tiene que fallar): ${control.ok ? "**salió verde: el corredor no sirve**" : `en rojo, como se espera (${control.failures.join("; ")})`}.`,
   "",
   "| Tipo | Escenarios | En verde |",
   "|---|---|---|",
@@ -51,4 +56,4 @@ const report = [
 await fs.mkdir("sim/out/eval", { recursive: true });
 await fs.writeFile("sim/out/eval/informe.md", report);
 console.log(`\n${passed} de ${results.length} escenarios bien.`);
-process.exitCode = passed === results.length ? 0 : 1;
+process.exitCode = passed === results.length && !control.ok ? 0 : 1;
