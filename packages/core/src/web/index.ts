@@ -26,7 +26,7 @@ export const MAX_PAGE_BYTES = 1_500_000;
 const TIMEOUT_MS = 12_000;
 
 function ipv4Private(ip: string): boolean {
-  const [a = 0, b = 0] = ip.split(".").map(Number);
+  const [a = 0, b = 0, c = 0] = ip.split(".").map(Number);
   return (
     a === 0 ||
     a === 10 ||
@@ -34,32 +34,69 @@ function ipv4Private(ip: string): boolean {
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
     (a === 192 && b === 168) ||
     (a === 198 && (b === 18 || b === 19)) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) ||
     a >= 224
+  );
+}
+
+/** Los 8 grupos de 16 bits de una IPv6 (también con IPv4 al final), o undefined si no es válida. */
+function ipv6Groups(ip: string): number[] | undefined {
+  let text = ip.toLowerCase().split("%")[0] ?? "";
+  const dotted = /(\d+\.\d+\.\d+\.\d+)$/.exec(text);
+  if (dotted?.[1]) {
+    if (!net.isIPv4(dotted[1])) return undefined;
+    const [a = 0, b = 0, c = 0, d = 0] = dotted[1].split(".").map(Number);
+    text = `${text.slice(0, -dotted[1].length)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const halves = text.split("::");
+  if (halves.length > 2) return undefined;
+  const parse = (part: string | undefined) => (part ? part.split(":").map((g) => parseInt(g, 16)) : []);
+  const head = parse(halves[0]);
+  const tail = parse(halves[1]);
+  const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
+  const groups = [...head, ...Array<number>(Math.max(fill, 0)).fill(0), ...tail];
+  return groups.length === 8 && groups.every((g) => Number.isInteger(g) && g >= 0 && g <= 0xffff) ? groups : undefined;
+}
+
+function groupsToIpv4(high: number, low: number): string {
+  return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
+}
+
+/**
+ * IPv6 privada o reservada. También mira la IPv4 que algunas formas llevan
+ * dentro (compatible `::a.b.c.d`, mapeada `::ffff:`, traducida `::ffff:0:` y
+ * NAT64 `64:ff9b::/96`), porque una pasarela NAT64 o la propia pila la entregan
+ * a esa IPv4: `[64:ff9b::a9fe:a9fe]` llega a los metadatos de la nube.
+ */
+function ipv6Private(ip: string): boolean {
+  const g = ipv6Groups(ip);
+  if (!g) return true;
+  const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] = g;
+  const zeroPrefix = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0;
+  if (zeroPrefix && g4 === 0 && g5 === 0) return g6 === 0 || ipv4Private(groupsToIpv4(g6, g7)); // ::, ::1 y compatibles
+  if (zeroPrefix && g4 === 0 && g5 === 0xffff) return ipv4Private(groupsToIpv4(g6, g7)); // mapeada
+  if (zeroPrefix && g4 === 0xffff && g5 === 0) return ipv4Private(groupsToIpv4(g6, g7)); // traducida
+  if (g0 === 0x64 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return ipv4Private(groupsToIpv4(g6, g7)); // NAT64
+  if (g0 === 0x64 && g1 === 0xff9b && g2 === 1) return true; // NAT64 de uso local (RFC 8215)
+  if (g0 === 0x100 && g1 === 0 && g2 === 0 && g3 === 0) return true; // descarte (RFC 6666)
+  if (g0 === 0x2001 && g1 === 0xdb8) return true; // documentación
+  return (
+    zeroPrefix || // el resto de ::/64 no es enrutable
+    (g0 & 0xfe00) === 0xfc00 || // fc00::/7 única local
+    (g0 & 0xffc0) === 0xfe80 || // fe80::/10 link-local
+    (g0 & 0xffc0) === 0xfec0 || // fec0::/10 site-local (obsoleta)
+    (g0 & 0xff00) === 0xff00 // multicast
   );
 }
 
 /** Loopback, redes privadas, link-local, CGNAT, multicast y reservadas (IPv4 e IPv6). */
 export function isPrivateIp(ip: string): boolean {
   if (net.isIPv4(ip)) return ipv4Private(ip);
-  if (net.isIPv6(ip)) {
-    const lower = ip.toLowerCase();
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(lower);
-    if (mapped?.[1]) return ipv4Private(mapped[1]);
-    return (
-      lower === "::1" ||
-      lower === "::" ||
-      lower.startsWith("::ffff:") ||
-      lower.startsWith("fc") ||
-      lower.startsWith("fd") ||
-      lower.startsWith("fe8") ||
-      lower.startsWith("fe9") ||
-      lower.startsWith("fea") ||
-      lower.startsWith("feb") ||
-      lower.startsWith("ff")
-    );
-  }
+  if (net.isIPv6(ip)) return ipv6Private(ip);
   return false;
 }
 
