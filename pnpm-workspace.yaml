@@ -2,6 +2,12 @@ packages:
   - "packages/*"
   - "apps/*"
   - "sim"
+# linkedom 0.18 pide htmlparser2 10, que trae domutils 3 con avisos altos (GHSA-67qx-9g9r-35qr y otros) sobre
+# HTML armado para eso, justo lo que manda una página ajena. htmlparser2 12 usa domutils 4 sin avisos; probado con
+# packages/core/tests/web-readability.test.ts.
+overrides:
+  linkedom>htmlparser2: 12.0.0
+
 allowBuilds:
   esbuild: true
   protobufjs: true

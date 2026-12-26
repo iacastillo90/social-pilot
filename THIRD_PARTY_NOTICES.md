@@ -138,6 +138,12 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+## Lectura de páginas
+
+@mozilla/readability 0.6.0, Apache-2.0, Copyright (c) 2010 Arc90 Inc y Mozilla. linkedom 0.18.15, ISC, Copyright (c)
+2020 Andrea Giammarchi. htmlparser2 12.0.0, MIT, Copyright (c) 2010-2022 Felix Böhm. Se usan como dependencias de
+`@social-pilot/core`.
+
 ## Calendarios por CalDAV
 
 tsdav 2.5.3, licencia MIT, Copyright (c) 2021 natelindev. Se usa como dependencia de `@social-pilot/adapters`; sus

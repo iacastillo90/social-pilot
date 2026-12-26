@@ -5,6 +5,9 @@ import net from "node:net";
 import { Readable } from "node:stream";
 import zlib from "node:zlib";
 
+import { Readability } from "@mozilla/readability";
+import { parseHTML } from "linkedom";
+
 /**
  * Lectura de la web abierta para el asistente (búsquedas, leer una página) y la
  * investigación del perfil. El backend corre en la red de la persona: nada de
@@ -285,6 +288,25 @@ export function summarizeHtml(html: string): { title: string; text: string; feed
   return { title: title.slice(0, 300), text: parts.join("\n"), feed };
 }
 
+/** Mínimo de texto para creerle a Readability; con menos, sigue el corte propio. */
+const READABLE_MIN_CHARS = 200;
+
+/**
+ * El artículo de la página según Readability, como HTML, o undefined si no encontró
+ * uno claro. `linkedom` arma el DOM sin ejecutar nada de la página. Cualquier error
+ * vuelve al corte propio: nunca rompe la lectura.
+ */
+export function readableHtml(html: string): string | undefined {
+  try {
+    const { document } = parseHTML(html);
+    const article = new Readability(document as never, { charThreshold: READABLE_MIN_CHARS }).parse();
+    if (!article?.content || (article.textContent ?? "").trim().length < READABLE_MIN_CHARS) return undefined;
+    return article.content;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Texto legible de una página para que el modelo lo lea o lo resuma: prefiere
  * `<article>` o `<main>`, conserva los párrafos y corta en `maxChars`.
@@ -292,7 +314,10 @@ export function summarizeHtml(html: string): { title: string; text: string; feed
 export function htmlToText(html: string, maxChars = 12_000): { title: string; text: string; truncated: boolean } {
   const title = stripTags(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "") || metaContent(html, "og:title");
   const cleaned = withoutChrome(html);
-  const main = /<article\b[\s\S]*?<\/article>/i.exec(cleaned)?.[0] ?? /<main\b[\s\S]*?<\/main>/i.exec(cleaned)?.[0] ?? cleaned;
+  // Primero Readability (Mozilla, Apache-2.0): deja el artículo y saca menús, avisos y pies.
+  const article = readableHtml(cleaned);
+  const main =
+    article ?? /<article\b[\s\S]*?<\/article>/i.exec(cleaned)?.[0] ?? /<main\b[\s\S]*?<\/main>/i.exec(cleaned)?.[0] ?? cleaned;
   const text = decodeEntities(
     main
       .replace(/<br\s*\/?>/gi, "\n")

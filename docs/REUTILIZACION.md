@@ -198,3 +198,13 @@ El lector de eventos (`parseIcsEvents` en `packages/adapters/src/calendar`) es p
 El servidor de síntesis va **aparte**, por ejemplo [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI)
 (Apache-2.0) con el modelo Kokoro-82M (Apache-2.0 según su ficha en Hugging Face). Las voces tienen licencia propia y
 no se revisaron: no se pudo bajar nada de Hugging Face desde este entorno. No se copia código de ninguno.
+
+## Fase 6: lectura de páginas con Readability (26-12-2026)
+
+| Paquete | Versión | Licencia | Para qué | Descartado |
+|---|---|---|---|---|
+| `@mozilla/readability` | 0.6.0 | Apache-2.0 | `web_read` deja el artículo y saca menús, avisos y pies | — |
+| `linkedom` | 0.18.15 | ISC | DOM liviano para Readability, sin ejecutar nada de la página | `jsdom` (MIT): mucho más pesado |
+| `htmlparser2` | 12.0.0 (forzado con `overrides` en `pnpm-workspace.yaml`) | MIT | `linkedom` pide la 10, que trae `domutils` 3 con avisos altos (GHSA-67qx-9g9r-35qr y otros); la 12 usa `domutils` 4.1.2 sin avisos | — |
+
+Si Readability no encuentra un artículo claro (menos de 200 caracteres), sigue el corte propio de antes.
