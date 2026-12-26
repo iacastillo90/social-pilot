@@ -16,7 +16,18 @@ server_tokens off;
 server {
   listen 80 default_server;
   server_name _;
-  return 444;
+
+  # Salud del contenedor (HEALTHCHECK de la imagen): no depende de DASHBOARD_HOSTNAMES
+  # y no devuelve nada del dashboard ni del backend.
+  location = /healthz {
+    access_log off;
+    default_type text/plain;
+    return 200 "ok\n";
+  }
+
+  location / {
+    return 444;
+  }
 }
 
 server {

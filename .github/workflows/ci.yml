@@ -16,6 +16,7 @@ jobs:
   verify:
     name: Typecheck, lint, tests y build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     # Correo simulado para las pruebas del adaptador IMAP/SMTP y `sim:inbox`. Nunca un servidor real.
     services:
       greenmail:
@@ -35,6 +36,9 @@ jobs:
       RADICALE_URL: http://127.0.0.1:5232/
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Ningún paso hace push: el token no queda guardado en .git/config.
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -70,8 +74,12 @@ jobs:
   sim:
     name: Equipo simulado
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Ningún paso hace push: el token no queda guardado en .git/config.
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -100,8 +108,12 @@ jobs:
   firmware:
     name: Firmware ESP32-S3
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Ningún paso hace push: el token no queda guardado en .git/config.
+          persist-credentials: false
       - name: Pruebas de la lógica pura (en la PC)
         run: make -C firmware/esp32/test/host
       - uses: actions/cache@v6
@@ -144,8 +156,12 @@ jobs:
   docker:
     name: Compose e imágenes
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Ningún paso hace push: el token no queda guardado en .git/config.
+          persist-credentials: false
       - name: Validar docker-compose.yml con todos los perfiles
         run: docker compose --profile mcp --profile voice --profile llm --profile minio config --quiet
       - uses: docker/setup-buildx-action@v4
@@ -161,11 +177,21 @@ jobs:
           cache-to: type=gha,mode=max,scope=backend
       - name: Probar backend sin capacidades ni privilegios nuevos
         run: |
+          # Mismas restricciones que docker-compose.yml (también solo lectura con /tmp en memoria).
           docker run -d --name backend-ci -p 127.0.0.1:8098:8787 \
             --security-opt no-new-privileges:true --cap-drop ALL --pids-limit 256 --memory 512m \
+            --read-only --tmpfs /tmp:size=64m --init \
             social-pilot-backend:ci
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8098/api/ready && break; sleep 1; done
           curl -fsS http://127.0.0.1:8098/api/ready
+          # La imagen corre como node (no root) y no lleva npm, npx ni corepack.
+          test "$(docker exec backend-ci id -u)" != "0"
+          if docker exec backend-ci sh -c 'command -v npm || command -v npx || command -v corepack'; then
+            echo "la imagen del backend lleva gestores de paquetes" >&2; exit 1
+          fi
+          # El HEALTHCHECK de la imagen llega a healthy.
+          for i in $(seq 1 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' backend-ci)" = healthy ] && break; sleep 2; done
+          docker inspect -f '{{.State.Health.Status}}' backend-ci | grep -qx healthy
           docker rm -f backend-ci
       - name: Construir web
         uses: docker/build-push-action@v7
@@ -183,6 +209,7 @@ jobs:
           docker run -d --name web-ci -p 127.0.0.1:8099:80 \
             --security-opt no-new-privileges:true --cap-drop ALL \
             --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID --cap-add NET_BIND_SERVICE \
+            --read-only --tmpfs /etc/nginx/conf.d --tmpfs /var/cache/nginx --tmpfs /var/run --tmpfs /tmp \
             social-pilot-web:ci
           for i in $(seq 1 20); do curl -fsS -o /dev/null http://localhost:8099/ && break; sleep 1; done
           curl -fsS http://localhost:8099/ | grep -q '<div id="root">'
@@ -197,6 +224,10 @@ jobs:
           codes=$(seq 1 80 | xargs -P 80 -I{} curl -s -o /dev/null -m 5 -w '%{http_code}\n' http://localhost:8099/api/health | sort | uniq -c) || true
           echo "$codes"
           echo "$codes" | grep -q ' 429$'
+          # /healthz responde con cualquier Host (lo usa el HEALTHCHECK), pero no sirve el dashboard.
+          curl -fsS -H 'Host: attacker.example' http://127.0.0.1:8099/healthz | grep -qx ok
+          for i in $(seq 1 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' web-ci)" = healthy ] && break; sleep 2; done
+          docker inspect -f '{{.State.Health.Status}}' web-ci | grep -qx healthy
           docker rm -f web-ci
       - name: Construir voice
         uses: docker/build-push-action@v7
@@ -204,5 +235,65 @@ jobs:
           context: .
           target: voice
           push: false
+          load: true
+          tags: social-pilot-voice:ci
           cache-from: type=gha,scope=voice
           cache-to: type=gha,mode=max,scope=voice
+      - name: Probar voice (no root, sin curl ni npm, binarios de solo lectura)
+        run: |
+          docker run --rm --entrypoint sh --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges:true social-pilot-voice:ci -c '
+              set -e
+              test "$(id -u)" != "0"
+              for b in curl wget npm npx corepack; do
+                if command -v "$b"; then echo "la imagen de voz lleva $b" >&2; exit 1; fi
+              done
+              test -x /opt/whisper/whisper-server && test -x /opt/piper/piper
+              if [ -w /opt/whisper/whisper-server ] || [ -w /opt/piper/piper ]; then
+                echo "los binarios de la voz se pueden modificar" >&2; exit 1
+              fi
+              touch /data/.escribible && rm /data/.escribible'
+      # Revisión de las imágenes con Trivy (Apache-2.0), fijado por commit. Solo corta la CI
+      # un hallazgo CRÍTICO que ya tiene arreglo publicado; el resto queda en el informe.
+      - name: Trivy - backend
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: social-pilot-backend:ci
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
+      - name: Trivy - web
+        if: success() || failure()
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: social-pilot-web:ci
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
+      - name: Trivy - voice
+        if: success() || failure()
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: social-pilot-voice:ci
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          format: table
+      - name: SBOM de las imágenes (CycloneDX)
+        if: success() || failure()
+        run: |
+          mkdir -p sbom
+          for img in backend web voice; do
+            trivy image --quiet --format cyclonedx --output "sbom/social-pilot-$img.cdx.json" "social-pilot-$img:ci"
+          done
+      - uses: actions/upload-artifact@v7
+        if: success() || failure()
+        with:
+          name: sbom-imagenes
+          path: sbom
+          if-no-files-found: warn
