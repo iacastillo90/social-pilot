@@ -22,7 +22,7 @@ typedef enum {
     SP_VC_AUTH_ERROR,
     SP_VC_STATE,           /* `state` trae el nuevo estado */
     SP_VC_CONFIRM_REQUIRED,
-    SP_VC_ANNOUNCE,
+    SP_VC_ANNOUNCE,        /* aviso que el servidor va a decir; `reminder_id` si es un recordatorio */
     SP_VC_SERVER_ERROR,
     SP_VC_PENDING,         /* cola de aprobación: `pending_count`, y la más vieja en `pending_id` */
     SP_VC_PENDING_RESULT,  /* el servidor registró la decisión del botón */
@@ -39,6 +39,7 @@ typedef struct {
     sp_device_cmd_t cmd;
     int level;
     char cmd_id[48];
+    char reminder_id[SP_REM_ID_LEN];
 } sp_vc_event_t;
 
 #define SP_RX_MAX_TEXT (16 * 1024)

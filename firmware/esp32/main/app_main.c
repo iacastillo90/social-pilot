@@ -115,8 +115,9 @@ static int io_rssi(void *ctx) { (void)ctx; return sp_net_rssi(); }
 static void io_set_streaming(void *ctx, bool on)
 {
     (void)ctx;
-    if (on) sp_vc_mic_reset();
-    sp_audio_set_streaming(on);
+    if (!on) sp_audio_set_streaming(false);
+    sp_vc_mic_reset(); /* lo que quedó de una conversación no se manda en otra */
+    if (on) sp_audio_set_streaming(true);
 }
 static bool io_playing(void *ctx) { (void)ctx; return sp_audio_playing(); }
 static void io_play_stop(void *ctx) { (void)ctx; sp_audio_play_stop(); }

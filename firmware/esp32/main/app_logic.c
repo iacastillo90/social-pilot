@@ -123,7 +123,7 @@ void sp_app_on_reminders(sp_app_t *a, const sp_reminder_t *items, int count, int
         info(a, "Reloj en hora con el servidor");
     }
     IO(a, lock, true);
-    sp_rem_replace(&a->reminders, items, count);
+    sp_rem_replace(&a->reminders, items, count, IO(a, wall_s));
     IO(a, lock, false);
     a->reminders_dirty = true;
 }
@@ -264,6 +264,18 @@ static void handle_button(sp_app_t *a, sp_button_event_t button)
     }
 }
 
+/* El servidor dejó de hablar y la conexión sigue viva: lo que estaba diciendo se oyó. */
+static void reminder_told(sp_app_t *a)
+{
+    if (!a->telling[0]) return;
+    IO(a, lock, true);
+    const int before = a->reminders.count;
+    sp_rem_told(&a->reminders, a->telling, IO(a, wall_s));
+    if (a->reminders.count != before) a->reminders_dirty = true;
+    IO(a, lock, false);
+    a->telling[0] = '\0';
+}
+
 static void handle_voice(sp_app_t *a, const sp_vc_event_t *ev)
 {
     switch (ev->type) {
@@ -292,6 +304,7 @@ static void handle_voice(sp_app_t *a, const sp_vc_event_t *ev)
     case SP_VC_DISCONNECTED:
         a->authed = false;
         a->pending_id[0] = '\0';
+        a->telling[0] = '\0'; /* no llegó a terminar: si venció hace poco, suena aquí */
         a->confirm_pending = false;
         a->server_state = SP_STATE_IDLE;
         if (a->active) {
@@ -301,6 +314,7 @@ static void handle_voice(sp_app_t *a, const sp_vc_event_t *ev)
         break;
     case SP_VC_STATE:
         if (ev->state == SP_STATE_UNKNOWN || ev->state == a->server_state) break;
+        if (a->server_state == SP_STATE_SPEAKING) reminder_told(a);
         /* Después de pedir permiso, el próximo "pensando" es la decisión ya tomada. */
         if (ev->state == SP_STATE_THINKING || ev->state == SP_STATE_IDLE) a->confirm_pending = false;
         a->server_state = ev->state;
@@ -310,16 +324,10 @@ static void handle_voice(sp_app_t *a, const sp_vc_event_t *ev)
         a->confirm_pending = true;
         touch(a);
         break;
-    case SP_VC_ANNOUNCE: {
+    case SP_VC_ANNOUNCE:
         touch(a);
-        const int64_t now = IO(a, wall_s);
-        IO(a, lock, true);
-        const int before = a->reminders.count;
-        sp_rem_drop_due(&a->reminders, now);
-        if (a->reminders.count != before) a->reminders_dirty = true;
-        IO(a, lock, false);
+        memcpy(a->telling, ev->reminder_id, sizeof a->telling);
         break;
-    }
     case SP_VC_PENDING:
         memcpy(a->pending_id, ev->pending_id, sizeof a->pending_id);
         memcpy(a->pending_hash, ev->pending_hash, sizeof a->pending_hash);

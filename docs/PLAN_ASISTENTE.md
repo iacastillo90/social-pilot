@@ -68,6 +68,32 @@ Riesgos y decisiones:
 - La CLI (`approve`) solo aprueba, como antes.
 - Un pedido que no empezó en 15 minutos se retira; la acción sigue aprobada para ejecutarla a mano.
 
+## Fase 3: ESP32 simulado (26-12-2026)
+
+| Qué pide el plan | Estado | Evidencia |
+|---|---|---|
+| Nivel A: cliente que habla como el firmware, con fallas de red | hecho | simulado: `corepack pnpm sim:device`, 26 escenarios. Corre el código C del equipo, no una copia |
+| Nivel B: máquina de estados sin hardware, con ASan y UBSan | hecho | probado en PC: `make -C firmware/esp32/test/host` |
+| Nivel C: QEMU con red, NVS, autenticación y un turno | hecho | emulado: `corepack pnpm sim:qemu`. Memoria externa, FreeRTOS y cliente WebSocket de verdad; audio, luces y Wi-Fi de mentira |
+| Determinista | hecho | probado: dos corridas dan los mismos WAV, líneas de tiempo e informe |
+| Variante `--real` | hecho | probado en PC con Whisper base y Piper. La voz de la persona también es de Piper |
+| En la CI | hecho | trabajo "Equipo simulado" |
+| `docs/PRUEBA_HARDWARE.md` | hecho | pendiente: correrla con la placa |
+
+**Fallos que mostró y quedaron corregidos** (detalle en `LECCIONES.md`): recordatorios que no sonaban nunca si la red se
+cortaba sin aviso; la conversación se cortaba con un atasco corto; un equipo borrado seguía conectado; y "cancelar" se
+perdía con la red atascada.
+
+**Diferencias con el plan.** El parlante simulado usa 512 KB, como el firmware desde la fase 1, y no los 128 KB que dice el
+plan. QEMU es el 9.2.2 de Espressif: el 9.0 de la imagen de ESP-IDF 5.3.2 no emula la memoria externa del S3.
+
+**Riesgos:**
+- Si el equipo pierde la luz justo cuando el servidor dice un resultado o un aviso, se da por dicho (queda en el panel).
+- Con el corte más desfavorable, la campana suena hasta 35 s tarde.
+- Si la red se corta entre que el recordatorio se oyó entero y el aviso de fin, suena la campana y se cuenta otra vez.
+- Un equipo borrado todavía puede sonar la campana de los recordatorios que tenía guardados (hasta 48 h), sin decir cuáles.
+  Se prefirió eso a perderlos si el registro falla un momento.
+
 ## Mediciones de la fase 1
 
 En 4 núcleos, con frases en español generadas con Piper (voces `es_AR-daniela-high` y `es_MX-claude-high`). **No hay voz

@@ -42,8 +42,9 @@ bool sp_rem_valid(const sp_reminders_t *r);
 bool sp_rem_make(sp_reminder_t *out, const char *id, int64_t at, const char *text);
 
 /* Reemplaza la lista por la del servidor, ordenada por hora. Lo que no entra se descarta.
- * Los ya sonados sin conexión no se vuelven a agregar. Devuelve cuántos quedaron. */
-int sp_rem_replace(sp_reminders_t *r, const sp_reminder_t *items, int n);
+ * Los ya sonados sin conexión no se vuelven a agregar, y los que vencieron a `now` se conservan: el servidor los
+ * saca de la lista al llegar la hora, antes de decirlos. Devuelve cuántos quedaron. */
+int sp_rem_replace(sp_reminders_t *r, const sp_reminder_t *items, int n, int64_t now);
 
 /*
  * Saca los que ya vencieron a `now`. Con `offline`, los que vencieron hace menos de
@@ -52,11 +53,12 @@ int sp_rem_replace(sp_reminders_t *r, const sp_reminder_t *items, int n);
  * dice el servidor), pero cada uno se guarda SP_REM_CONFIRM_S más: si en ese tiempo se
  * descubre que la conexión estaba muerta, suena. Devuelve cuántos copió a `out`.
  */
-#define SP_REM_CONFIRM_S 60
+#define SP_REM_CONFIRM_S 120
 int sp_rem_take_due(sp_reminders_t *r, int64_t now, bool offline, int64_t max_late_s, sp_reminder_t *out, int max);
 
-/* El servidor está diciendo avisos: lo que ya venció (con unos segundos de margen entre los relojes) corre por su cuenta. */
-void sp_rem_drop_due(sp_reminders_t *r, int64_t now);
+/* El servidor terminó de decir el recordatorio `reminder` (la parte del id antes de "@"): sus veces vencidas a
+ * `now`, con unos segundos de margen entre los relojes, ya no suenan aquí. */
+void sp_rem_told(sp_reminders_t *r, const char *reminder, int64_t now);
 
 /* Ids sonados sin conexión que todavía no se informaron. */
 int sp_rem_fired(const sp_reminders_t *r, const char **ids, int max);

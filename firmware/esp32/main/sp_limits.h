@@ -17,8 +17,8 @@
 #define SP_WS_PING_S 15
 /* Si el Wi-Fi se corta sin avisar, la conexión sigue "abierta" hasta que falta un pong: por defecto, 120 s. */
 #define SP_WS_PONG_TIMEOUT_S 20
-#define SP_TEXT_TIMEOUT_MS 1000
-/* esp_websocket_client 1.9.0 corta la conexión si un envío no entra a tiempo. El micrófono pasa por una
- * cola (2 s, en PSRAM) con su propia tarea: un atasco corto de la red no pierde audio ni la conversación. */
-#define SP_AUDIO_TIMEOUT_MS 5000
+/* esp_websocket_client 1.9.0 corta la conexión si un envío no entra a tiempo. Los mensajes y el micrófono (2 s, en
+ * PSRAM) pasan por colas con una tarea propia: un atasco corto de la red no pierde nada ni frena al equipo. */
+#define SP_TX_TIMEOUT_MS 5000
+#define SP_TEXT_QUEUE 8
 #define SP_MIC_QUEUE_BYTES (64 * 1024)

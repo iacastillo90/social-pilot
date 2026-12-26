@@ -7,9 +7,12 @@
 #include "esp_websocket_client.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
+#include "freertos/queue.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
 #include "sp_limits.h"
+
+#include <string.h>
 
 static const char *TAG = "voz";
 
@@ -17,8 +20,16 @@ static esp_websocket_client_handle_t s_ws;
 static sp_vc_cb_t s_cb;
 static sp_vc_reminders_cb_t s_rem_cb;
 static sp_rx_t s_rx;  /* solo la usa la tarea del socket */
-static StreamBufferHandle_t s_mic; /* PCM16 que espera salir: escribe la tarea de audio, lee mic_tx_task */
-static volatile bool s_mic_flush;
+static StreamBufferHandle_t s_mic; /* PCM16 que espera salir: escribe la tarea de audio, lee tx_task */
+static volatile uint32_t s_mic_in;   /* bytes que entraron a la cola desde el arranque */
+static volatile uint32_t s_mic_skip; /* los que entraron hasta aquí no se mandan */
+static TaskHandle_t s_tx;
+
+typedef struct {
+    char *json;
+    int len;
+} tx_text_t;
+static QueueHandle_t s_text; /* mensajes que esperan salir */
 static bool s_online; /* hubo conexión desde el último aviso de corte */
 
 static void on_rx_event(void *ctx, const sp_vc_event_t *ev)
@@ -66,6 +77,12 @@ static void emit(sp_vc_event_type_t type)
     if (s_cb) s_cb(&ev);
 }
 
+static void drop_texts(void)
+{
+    tx_text_t msg;
+    while (xQueueReceive(s_text, &msg, 0) == pdTRUE) heap_caps_free(msg.json);
+}
+
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
@@ -75,6 +92,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     case WEBSOCKET_EVENT_CONNECTED:
         ESP_LOGI(TAG, "Conectado al servidor de voz");
         sp_rx_reset(&s_rx);
+        drop_texts(); /* eran para la conexión anterior */
         s_online = true;
         emit(SP_VC_CONNECTED);
         break;
@@ -102,18 +120,32 @@ void sp_vc_set_reminders_cb(sp_vc_reminders_cb_t cb)
     s_rem_cb = cb;
 }
 
-/* Cola del micrófono → servidor. Si la red se atasca, espera esta tarea y no la del micrófono. */
-static void mic_tx_task(void *arg)
+/* Todo lo que sale pasa por esta tarea, primero los mensajes y después el micrófono. Si la red se atasca,
+ * espera ella: ni la tarea principal ni la del micrófono se frenan, y un "cancelar" no se pierde. */
+static void tx_task(void *arg)
 {
     (void)arg;
     static uint8_t block[2048];
+    uint32_t taken = 0;
     for (;;) {
-        const size_t n = xStreamBufferReceive(s_mic, block, sizeof block, portMAX_DELAY);
-        if (s_mic_flush) {
-            if (xStreamBufferIsEmpty(s_mic)) s_mic_flush = false;
-            continue;
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        for (;;) {
+            tx_text_t msg;
+            if (xQueueReceive(s_text, &msg, 0) == pdTRUE) {
+                if (sp_vc_connected()) esp_websocket_client_send_text(s_ws, msg.json, msg.len, pdMS_TO_TICKS(SP_TX_TIMEOUT_MS));
+                heap_caps_free(msg.json);
+                continue;
+            }
+            const size_t n = xStreamBufferReceive(s_mic, block, sizeof block, 0);
+            if (n == 0) break;
+            /* Lo que entró antes del último `sp_vc_mic_reset` es de otra conversación. */
+            const int32_t stale = (int32_t)(s_mic_skip - taken);
+            taken += n;
+            const size_t from = stale <= 0 ? 0 : (size_t)stale < n ? (size_t)stale : n;
+            if (from < n && sp_vc_connected()) {
+                esp_websocket_client_send_bin(s_ws, (const char *)block + from, n - from, pdMS_TO_TICKS(SP_TX_TIMEOUT_MS));
+            }
         }
-        if (n > 0 && sp_vc_connected()) esp_websocket_client_send_bin(s_ws, (const char *)block, n, pdMS_TO_TICKS(SP_AUDIO_TIMEOUT_MS));
     }
 }
 
@@ -122,7 +154,8 @@ esp_err_t sp_vc_start(const char *url, sp_vc_cb_t cb)
     s_cb = cb;
     char *text = heap_caps_malloc(SP_RX_MAX_TEXT, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_mic = xStreamBufferCreateWithCaps(SP_MIC_QUEUE_BYTES, 1024, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!text || !s_mic) return ESP_ERR_NO_MEM;
+    s_text = xQueueCreate(SP_TEXT_QUEUE, sizeof(tx_text_t));
+    if (!text || !s_mic || !s_text) return ESP_ERR_NO_MEM;
     const sp_rx_handlers_t handlers = {
         .event = on_rx_event,
         .reminders = on_rx_reminders,
@@ -147,7 +180,8 @@ esp_err_t sp_vc_start(const char *url, sp_vc_cb_t cb)
     s_ws = esp_websocket_client_init(&cfg);
     if (!s_ws) return ESP_FAIL;
     ESP_ERROR_CHECK(esp_websocket_register_events(s_ws, WEBSOCKET_EVENT_ANY, on_event, NULL));
-    if (xTaskCreate(mic_tx_task, "mic_tx", 4 * 1024, NULL, 6, NULL) != pdPASS) return ESP_ERR_NO_MEM;
+    /* Con wss:// cifra en esta pila: la misma que la tarea del cliente. */
+    if (xTaskCreate(tx_task, "voz_tx", 6 * 1024, NULL, 6, &s_tx) != pdPASS) return ESP_ERR_NO_MEM;
     return esp_websocket_client_start(s_ws);
 }
 
@@ -159,12 +193,20 @@ bool sp_vc_connected(void)
 esp_err_t sp_vc_send_text(const char *json, int len)
 {
     if (!sp_vc_connected() || len <= 0) return ESP_ERR_INVALID_STATE;
-    return esp_websocket_client_send_text(s_ws, json, len, pdMS_TO_TICKS(SP_TEXT_TIMEOUT_MS)) == len ? ESP_OK : ESP_FAIL;
+    tx_text_t msg = {.json = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT), .len = len};
+    if (!msg.json) return ESP_ERR_NO_MEM;
+    memcpy(msg.json, json, len);
+    if (xQueueSend(s_text, &msg, 0) != pdTRUE) {
+        heap_caps_free(msg.json);
+        return ESP_FAIL;
+    }
+    xTaskNotifyGive(s_tx);
+    return ESP_OK;
 }
 
 void sp_vc_mic_reset(void)
 {
-    if (!xStreamBufferIsEmpty(s_mic)) s_mic_flush = true;
+    s_mic_skip = s_mic_in;
 }
 
 esp_err_t sp_vc_send_audio(const int16_t *pcm, size_t samples)
@@ -178,6 +220,8 @@ esp_err_t sp_vc_send_audio(const int16_t *pcm, size_t samples)
         return ESP_FAIL;
     }
     full = false;
+    s_mic_in += bytes; /* antes de encolar: así un corte en medio también lo cuenta */
     xStreamBufferSend(s_mic, pcm, bytes, 0);
+    xTaskNotifyGive(s_tx);
     return ESP_OK;
 }

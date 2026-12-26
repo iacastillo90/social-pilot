@@ -15,8 +15,9 @@ cJSON.o: third_party/cJSON/cJSON.c third_party/cJSON/cJSON.h
 test_device: test_device.c fake_device.c $(LOGIC) cJSON.o $(HDRS)
 	$(CC) $(CFLAGS) $(INC) -o $@ $(filter %.c %.o,$^) -lm
 # El equipo que usa `corepack pnpm sim:device`.
+# Se arma aparte y se mueve: dos corridas a la vez no se pisan.
 sim_device: sim_device.c fake_device.c $(LOGIC) cJSON.o $(HDRS)
-	$(CC) $(CFLAGS) $(INC) -o $@ $(filter %.c %.o,$^) -lm
+	$(CC) $(CFLAGS) $(INC) -o $@.$$$$ $(filter %.c %.o,$^) -lm && mv $@.$$$$ $@
 test: $(BINS)
 	./test_proto
 	./test_play_queue

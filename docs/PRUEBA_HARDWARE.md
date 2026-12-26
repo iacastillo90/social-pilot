@@ -75,7 +75,7 @@ Usa una cuenta de prueba: aprobar **publica de verdad** si la red está conectad
 | Paso | Valor esperado | Si falla |
 |---|---|---|
 | Apaga el router 2 minutos y préndelo | En unos segundos el LED respira en rojo; vuelve solo en menos de 1 minuto desde que hay Wi-Fi | Queda en rojo: mira en el monitor el motivo que da el Wi-Fi |
-| Crea un recordatorio para dentro de 2 minutos y apaga el router | Suena la campana a la hora (como mucho 25 s tarde si el corte fue justo antes). Al volver, lo cuenta una sola vez | No suena: el equipo tiene que haberse conectado una vez desde que se encendió, para tener la hora |
+| Crea un recordatorio para dentro de 2 minutos y apaga el router | Suena la campana a la hora (hasta 35 s tarde si el corte fue justo antes). Al volver, lo cuenta una sola vez | No suena: el equipo tiene que haberse conectado una vez desde que se encendió, para tener la hora |
 | Reinicia el servidor mientras habla | Calla, LED rojo respirando, y vuelve solo | — |
 | Usa el equipo en el cuarto más lejano | Sin cortes. "¿Cómo está el equipo?" dice la señal: mejor que -70 dBm | Peor que -75 dBm: acerca el router o sube `VOICE_PLAYBACK_LEAD_MS` |
 | Borra el equipo en **Ajustes > Dispositivos** | En 10 s o menos el LED queda rojo fijo | — |

@@ -103,8 +103,8 @@ export type ServerMessage =
   /** v1: dejar de reproducir ya (la persona interrumpió). */
   | { type: 'audio_stop' }
   | ({ type: 'metrics' } & TurnMetrics)
-  /** v1: aviso que el asistente dice por su cuenta (un recordatorio que venció); el audio sigue. */
-  | { type: 'announce'; id: string; text: string }
+  /** v1: aviso que el asistente dice por su cuenta; el audio sigue. `reminderId`: qué recordatorio es, si es uno. */
+  | { type: 'announce'; id: string; text: string; reminderId?: string }
   /**
    * v1, solo dispositivos con token propio: acciones de la cola que esperan a un
    * humano y la más vieja (la que el botón aprueba). Se manda al entrar y cuando cambia.

@@ -139,7 +139,7 @@ async function main(): Promise<void> {
   const announceDue = createAnnouncer({
     canAnnounce: () => server.canAnnounce(),
     claim: () => planner.notifications.claim('voice'),
-    announce: (id, text) => server.announce(id, text),
+    announce: (id, text, reminderId) => server.announce(id, text, reminderId),
   });
   const announcer = setInterval(() => {
     announceDue().catch((error: unknown) => logger.error('announcements failed', { error }));

@@ -74,6 +74,7 @@ typedef struct {
     bool reminder_alert; /* sonó un recordatorio sin conexión y nadie lo vio todavía */
     int64_t reminder_alert_us;
     int64_t last_check_us;
+    char telling[SP_REM_ID_LEN]; /* recordatorio que el servidor está diciendo (vacío: ninguno) */
     sp_reminders_t reminders;      /* con `lock` */
     volatile bool reminders_dirty; /* hay cambios sin guardar */
     sp_reminders_t to_save;        /* copia que se guarda sin retener `lock` */

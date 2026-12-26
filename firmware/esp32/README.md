@@ -124,8 +124,7 @@ Estas herramientas no publican nada ni tocan datos: solo cambian el equipo que e
 El servidor le manda al equipo los recordatorios de las próximas 48 horas (hasta 16, ya expandidos si
 se repiten) y lo actualiza cada 30 segundos si cambian. El equipo los guarda en NVS y toma la hora del
 servidor. Si se corta el Wi-Fi o el servidor, igual suenan a su hora: un tono de dos notas, el LED
-amarillo y la campanita en la pantalla. Si el equipo estaba apagado y se prende con un recordatorio
-atrasado hasta 30 minutos, también lo avisa.
+amarillo y la campanita en la pantalla. Uno atrasado más de 30 minutos no suena.
 
 Al volver la conexión, el equipo informa cuáles sonaron. El servidor los marca como entregados para
 no repetirlos en otro canal y el asistente dice en voz alta cuáles fueron. Sin hora válida (un equipo
@@ -151,7 +150,7 @@ el portal con contraseña y el cifrado de flash y NVS están en [SEGURIDAD.md](S
 
 ```bash
 make -C firmware/esp32/test/host   # la lógica del equipo, con ASan y UBSan
-corepack pnpm sim:device           # ese mismo código contra el servidor de voz: 20 escenarios
+corepack pnpm sim:device           # ese mismo código contra el servidor de voz: 26 escenarios
 corepack pnpm sim:qemu             # el firmware compilado, dentro de QEMU (Docker, Linux x86_64)
 ```
 

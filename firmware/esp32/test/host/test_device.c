@@ -380,6 +380,82 @@ static void test_frames(void)
     rig_free(r);
 }
 
+/* El servidor dice un aviso de principio a fin; `reminder` NULL si no es un recordatorio. */
+static void tell(rig_t *r, const char *reminder, int ms)
+{
+    char json[160];
+    if (reminder) snprintf(json, sizeof json, "{\"type\":\"announce\",\"id\":\"n\",\"text\":\"x\",\"reminderId\":\"%s\"}", reminder);
+    say(r, reminder ? json : "{\"type\":\"announce\",\"id\":\"n\",\"text\":\"x\"}");
+    say(r, "{\"type\":\"state\",\"state\":\"speaking\"}");
+    answer(r, ms);
+    run(r, ms + 200);
+    say(r, "{\"type\":\"state\",\"state\":\"idle\"}");
+}
+
+/* Que el servidor esté hablando no significa que este recordatorio se haya oído. */
+static void test_reminder_not_told(void)
+{
+    /* Dice otra cosa justo a la hora y se corta la red. */
+    rig_t *r = rig_ready();
+    remind(r, "rem_5@t", T0 + 5, T0);
+    run(r, 5500);
+    say(r, "{\"type\":\"reminders\",\"now\":1797000005,\"items\":[]}"); /* ya venció: no viene más en la lista */
+    tell(r, NULL, 1000);
+    tell(r, "rem_55", 1000);
+    r->sound = 0;
+    fd_link(&r->d, false);
+    run(r, 60000);
+    CHECK(r->sound == 14400 && r->d.nvs_reminders.fired_count == 1);
+    rig_free(r);
+
+    /* Se corta apenas empieza a decirlo. */
+    r = rig_ready();
+    remind(r, "rem_6@t", T0 + 5, T0);
+    run(r, 5500);
+    say(r, "{\"type\":\"announce\",\"id\":\"n\",\"text\":\"x\",\"reminderId\":\"rem_6\"}");
+    say(r, "{\"type\":\"state\",\"state\":\"speaking\"}");
+    run(r, 100);
+    fd_link(&r->d, false);
+    run(r, 60000);
+    CHECK(r->sound == 14400 && r->d.nvs_reminders.fired_count == 1);
+    rig_free(r);
+
+    /* Más de media hora tarde ya no suena, ni se informa. */
+    r = rig_ready();
+    remind(r, "rem_7@t", T0 + 60, T0);
+    run(r, 100);
+    fd_disconnected(&r->d);
+    r->up = false;
+    r->d.wall_base_s += 60 + 1801;
+    run(r, 5000);
+    CHECK(r->sound == 0 && r->d.nvs_reminders.fired_count == 0 && r->d.nvs_reminders.count == 0);
+    rig_free(r);
+}
+
+/* Lo que quedó a medias en una conexión no pasa a la siguiente. */
+static void test_reconnect_clean(void)
+{
+    rig_t *r = rig_ready();
+    fd_wake(&r->d);
+    voice(r, 500);
+    CHECK(r->d.mode == SP_UI_LISTENING && r->d.streaming);
+    const char *half = "{\"type\":\"sta";
+    fd_frame(&r->d, 1, false, strlen(half), 0, (const uint8_t *)half, strlen(half));
+    fd_disconnected(&r->d);
+    run(r, 100);
+    CHECK(!r->d.streaming && r->d.mode == SP_UI_OFFLINE);
+    r->audio = 0;
+    voice(r, 3500); /* vuelve en 3 s, con la persona todavía hablando */
+    const char *rest = "{\"type\":\"auth_ok\"}";
+    fd_frame(&r->d, 0, true, strlen(rest), 0, (const uint8_t *)rest, strlen(rest)); /* continuación de nada: se ignora */
+    run(r, 100);
+    CHECK(r->d.mode == SP_UI_OFFLINE);
+    say(r, rest);
+    voice(r, 1000);
+    CHECK(r->d.mode == SP_UI_IDLE && r->audio == 0); /* el micrófono no queda abierto solo */
+    rig_free(r);
+}
+
 static void test_reminders(void)
 {
     rig_t *r = rig_ready();
@@ -415,8 +491,10 @@ static void test_reminders(void)
     r = rig_ready();
     remind(r, "rem_2@t", T0 + 5, T0);
     run(r, 5500);
-    say(r, "{\"type\":\"announce\",\"id\":\"n\",\"text\":\"Recordatorio: Tomar agua\"}");
-    run(r, 5000);
+    tell(r, "rem_2", 1000);
+    run(r, 3000);
+    CHECK(r->d.nvs_reminders.count == 0 && r->sound == 22050);
+    r->sound = 0;
     fd_disconnected(&r->d);
     r->up = false;
     run(r, 10000);
@@ -446,9 +524,9 @@ static void test_reminder_in_silent_cut(void)
     fd_link(&r->d, false);
     run(r, 3000);
     fd_link(&r->d, true);
-    say(r, "{\"type\":\"announce\",\"id\":\"n\",\"text\":\"Recordatorio: Tomar agua\"}");
+    tell(r, "rem_4", 1000);
     run(r, 120000);
-    CHECK(r->sound == 0 && r->closes == 0 && r->d.nvs_reminders.fired_count == 0);
+    CHECK(r->sound == 22050 && r->closes == 0 && r->d.nvs_reminders.fired_count == 0);
     rig_free(r);
 }
 
@@ -464,6 +542,20 @@ static void test_stall_while_talking(void)
     voice(r, 1000);
     CHECK(r->closes == 0 && r->d.mic_lost == 0);
     CHECK(r->audio >= 3400 * 16 && r->d.mode == SP_UI_LISTENING);
+    rig_free(r);
+    /* Cancelar durante el atasco no se pierde ni frena al equipo, y el audio que esperaba ya no sale. */
+    r = rig_ready();
+    fd_wake(&r->d);
+    voice(r, 500);
+    fd_link(&r->d, false);
+    voice(r, 1500);
+    forget(r);
+    tap(r, SP_BTN_REJECT, 1600);
+    CHECK(!r->d.streaming);
+    fd_link(&r->d, true);
+    run(r, 100);
+    CHECK(sent(r, "\"cancel\"") && sent(r, "\"audio_end\"") && r->closes == 0);
+    CHECK(r->d.txq_len == 0);
     rig_free(r);
     /* Si no vuelve, se da por perdida y se reconecta. */
     r = rig_ready();
@@ -504,6 +596,8 @@ int main(void)
     test_playback();
     test_frames();
     test_reminders();
+    test_reminder_not_told();
+    test_reconnect_clean();
     test_reminder_in_silent_cut();
     test_stall_while_talking();
     test_model();

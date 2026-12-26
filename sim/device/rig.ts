@@ -520,7 +520,7 @@ export class Rig {
     this.announce = createAnnouncer({
       canAnnounce: () => server.canAnnounce(),
       claim: () => this.track(() => this.planner.notifications.claim("voice")),
-      announce: (id, text) => server.announce(id, text),
+      announce: (id, text, reminderId) => server.announce(id, text, reminderId),
     });
   }
 

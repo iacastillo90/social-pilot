@@ -654,7 +654,7 @@ export class VoiceServer {
         entry,
         `pending:${action.id}`,
         approvalPrompt(action, snapshot.count),
-        () => heardKeys.add(spokenKey),
+        { onFinished: () => heardKeys.add(spokenKey) },
       ).then((heard) => {
         if (!heard) spoken.delete(spokenKey); // Se vuelve a decir en la próxima revisión.
       });
@@ -1091,20 +1091,21 @@ export class VoiceServer {
    * aviso dejó de sonar, así dos seguidos no se pisan. Devuelve en cuántos
    * dispositivos empezó a sonar.
    */
-  async announce(id: string, text: string): Promise<number> {
+  async announce(id: string, text: string, reminderId?: string): Promise<number> {
     const targets = this.idleDevices();
-    const heard = await Promise.all(targets.map((entry) => this.announceTo(entry, id, text)));
+    const heard = await Promise.all(targets.map((entry) => this.announceTo(entry, id, text, { reminderId })));
     return heard.filter(Boolean).length;
   }
 
-  /** Devuelve false si se cortó o falló antes de que sonara algo. `onFinished`: sonó completo. */
-  private async announceTo(entry: SocketSession, id: string, text: string, onFinished?: () => void): Promise<boolean> {
+  /** Devuelve false si se cortó o falló antes de que sonara algo. `onFinished`: sonó completo.
+   * `reminderId` le dice al equipo cuál de los recordatorios que guarda ya se dijo. */
+  private async announceTo(entry: SocketSession, id: string, text: string, options: { reminderId?: string | undefined; onFinished?: () => void } = {}): Promise<boolean> {
     this.interrupt(entry);
     const turn = new AbortController();
     entry.turn = turn;
     entry.turnSpoke = false;
     entry.turnText = '';
-    this.send(entry.ws, { type: 'announce', id, text });
+    this.send(entry.ws, { type: 'announce', id, text, ...(options.reminderId ? { reminderId: options.reminderId } : {}) });
     this.setState(entry, 'speaking');
     try {
       let started = false;
@@ -1116,7 +1117,7 @@ export class VoiceServer {
       });
       await speech?.finish(text);
       await speech?.played();
-      if (!failed && !turn.signal.aborted) onFinished?.();
+      if (!failed && !turn.signal.aborted) options.onFinished?.();
       return started || !(failed || turn.signal.aborted);
     } finally {
       if (entry.turn === turn) {

@@ -278,6 +278,102 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
+    id: "recordatorio-otro-aviso",
+    title: "La red se corta mientras el servidor dice otra cosa, justo antes de un recordatorio",
+    async run({ rig, check }) {
+      await rig.planner.reminders.create({ text: "Apagar el horno", at: new Date(rig.clock.wallNow() + 60_000).toISOString() });
+      const device = await ready(rig);
+      await rig.wait(56_000 - rig.now);
+      await rig.actions.draftPost({ text: "Hola", visibility: "PUBLIC", network: "facebook" });
+      await rig.until("el servidor anuncia la acción", () => device.messages("announce").length > 0);
+      device.cutLink();
+      await rig.wait(60_000);
+      check("suena la campana", bells(device) === 1, `${bells(device)}`);
+      device.restoreLink();
+      await rig.until("lo cuenta al volver", () => device.heard().some((h) => h.text.includes("Apagar el horno")), 60_000);
+    },
+  },
+  {
+    id: "recordatorio-a-medias",
+    title: "La red se corta apenas el servidor empieza a decir el recordatorio",
+    async run({ rig, check }) {
+      await rig.planner.reminders.create({ text: "Apagar el horno", at: new Date(rig.clock.wallNow() + 30_000).toISOString() });
+      const device = await ready(rig);
+      await rig.until("el servidor lo anuncia", () => device.messages("announce").length > 0, 60_000);
+      device.cutLink();
+      await rig.wait(60_000);
+      check("suena la campana", bells(device) === 1, `${bells(device)}`);
+      device.restoreLink();
+      await rig.until("lo cuenta al volver", () => device.heard().some((h) => h.text.includes("Apagar el horno")), 60_000);
+    },
+  },
+  {
+    id: "recordatorio-normal",
+    title: "Recordatorio con todo conectado",
+    async run({ rig, check }) {
+      await rig.planner.reminders.create({ text: "Tomar agua", at: new Date(rig.clock.wallNow() + 30_000).toISOString() });
+      const device = await ready(rig);
+      await rig.until("lo dice", () => device.heard().some((h) => h.text === "Recordatorio: Tomar agua"), 60_000);
+      await rig.until("termina", () => device.mode === "esperando");
+      await rig.wait(1000);
+      await rig.stopServer();
+      await rig.wait(60_000);
+      check("si después se corta la red, no suena otra vez", bells(device) === 0, `${bells(device)}`);
+    },
+  },
+  {
+    id: "aprobar-en-conversacion",
+    title: "El asistente pide permiso y se responde con el botón",
+    async run({ rig, check }) {
+      const decisions: string[] = [];
+      rig.respond = async (_text, turn) => {
+        if (turn.confirmation) decisions.push(turn.confirmation);
+        else turn.onEvent?.({ type: "confirmation_required", id: "1", tool: "delete_note", args: { id: "nota_1" } } as never);
+        return rig.write(turn.confirmation ? "Listo." : "¿Borro la nota?", turn);
+      };
+      const device = await ready(rig);
+      await open(rig, device);
+      await device.say("borra la nota");
+      await rig.until("pide permiso", () => device.mode === "pide permiso");
+      check("no decide nada solo", decisions.length === 0);
+      await device.press("aprobar", 100);
+      await rig.until("contesta", () => rig.spoken.some((s) => s.text === "Listo."));
+      check("llega como aprobación, una vez", decisions.join() === "approve", decisions.join());
+    },
+  },
+  {
+    id: "cancelar-en-atasco",
+    title: "La persona cancela mientras la red está atascada",
+    async run({ rig, check }) {
+      const device = await ready(rig);
+      await open(rig, device);
+      const voice = await device.say("publica esto ahora mismo");
+      await rig.wait(voice.from + 300 - rig.now);
+      device.cutLink();
+      await rig.wait(100);
+      await device.press("rechazar", 1700);
+      device.restoreLink();
+      await rig.wait(5000);
+      check("no contesta a lo cancelado", rig.spoken.length === 0, rig.spoken.map((s) => s.text).join(" | "));
+      check("queda esperando, con la misma conexión", device.mode === "esperando" && device.connects === 1, `${device.mode}, ${device.connects}`);
+    },
+  },
+  {
+    id: "reinicio-en-conversacion",
+    title: "El servidor se reinicia con el micrófono abierto",
+    async run({ rig, check }) {
+      const device = await ready(rig);
+      await open(rig, device);
+      await rig.stopServer();
+      await rig.wait(1000);
+      await rig.startServer();
+      await rig.until("vuelve", () => device.mode === "esperando", 5000);
+      await device.say("esto no va para el asistente");
+      await rig.wait(5000);
+      check("el micrófono no quedó abierto", rig.transcripts.length === 0 && device.mode === "esperando", rig.transcripts.join(" | "));
+    },
+  },
+  {
     id: "caida-del-servidor",
     title: "El servidor se cae mientras habla",
     async run({ rig, check, metric }) {

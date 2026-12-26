@@ -138,9 +138,16 @@ static void drop_wire(fd_t *d)
     d->wire_bytes = 0;
 }
 
+static void drop_texts(fd_t *d)
+{
+    for (int i = 0; i < d->text_count; i++) free(d->text[i].data);
+    d->text_count = 0;
+}
+
 static void went_offline(fd_t *d, bool tell)
 {
     drop_wire(d);
+    drop_texts(d);
     d->txq_len = 0;
     d->tx_blocked_since_ms = -1;
     d->conn = FD_WAITING;
@@ -193,22 +200,33 @@ static void net_step(fd_t *d)
     }
 }
 
-/* Lo que manda la tarea del micrófono. Un envío que no entra en `SP_AUDIO_TIMEOUT_MS` hace que
+/* Lo que manda tx_task (voice_client.c): primero los mensajes. Un envío que no entra en `SP_TX_TIMEOUT_MS` hace que
  * esp_websocket_client 1.9.0 corte la conexión (esp_websocket_client_send_with_exact_opcode). */
+static bool send_or_wait(fd_t *d, bool binary, const uint8_t *data, size_t len)
+{
+    if (wire_put(d, binary, data, len)) {
+        d->tx_blocked_since_ms = -1;
+        return true;
+    }
+    if (d->tx_blocked_since_ms < 0) d->tx_blocked_since_ms = d->ms;
+    if (d->ms - d->tx_blocked_since_ms >= SP_TX_TIMEOUT_MS) {
+        d->on.log(d->on.ctx, true, "No pude mandar: el cliente corta la conexión");
+        went_offline(d, true);
+    }
+    return false;
+}
+
 static void tx_step(fd_t *d)
 {
+    while (d->conn == FD_OPEN && d->text_count) {
+        if (!send_or_wait(d, false, d->text[0].data, d->text[0].len)) return;
+        free(d->text[0].data);
+        memmove(d->text, d->text + 1, sizeof d->text[0] * (size_t)--d->text_count);
+    }
     const size_t block = FD_MIC_FRAME * 2;
     while (d->conn == FD_OPEN && d->txq_len) {
         const size_t n = d->txq_len < block ? d->txq_len : block;
-        if (!wire_put(d, true, d->txq, n)) {
-            if (d->tx_blocked_since_ms < 0) d->tx_blocked_since_ms = d->ms;
-            if (d->ms - d->tx_blocked_since_ms >= SP_AUDIO_TIMEOUT_MS) {
-                d->on.log(d->on.ctx, true, "No pude mandar audio: el cliente corta la conexión");
-                went_offline(d, true);
-            }
-            return;
-        }
-        d->tx_blocked_since_ms = -1;
+        if (!send_or_wait(d, true, d->txq, n)) return;
         d->mic_sent++;
         d->txq_len -= n;
         memmove(d->txq, d->txq + n, d->txq_len);
@@ -306,7 +324,13 @@ static void io_log(void *c, bool w, const char *m) { fd_t *d = c; d->on.log(d->o
 static bool io_send_text(void *c, const char *json, int len)
 {
     fd_t *d = c;
-    return d->conn == FD_OPEN && len > 0 && wire_put(d, false, (const uint8_t *)json, (size_t)len);
+    if (d->conn != FD_OPEN || len <= 0 || d->text_count == SP_TEXT_QUEUE) return false;
+    fd_wire_t *t = &d->text[d->text_count++];
+    t->len = (size_t)len;
+    t->data = must(malloc(t->len));
+    memcpy(t->data, json, t->len);
+    tx_step(d);
+    return true;
 }
 static bool io_link_up(void *c) { return ((fd_t *)c)->link; }
 static int io_rssi(void *c) { return ((fd_t *)c)->link ? -55 : 0; }
@@ -314,7 +338,7 @@ static void io_set_streaming(void *c, bool on)
 {
     fd_t *d = c;
     d->streaming = on;
-    if (on) d->txq_len = 0; /* lo que quedó de otra conversación no se manda en esta */
+    d->txq_len = 0; /* lo que quedó de una conversación no se manda en otra */
 }
 static bool io_playing(void *c) { return sp_pq_playing(&((fd_t *)c)->play); }
 static void io_play_stop(void *c) { play_stop(c); }
@@ -463,6 +487,7 @@ static void boot(fd_t *d)
     memset(d->buttons, 0, sizeof d->buttons);
     memset(d->pressed, 0, sizeof d->pressed);
     drop_wire(d);
+    drop_texts(d);
     sp_rx_init(&d->rx, &handlers, d->rx_text);
     sp_app_init(&d->app, &ports, &cfg, &d->nvs_reminders);
 }
@@ -486,6 +511,7 @@ void fd_init(fd_t *d, const fd_config_t *cfg, const fd_hooks_t *hooks)
 void fd_free(fd_t *d)
 {
     drop_wire(d);
+    drop_texts(d);
     free(d->rx_text);
     free(d->play_mem);
     free(d->txq);

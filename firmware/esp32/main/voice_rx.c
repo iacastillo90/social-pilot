@@ -58,6 +58,14 @@ static void emit_device_command(sp_rx_t *rx, const cJSON *msg)
     rx->on.event(rx->on.ctx, &ev);
 }
 
+static void emit_announce(sp_rx_t *rx, const cJSON *msg)
+{
+    sp_vc_event_t ev = {.type = SP_VC_ANNOUNCE, .state = SP_STATE_UNKNOWN};
+    const char *id = text_of(msg, "reminderId");
+    if (id && strlen(id) < sizeof ev.reminder_id) memcpy(ev.reminder_id, id, strlen(id) + 1);
+    rx->on.event(rx->on.ctx, &ev);
+}
+
 static void handle_reminders(sp_rx_t *rx, const cJSON *msg)
 {
     const cJSON *items = cJSON_GetObjectItemCaseSensitive(msg, "items");
@@ -101,7 +109,7 @@ static void handle_text(sp_rx_t *rx, const char *json, size_t len)
     } else if (strcmp(t, "confirmation_required") == 0) {
         emit(rx, SP_VC_CONFIRM_REQUIRED, SP_STATE_UNKNOWN);
     } else if (strcmp(t, "announce") == 0) {
-        emit(rx, SP_VC_ANNOUNCE, SP_STATE_UNKNOWN);
+        emit_announce(rx, msg);
     } else if (strcmp(t, "transcription") == 0) {
         note(rx, false, "Oí", text_of(msg, "text"));
     } else if (strcmp(t, "pending") == 0) {

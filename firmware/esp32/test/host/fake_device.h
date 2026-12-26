@@ -81,6 +81,8 @@ typedef struct {
     size_t mic_len, mic_cap;
     int64_t next_mic_ms;
     int64_t last_speech_us;
+    fd_wire_t text[SP_TEXT_QUEUE]; /* mensajes que esperan salir, antes que el micrófono */
+    int text_count;
     uint8_t *txq; /* bloques que esperan salir */
     size_t txq_len;
     int64_t tx_blocked_since_ms;
