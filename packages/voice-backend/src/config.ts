@@ -1,5 +1,35 @@
-import { WHISPER_MODELS, WHISPER_RUNNERS, type VoiceBackendConfig } from './types.js';
+import { z } from 'zod';
+
+import { STT_ENGINES, WHISPER_MODELS, WHISPER_RUNNERS, type VoiceBackendConfig } from './types.js';
 import { loadConfig as loadCoreConfig } from '@social-pilot/core';
+
+const blankToUndefined = (value: unknown): unknown =>
+  typeof value === 'string' && value.trim() === '' ? undefined : typeof value === 'string' ? value.trim() : value;
+
+/** Variables del motor de transcripción. Whisper sigue por defecto; Parakeet exige la carpeta del modelo. */
+const SttEngineEnv = z
+  .object({
+    STT_ENGINE: z.preprocess(blankToUndefined, z.enum(STT_ENGINES).optional()),
+    STT_MODEL_DIR: z.preprocess(blankToUndefined, z.string().optional()),
+    STT_THREADS: z.preprocess(blankToUndefined, z.coerce.number().int().min(1).max(16).optional()),
+  })
+  .refine((env) => env.STT_ENGINE !== 'parakeet' || env.STT_MODEL_DIR, {
+    message: 'STT_ENGINE=parakeet necesita STT_MODEL_DIR con la carpeta del modelo.',
+    path: ['STT_MODEL_DIR'],
+  });
+
+function parseSttEngineEnv(): Partial<VoiceBackendConfig['stt']> {
+  const parsed = SttEngineEnv.safeParse(process.env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ');
+    throw new Error(`Configuración de transcripción inválida (${issues}). STT_ENGINE acepta: ${STT_ENGINES.join(', ')}.`);
+  }
+  const out: Partial<VoiceBackendConfig['stt']> = {};
+  if (parsed.data.STT_ENGINE) out.engine = parsed.data.STT_ENGINE;
+  if (parsed.data.STT_MODEL_DIR) out.parakeetDir = parsed.data.STT_MODEL_DIR;
+  if (parsed.data.STT_THREADS) out.numThreads = parsed.data.STT_THREADS;
+  return out;
+}
 
 const DEFAULT_CONFIG: VoiceBackendConfig = {
   stt: {
@@ -40,7 +70,7 @@ export function loadVoiceConfig(overrides?: Partial<VoiceBackendConfig>): VoiceB
   const coreConfig = loadCoreConfig() as Record<string, unknown>;
   
   const coreLogLevel = coreConfig.logLevel as VoiceBackendConfig['logLevel'] | undefined;
-  const sttEnv: Partial<VoiceBackendConfig['stt']> = {};
+  const sttEnv: Partial<VoiceBackendConfig['stt']> = parseSttEngineEnv();
   const model = parseChoice('WHISPER_MODEL', WHISPER_MODELS);
   if (model) sttEnv.model = model;
   const runner = parseChoice('WHISPER_ENGINE', WHISPER_RUNNERS);

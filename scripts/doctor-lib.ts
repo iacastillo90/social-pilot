@@ -91,6 +91,13 @@ export function diagnose(env: Env): Finding[] {
   } else if (engine === "speech-server" && (!env.TTS_URL?.trim() || !env.TTS_VOICE?.trim())) {
     out.push({ level: "error", area: "Voz", text: "TTS_ENGINE=speech-server necesita TTS_URL y TTS_VOICE; si faltan, sigue Piper." });
   }
+  // Mismas reglas que loadVoiceConfig: con un valor inválido la voz no arranca.
+  const stt = env.STT_ENGINE?.trim();
+  if (stt && stt !== "whisper-cpp" && stt !== "parakeet") {
+    out.push({ level: "error", area: "Voz", text: "STT_ENGINE solo acepta whisper-cpp o parakeet: la voz no arranca." });
+  } else if (stt === "parakeet" && !env.STT_MODEL_DIR?.trim()) {
+    out.push({ level: "error", area: "Voz", text: "STT_ENGINE=parakeet necesita STT_MODEL_DIR con la carpeta del modelo." });
+  }
   const dialect = env.ASSISTANT_DIALECT?.trim().toLowerCase();
   if (dialect && dialect !== "neutro" && dialect !== "rioplatense") {
     out.push({ level: "aviso", area: "Asistente", text: "ASSISTANT_DIALECT solo acepta neutro o rioplatense: queda en neutro." });
