@@ -77,7 +77,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: corepack enable && corepack pnpm install --frozen-lockfile
+      - run: corepack enable && corepack pnpm install --frozen-lockfile && corepack pnpm build
       - name: Firmware en QEMU contra el servidor de voz real (arranque, NVS, red, autenticación y un turno)
         run: corepack pnpm sim:qemu
       - name: Guardar el registro de QEMU
