@@ -189,8 +189,15 @@ static void test_reminders(void)
     CHECK(strcmp(r.items[0].id, "rem_a@t1") == 0 && sp_rem_next_at(&r) == now + 60);
 
     sp_reminder_t due[4];
-    /* Conectado: lo que vence lo dice el servidor; el equipo lo descarta sin anotarlo. */
+    /* Conectado: lo que vence lo dice el servidor. Se guarda un minuto por si la conexión estaba muerta. */
     CHECK(sp_rem_take_due(&r, now + 61, false, 1800, due, 4) == 0);
+    CHECK(r.count == 3 && r.fired_count == 0);
+    sp_reminders_t dead = r;
+    CHECK(sp_rem_take_due(&dead, now + 90, true, 1800, due, 4) == 1 && strcmp(due[0].id, "rem_a@t1") == 0);
+    sp_reminders_t told = r;
+    sp_rem_drop_due(&told, now + 58); /* el reloj del equipo puede ir un poco atrás */
+    CHECK(told.count == 2);
+    CHECK(sp_rem_take_due(&r, now + 60 + SP_REM_CONFIRM_S + 1, false, 1800, due, 4) == 0);
     CHECK(r.count == 2 && r.fired_count == 0);
     /* Sin conexión: suena y queda anotado para informarlo. */
     CHECK(sp_rem_take_due(&r, now + 601, true, 1800, due, 4) == 1);
