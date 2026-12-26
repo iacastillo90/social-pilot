@@ -85,6 +85,12 @@ export function diagnose(env: Env): Finding[] {
   together(env, out, "MinIO", ["MINIO_ENDPOINT", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY"]);
   together(env, out, "Correo", ["EMAIL_IMAP_HOST", "EMAIL_SMTP_HOST", "EMAIL_USER", "EMAIL_PASSWORD"], ["EMAIL_FROM"]);
   together(env, out, "Calendario", ["CALDAV_URL", "CALDAV_USER", "CALDAV_PASSWORD"], ["CALDAV_CALENDARS"]);
+  const engine = env.TTS_ENGINE?.trim().toLowerCase();
+  if (engine && engine !== "piper" && engine !== "speech-server") {
+    out.push({ level: "aviso", area: "Voz", text: "TTS_ENGINE solo acepta piper o speech-server: queda Piper." });
+  } else if (engine === "speech-server" && (!env.TTS_URL?.trim() || !env.TTS_VOICE?.trim())) {
+    out.push({ level: "error", area: "Voz", text: "TTS_ENGINE=speech-server necesita TTS_URL y TTS_VOICE; si faltan, sigue Piper." });
+  }
   const dialect = env.ASSISTANT_DIALECT?.trim().toLowerCase();
   if (dialect && dialect !== "neutro" && dialect !== "rioplatense") {
     out.push({ level: "aviso", area: "Asistente", text: "ASSISTANT_DIALECT solo acepta neutro o rioplatense: queda en neutro." });

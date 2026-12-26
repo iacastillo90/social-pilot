@@ -30,6 +30,7 @@ import { loadVoiceConfig } from './config.js';
 import { createSpeechToText } from './stt/index.js';
 import type { WhisperCppSTT } from './stt/whisper-cpp.js';
 import { createPiperTTS, type PiperSpeakOptions, type PiperTTS } from './tts/piper.js';
+import { SpeechServerTTS, speechServerFromEnv } from './tts/speech-server.js';
 import type { EventCallback, STTResult, TTSResult, VoiceBackendConfig, VoiceBackendEvent } from './types.js';
 
 export type RespondOptions = {
@@ -131,12 +132,17 @@ export class VoiceBackend {
     this.mcp = mcp;
 
     this.stt = this.deps.stt ?? createSpeechToText({ config: this.config.stt, logger: this.logger });
+    // TTS_ENGINE=speech-server: voz desde un servidor aparte (Kokoro-FastAPI u otro); si no, Piper.
+    const speech = speechServerFromEnv();
+    if (speech && 'error' in speech) this.logger.error('TTS: sigue Piper', { error: speech.error });
     this.tts =
       this.deps.tts ??
-      createPiperTTS({
-        config: this.config.tts,
-        onError: (err) => this.emit({ type: 'error', message: `TTS: ${err.message}` }),
-      });
+      (speech && !('error' in speech)
+        ? new SpeechServerTTS(speech)
+        : createPiperTTS({
+            config: this.config.tts,
+            onError: (err) => this.emit({ type: 'error', message: `TTS: ${err.message}` }),
+          }));
 
     // El LLM se lee de Ajustes > Asistente en cada turno: misma fuente que el dashboard.
     const credentials = this.deps.credentials ?? createCredentialsStore();

@@ -191,3 +191,10 @@ Licencias revisadas en el registro de npm el 26-12-2026.
 | Radicale (imagen `tomsquest/docker-radicale:3.5.4.0`) | 3.5.4 | GPL-3.0 | Servidor CalDAV simulado, **solo como servicio aparte** en la CI y en las pruebas; no se copia código | — |
 
 El lector de eventos (`parseIcsEvents` en `packages/adapters/src/calendar`) es propio.
+
+## Fase 6: voz desde un servidor aparte (26-12-2026)
+
+`packages/voice-backend/src/tts/speech-server.ts` es propio: habla con la API `/v1/audio/speech` (PCM en streaming).
+El servidor de síntesis va **aparte**, por ejemplo [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI)
+(Apache-2.0) con el modelo Kokoro-82M (Apache-2.0 según su ficha en Hugging Face). Las voces tienen licencia propia y
+no se revisaron: no se pudo bajar nada de Hugging Face desde este entorno. No se copia código de ninguno.
