@@ -284,7 +284,11 @@ export class ConnectorHub implements ToolProvider {
   }
 
   async callTool(name: string, args: Record<string, unknown>, options: ToolCallOptions = {}): Promise<string> {
-    const { connector, tool, remote, decision } = await this.resolve(name);
+    const resolved = await this.resolve(name);
+    const { connector, tool, remote } = resolved;
+    // Cerraduras, alarmas y portones: siempre a la cola, aunque la herramienta esté permitida.
+    const decision =
+      resolved.decision === "allow" && remote?.annotations?.readOnlyHint !== true && sensitiveHomeTarget(args) ? "approve" : resolved.decision;
     if (decision === "approve") {
       const action = await this.options.queue({ connector: connector.id, connectorName: connector.name, tool, args });
       return [
@@ -366,4 +370,29 @@ export function withConnectors(base: ToolProvider, hub: ConnectorHub): ToolProvi
       return (await hub.owns(name)) ? hub.callTool(name, args, options) : base.callTool(name, args, options);
     },
   };
+}
+
+/** Dominios de Home Assistant que nunca se tocan sin aprobación. */
+export const SENSITIVE_HOME_DOMAINS = ["lock", "alarm_control_panel", "cover", "valve", "siren"] as const;
+const SENSITIVE_WORDS = /\b(cerradura|cerrojo|puerta|port[oó]n|garaje|garage|alarma|lock|door|gate|alarm)s?\b/i;
+
+/**
+ * Si una llamada apunta a algo sensible de la casa: un dominio de la lista, una
+ * entidad de esos dominios (`lock.puerta`) o un nombre que suena a cerradura,
+ * puerta, portón o alarma. Ante la duda, cuenta como sensible.
+ */
+export function sensitiveHomeTarget(args: Record<string, unknown>): string | undefined {
+  const values = (key: string): string[] => {
+    const value = args[key];
+    if (typeof value === "string") return [value];
+    if (Array.isArray(value)) return value.filter((v): v is string => typeof v === "string");
+    return [];
+  };
+  for (const domain of values("domain")) if ((SENSITIVE_HOME_DOMAINS as readonly string[]).includes(domain.trim().toLowerCase())) return domain;
+  for (const entity of values("entity_id")) {
+    const domain = entity.split(".")[0]?.trim().toLowerCase() ?? "";
+    if ((SENSITIVE_HOME_DOMAINS as readonly string[]).includes(domain)) return entity;
+  }
+  for (const key of ["name", "area", "device_class"]) for (const text of values(key)) if (SENSITIVE_WORDS.test(text)) return text;
+  return undefined;
 }

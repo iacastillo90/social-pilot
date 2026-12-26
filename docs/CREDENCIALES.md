@@ -44,6 +44,14 @@ servidor, no Social Pilot. Recomendación: encender **Solo lectura**, que deja a
 servidor marca como lectura. Cómo probarlo: "Probar" en el conector y mirar que la lista de herramientas tenga
 solo búsquedas y lecturas.
 
+## Home Assistant por MCP
+
+No hay variables: se agrega como conector en Ajustes > Conectores, con la URL del servidor MCP de Home Assistant
+(integración "Model Context Protocol Server", `/api/mcp`) y un token de acceso de larga duración de un usuario de
+Home Assistant que vea solo lo necesario. Prender y apagar luces se puede permitir directo en Ajustes; cerraduras,
+alarmas, portones, válvulas y sirenas van siempre a la cola de aprobación. Cómo probarlo: "Probar" en el conector,
+pedir que prenda una luz y que abra la puerta: lo segundo tiene que quedar en la cola.
+
 ## Correo
 
 | Variables | Para qué | Dónde se obtiene | Permisos mínimos | Cómo probarla |
