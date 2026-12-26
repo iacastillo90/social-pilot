@@ -76,3 +76,16 @@ describe("ejecutor de lo aprobado", () => {
     await expect(executor.settle("otra")).rejects.toThrow("apagando");
   });
 });
+
+describe("acciones de conector: correo propio o hub", () => {
+  it("el correo va al emisor propio y lo demás al hub", async () => {
+    const { routeConnectorCall } = await import("../src/routes/context.js");
+    const base = { connectorName: "x", tool: "t", args: {}, summary: "" };
+    const email = async () => ({ text: "correo" });
+    const hub = async () => ({ text: "hub" });
+    await expect(routeConnectorCall({ ...base, connector: "email" }, email, hub)).resolves.toEqual({ text: "correo" });
+    await expect(routeConnectorCall({ ...base, connector: "notion" }, email, hub)).resolves.toEqual({ text: "hub" });
+    await expect(routeConnectorCall({ ...base, connector: "email" }, undefined, hub)).rejects.toThrow(/no está configurado/);
+    await expect(routeConnectorCall({ ...base, connector: "notion" }, email, undefined)).rejects.toThrow(/no están disponibles/);
+  });
+});

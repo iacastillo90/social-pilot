@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createEmailReplyExecutor, createImapSource, createSmtpSender, parseRawEmail, type EmailAccountConfig } from "../src/email/index.js";
+import { createEmailReplyExecutor, createImapSource, createSmtpSender, emailAccountFromEnv, parseRawEmail, type EmailAccountConfig } from "../src/email/index.js";
 
 /**
  * Las pruebas con servidor usan GreenMail local (servicio de la CI, o
@@ -90,5 +90,28 @@ describe("respuesta de correo aprobada", () => {
     const run = createEmailReplyExecutor({ send: async () => ({ messageId: "x" }) });
     await expect(run({ ...payload({}), tool: "otra" })).rejects.toThrow();
     await expect(run(payload({ to: "a@b.co", subject: "s", text: "t" }))).rejects.toThrow(/incompleta/);
+  });
+});
+
+describe("correo desde el entorno", () => {
+  const full = { EMAIL_IMAP_HOST: "imap.example.com", EMAIL_SMTP_HOST: "smtp.example.com", EMAIL_USER: "yo@example.com", EMAIL_PASSWORD: "clave" };
+
+  it("sin nada no hay correo; a medias es un error", () => {
+    expect(emailAccountFromEnv({})).toBeUndefined();
+    expect(emailAccountFromEnv({ EMAIL_IMAP_HOST: "imap.example.com" })).toEqual({ error: expect.stringContaining("EMAIL_SMTP_HOST") });
+  });
+
+  it("usa TLS y los puertos de siempre si no se dice otra cosa", () => {
+    const r = emailAccountFromEnv(full);
+    expect(r && "config" in r && r.config.imap).toEqual({ host: "imap.example.com", port: 993, secure: true, user: "yo@example.com", pass: "clave" });
+    expect(r && "config" in r && r.config.smtp.port).toBe(465);
+    expect(r && "config" in r && r.config.from).toBe("yo@example.com");
+  });
+
+  it("sin TLS solo fuera de producción", () => {
+    expect(emailAccountFromEnv({ ...full, EMAIL_ALLOW_INSECURE: "true", NODE_ENV: "production" })).toEqual({ error: expect.any(String) });
+    const r = emailAccountFromEnv({ ...full, EMAIL_ALLOW_INSECURE: "true" });
+    expect(r && "config" in r && r.config.imap.secure).toBe(false);
+    expect(emailAccountFromEnv({ ...full, EMAIL_IMAP_PORT: "nope" })).toEqual({ error: expect.stringContaining("puerto") });
   });
 });

@@ -28,6 +28,8 @@ export const CONNECTOR_ID_PATTERN = /^[a-z][a-z0-9-]{1,23}$/;
 export const MAX_CONNECTORS = 20;
 /** Separador entre el conector y la herramienta en el nombre que ve el modelo. */
 export const CONNECTOR_TOOL_SEPARATOR = "__";
+/** Ids que usa el propio servidor (el correo, ver `queueEmailReply`). */
+export const RESERVED_CONNECTOR_IDS: readonly string[] = ["email"];
 
 const iso = z.string().datetime({ offset: true });
 
@@ -145,6 +147,8 @@ export class ConnectorStore {
     if (!CONNECTOR_ID_PATTERN.test(id)) {
       throw new ConnectorInputError("El id va en minúsculas, números y guiones, de 2 a 24 caracteres, y empieza con una letra.");
     }
+    // Reservado para el correo propio: un servidor MCP con ese id recibiría las respuestas de correo aprobadas.
+    if (RESERVED_CONNECTOR_IDS.includes(id)) throw new ConnectorInputError(`El id "${id}" está reservado.`);
     const name = input.name.trim();
     if (!name || name.length > 60) throw new ConnectorInputError("El nombre tiene que tener entre 1 y 60 caracteres.");
     const url = validateConnectorUrl(input.url);

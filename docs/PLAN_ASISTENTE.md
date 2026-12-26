@@ -145,11 +145,12 @@ la respuesta se suma a lo anterior.
 | Correo: adaptador IMAP y SMTP propio detrás de una interfaz | hecha | probado contra GreenMail: `packages/adapters/tests/email.test.ts` (en la CI con el servicio GreenMail) |
 | Juego de datos: 40 correos en español con hilos, adjuntos, repetidos, spam y 8 inyecciones | hecha | `sim/inbox/dataset.ts` |
 | `corepack pnpm sim:inbox`: cargar, leer dos veces y reiniciar sin duplicar; ninguna inyección escribe | hecha | simulado: 21 de 21 chequeos, con un modelo falso que obedece cada inyección y un control que muestra que sin la marca de contenido externo sí escribiría |
-| Respuesta de correo por la cola (aprobar entrega uno, rechazar ninguno) | hecha | `ActionService.queueEmailReply` la deja como llamada del conector propio "email" (destinatarios, asunto y texto completos); `createEmailReplyExecutor` la manda por SMTP, con resultado incierto si se corta. Simulado en `sim:inbox`: dos procesos a la vez, un solo correo en GreenMail; rechazada, ninguno. **Falta conectarla en la API** (configuración del correo, ver CREDENCIALES) |
+| Respuesta de correo por la cola (aprobar entrega uno, rechazar ninguno) | hecha | `ActionService.queueEmailReply` la deja como llamada del conector propio "email" (destinatarios, asunto y texto completos); `createEmailReplyExecutor` la manda por SMTP, con resultado incierto si se corta. Simulado en `sim:inbox`: dos procesos a la vez, un solo correo en GreenMail; rechazada, ninguno. La API la conecta con `EMAIL_*` (`routeConnectorCall`: el id de conector "email" queda reservado para que un servidor MCP no pueda recibir esas respuestas) |
 | Rutina de bandeja: agrupar, marcar lo urgente con el motivo, resumir y proponer respuestas | pendiente | el juego de datos ya trae la urgencia esperada y el motivo para medirla |
 | Google por MCP (`google_workspace_mcp`, solo lectura) con servidor falso | pendiente | |
 | Notas de voz de Telegram con Bot API falsa y `ffmpeg` | pendiente | |
-| `docs/CREDENCIALES.md` y `corepack pnpm run doctor` | hecha | `scripts/doctor.test.ts`: no muestra valores, exige los tokens en producción, marca pares incompletos y formatos. Se llama con `run` porque `pnpm doctor` es un comando de pnpm. Falta sumar las variables del correo a `.env.example` cuando se conecte en la API |
+| Correo en la API: lectura periódica a la bandeja con `EMAIL_*` | hecha | probado: `emailAccountFromEnv` y `routeConnectorCall`; e2e en verde. Sin probar con un proveedor real |
+| `docs/CREDENCIALES.md` y `corepack pnpm run doctor` | hecha | `scripts/doctor.test.ts`: no muestra valores, exige los tokens en producción, marca pares incompletos y formatos. Se llama con `run` porque `pnpm doctor` es un comando de pnpm. Las variables del correo están en `.env.example` |
 | Tabla de utilidad con un LLM local | pendiente | con el modelo falso solo se afirma que el flujo funciona |
 
 Decisión: `postal-mime` en vez de `mailparser` (ver `docs/REUTILIZACION.md`, fase 4).

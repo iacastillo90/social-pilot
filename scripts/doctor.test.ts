@@ -29,5 +29,7 @@ describe("pnpm doctor", () => {
     expect(levels({ INSTAGRAM_USER_ID: "1", INSTAGRAM_ACCESS_TOKEN: "t", PUBLIC_URL: "http://x" })).toContain("error Instagram");
     expect(levels({ VOICE_BIND: "0.0.0.0" })).toContain("error Voz");
     expect(levels({ TIKTOK_ACCESS_TOKEN: "t", TIKTOK_PRIVACY: "TODOS" })).toContain("error TikTok");
+    expect(levels({ EMAIL_IMAP_HOST: "imap.example.com" })).toContain("error Correo");
+    expect(levels({ NODE_ENV: "production", EMAIL_ALLOW_INSECURE: "true" })).toContain("error Correo");
   });
 });

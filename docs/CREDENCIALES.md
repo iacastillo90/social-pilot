@@ -35,11 +35,14 @@ confirmalos en su consola antes de pedirlos.
 | `BRAVE_SEARCH_API_KEY` o `WEB_SEARCH_URL` | Búsqueda web del asistente | Brave Search API, o tu SearxNG | Solo búsqueda | Preguntale algo que necesite buscar |
 | `MINIO_*` | Guardar imágenes y videos en MinIO (opcional) | Tu servidor MinIO | Un bucket propio | Subí una imagen desde el panel |
 
-## Correo (fase 4, todavía sin conectar en la API)
+## Correo
 
-El adaptador IMAP y SMTP y la respuesta por la cola están hechos y probados contra GreenMail (`sim:inbox`), pero la
-API todavía no los lee del entorno. Cuando se conecten, harán falta servidor, puerto, usuario y contraseña de
-aplicación de IMAP y de SMTP, con TLS. Recomendación: una contraseña de aplicación solo para esto, nunca la principal.
+| Variables | Para qué | Dónde se obtiene | Permisos mínimos | Cómo probarla |
+|---|---|---|---|---|
+| `EMAIL_IMAP_HOST`, `EMAIL_SMTP_HOST`, `EMAIL_USER`, `EMAIL_PASSWORD` (y `EMAIL_FROM`, `EMAIL_IMAP_PORT`, `EMAIL_SMTP_PORT`) | La bandeja lee el correo nuevo y las respuestas aprobadas salen por SMTP | La configuración IMAP y SMTP de tu proveedor; una contraseña de aplicación solo para esto, nunca la principal | Leer y mandar desde esa cuenta. La casilla se abre en solo lectura: no marca ni borra nada | Mandate un correo: a la vuelta siguiente del programador está en la bandeja. Una respuesta aprobada llega una sola vez |
+
+Por defecto IMAP 993 y SMTP 465, los dos con TLS. `EMAIL_ALLOW_INSECURE=true` es solo para GreenMail local y no se
+acepta en producción. Con la configuración a medias, la API arranca sin correo y lo dice en el registro.
 
 ## Simulación
 
