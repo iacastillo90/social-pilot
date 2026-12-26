@@ -147,6 +147,16 @@ servidor; si se reinicia antes, vuelve sola a la anterior. Solo acepta `https`.
 Para que solo acepte imágenes firmadas con tu clave, compilá con `sdkconfig.signed`; los pasos,
 el portal con contraseña y el cifrado de flash y NVS están en [SEGURIDAD.md](SEGURIDAD.md).
 
+## Simulación
+
+Sin placa, hay dos formas de verlo andar (detalle en [sim/README.md](../../sim/README.md)):
+
+- `corepack pnpm sim:device`: un equipo simulado en TypeScript con las mismas reglas que `main/conv.c`.
+- `corepack pnpm sim:qemu`: este firmware en el QEMU de Espressif, compilado con `sdkconfig.qemu` (Ethernet
+  virtual, audio falso, sin LED ni pantalla). Nunca grabes esa variante en un equipo real.
+
+Ninguna reemplaza la prueba en la placa: [docs/PRUEBA_HARDWARE.md](../../docs/PRUEBA_HARDWARE.md).
+
 ## Qué falta probar en el hardware
 
 Esto compila en CI, pero no se probó en un equipo real. Hay que verificar:
@@ -195,6 +205,7 @@ Esto compila en CI, pero no se probó en un equipo real. Hay que verificar:
 | `main/ui.c` | LEDs, botones y refresco de la pantalla |
 | `main/face.c`, `main/display.c` | Dibujo de la cara (lógica pura) y driver de la OLED |
 | `main/reminders.c` | Lista de recordatorios sin conexión (lógica pura) |
+| `main/audio_qemu.c`, `main/ui_qemu.c`, `sdkconfig.qemu` | Variante para QEMU (solo simulación) |
 | `main/ota.c` | Actualización por Wi-Fi con vuelta atrás y firma opcional |
 | `sdkconfig.signed`, `SEGURIDAD.md` | Actualizaciones firmadas y guía de cifrado |
 | `main/proto.c` | Lógica pura (se prueba en la PC con `test/host`, junto con `conv.c`, `face.c`, `reminders.c` y `play_queue.c`) |

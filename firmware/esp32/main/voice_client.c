@@ -210,6 +210,7 @@ esp_err_t sp_vc_start(const char *url, sp_vc_cb_t cb)
 {
     s_cb = cb;
     s_text = heap_caps_malloc(MAX_TEXT_FRAME, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_text) s_text = malloc(MAX_TEXT_FRAME); /* sin PSRAM (QEMU): RAM interna */
     if (!s_text) return ESP_ERR_NO_MEM;
     const esp_websocket_client_config_t cfg = {
         .uri = url,

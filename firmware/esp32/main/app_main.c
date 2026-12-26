@@ -305,6 +305,16 @@ static void handle_voice(const sp_vc_event_t *ev)
         xSemaphoreGive(s_rem_lock);
         clear_reminder_alert();
         ESP_LOGI(TAG, "Listo. Decí \"Hi ESP\" o apretá Aprobar para hablar.");
+#if CONFIG_SP_QEMU
+        {
+            /* Sin palabra de activación en el emulador: abre una conversación al conectarse. */
+            static bool started;
+            if (!started) {
+                started = true;
+                sp_conv_start(&s_conv);
+            }
+        }
+#endif
         break;
     case SP_VC_AUTH_ERROR:
         sp_conv_auth_error(&s_conv);
@@ -371,6 +381,13 @@ void app_main(void)
     sp_net_device_id(s_device_id, sizeof s_device_id);
     ESP_LOGI(TAG, "Social Pilot %s, equipo %s", esp_app_get_description()->version, s_device_id);
 
+#if CONFIG_SP_QEMU
+    /* En el emulador no hay portal (no hay Wi-Fi): el servidor y el token vienen de Kconfig. */
+    memset(&s_cfg, 0, sizeof s_cfg);
+    strlcpy(s_cfg.server, CONFIG_SP_QEMU_SERVER, sizeof s_cfg.server);
+    strlcpy(s_cfg.token, CONFIG_SP_QEMU_TOKEN, sizeof s_cfg.token);
+    ESP_LOGW(TAG, "Variante QEMU: Ethernet virtual, audio falso. No grabar en un equipo real.");
+#else
     const bool force_setup = sp_ui_setup_held_at_boot();
     if (force_setup) sp_config_erase();
     if (sp_config_load(&s_cfg) != ESP_OK || !sp_config_complete(&s_cfg)) {
@@ -378,6 +395,7 @@ void app_main(void)
         ESP_ERROR_CHECK(sp_portal_run());
         return; /* el portal reinicia el equipo al guardar */
     }
+#endif
 
     sp_ui_set(SP_UI_OFFLINE);
     if (sp_net_connect(&s_cfg, 30000) != ESP_OK) {

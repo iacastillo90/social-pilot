@@ -10,3 +10,4 @@ test/host/test_conv
 secure/
 build-firmado/
 build-pantalla/
+build-qemu/

@@ -27,4 +27,19 @@ un tono (salvo en el escenario de ruido), así que tampoco mide el reconocimient
 
 La máquina de estados del firmware (`firmware/esp32/main/conv.c`) se prueba aparte en la PC
 (`make -C firmware/esp32/test/host`, nivel B). Pendiente de esta fase: la variante `--real` con Whisper y Piper
-locales y el nivel C (QEMU). El estado está en [docs/PLAN_ASISTENTE.md](../docs/PLAN_ASISTENTE.md).
+locales.
+
+## Firmware en QEMU (`corepack pnpm sim:qemu`)
+
+Arranca el firmware real en el QEMU de Espressif contra el servidor de voz real (con los mismos falsos) y comprueba
+arranque, NVS, IP, WebSocket, autenticación y un turno. QEMU no emula Wi-Fi, I2S, I2C ni RMT, así que se compila la
+variante `firmware/esp32/sdkconfig.qemu`: Ethernet `open_eth`, un micrófono que manda un tono fijo y un parlante que
+solo cuenta lo que recibe, sin LED ni pantalla. Necesita Docker con `espressif/idf:v5.3.2` y el firmware compilado:
+
+```bash
+cd firmware/esp32
+idf.py -B build-qemu -DSDKCONFIG=build-qemu/sdkconfig -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.qemu" build
+cd ../.. && corepack pnpm sim:qemu
+```
+
+Deja el registro serie en `sim/out/qemu/serial.log`. La variante nunca va a un equipo real. El estado está en [docs/PLAN_ASISTENTE.md](../docs/PLAN_ASISTENTE.md).

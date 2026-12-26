@@ -79,7 +79,7 @@ Riesgos y decisiones:
 | En la CI | hecha | paso "ESP32 simulado" del job de TypeScript |
 | Variante `--real` (Whisper y Piper locales) | pendiente | hoy sale con error y lo dice |
 | Nivel B: máquina de estados de `app_main.c` en la PC | hecha | `main/conv.c` (pura) con `test/host/test_conv.c`: botones, confirmar, cola, fin por silencio, avisos, cortes; con ASan y UBSan. `app_main.c` compila con ESP-IDF 5.3.2 usándola |
-| Nivel C: QEMU | pendiente | no se intentó: en este entorno el registro de componentes de ESP-IDF está bloqueado; queda para la CI o una máquina con red |
+| Nivel C: QEMU | hecha | simulado: `corepack pnpm sim:qemu` arranca el firmware real (variante `sdkconfig.qemu`: Ethernet `open_eth`, audio falso, sin LED ni pantalla) en el QEMU de Espressif contra el servidor de voz real. Comprueba arranque, NVS, IP, WebSocket, autenticación y un turno con audio de respuesta; también en la CI |
 | `docs/PRUEBA_HARDWARE.md` | hecha | pasos, valor esperado y qué ajustar si falla |
 
 Medido en la simulación (servidor real, STT, LLM y TTS falsos, voz de la persona como tono): `audio_stop` llega entre
@@ -91,6 +91,8 @@ pedazos de 97 bytes no hay huecos; si el servidor se cae mientras habla, al equi
 escenarios usan un tono como voz, salvo el de ruido, que usa Silero con voz real.
 
 Riesgos:
+- En QEMU la PSRAM octal no arranca (el firmware sigue sin ella) y el SHA por hardware cuelga el saludo del
+  WebSocket, así que la variante usa SHA por software. Nada de eso cambia el firmware real.
 - El simulador en TypeScript copia a mano las reglas de `main/conv.c`. Si cambian, hay que cambiar
   `sim/device/device.ts` también; las dos están probadas por separado (escenarios y `test_conv.c`).
 - Al pasar la lógica a `conv.c` se dejó de poner el LED en rojo un instante cuando se aprieta Aprobar sin servidor:

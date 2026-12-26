@@ -86,3 +86,27 @@ menu "Social Pilot: hardware"
         default 8000
 
 endmenu
+
+menu "Social Pilot: simulación en QEMU"
+
+    config SP_QEMU
+        bool "Compilar para QEMU (Ethernet virtual, audio falso, sin LED ni pantalla)"
+        default n
+        select ETH_USE_OPENETH
+        help
+            Solo para probar en el emulador de Espressif: arranque, NVS, WebSocket,
+            autenticación y un turno. QEMU no emula Wi-Fi, I2S, I2C ni RMT, así que la red
+            es la Ethernet "open_eth" del emulador, el micrófono manda un tono fijo y el
+            parlante solo cuenta lo que recibe. Nunca para grabar en un equipo real.
+
+    config SP_QEMU_SERVER
+        string "Servidor de voz (desde QEMU, el host es 10.0.2.2)"
+        depends on SP_QEMU
+        default "ws://10.0.2.2:18990"
+
+    config SP_QEMU_TOKEN
+        string "Token del equipo simulado"
+        depends on SP_QEMU
+        default "token-qemu"
+
+endmenu
