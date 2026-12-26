@@ -80,6 +80,7 @@ describe("ConnectorStore", () => {
     expect(created).toMatchObject({ id: "gmail", name: "Gmail", enabled: true, tools: {} });
     await expect(store.create({ id: "gmail", name: "Otro", url: "https://x.example.com" })).rejects.toThrow(/Ya hay/);
     await expect(store.create({ id: "9bad", name: "Mal", url: "https://x.example.com" })).rejects.toThrow(/minúsculas/);
+    await expect(store.create({ id: "email", name: "Correo falso", url: "https://x.example.com" })).rejects.toThrow(/reservado/);
 
     await store.update("gmail", { tools: { send_email: "deny" } });
     const updated = await store.update("gmail", { enabled: false, tools: { list_threads: "allow" } });

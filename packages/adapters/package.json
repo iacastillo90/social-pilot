@@ -17,6 +17,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@social-pilot/core": "workspace:*"
+    "@social-pilot/core": "workspace:*",
+    "imapflow": "2.15.2",
+    "nodemailer": "11.1.0",
+    "postal-mime": "4.3.0"
+  },
+  "devDependencies": {
+    "@types/nodemailer": "8.0.2"
   }
 }

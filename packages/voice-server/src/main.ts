@@ -7,7 +7,10 @@ import {
   parseLogLevel,
   createPlanner,
   createQuotaStore,
+  decodeWithFfmpeg,
   loadConfig,
+  SPEECH_SAMPLE_RATE,
+  TRANSCRIBE_TICKET_SUBJECT,
   verifyAccessTicket,
 } from '@social-pilot/core';
 import { VoiceBackend } from '@social-pilot/voice-backend';
@@ -91,6 +94,12 @@ async function main(): Promise<void> {
       ? {
           verifyTicket: (ticket: string) =>
             verifyAccessTicket(secrets.authToken as string, ticket)?.sub === VOICE_TICKET_SUBJECT,
+          // Notas de voz de Telegram: la API las manda con otro pase corto del mismo secreto.
+          transcribeFile: {
+            authorize: (ticket: string) => verifyAccessTicket(secrets.authToken as string, ticket)?.sub === TRANSCRIBE_TICKET_SUBJECT,
+            run: async (audio: Buffer, signal: AbortSignal) =>
+              (await backend.transcribeAudio(await decodeWithFfmpeg(audio, signal), SPEECH_SAMPLE_RATE, signal)).text,
+          },
         }
       : {}),
     processAudio: async (audio, session, { signal }) => {

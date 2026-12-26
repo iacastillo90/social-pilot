@@ -2,7 +2,7 @@ import { EXECUTING_TIMEOUT_MS, runsOnApproval, type ApprovalsStore, type Decisio
 import type { AuditLog, AuditOutcome } from "../audit/index.js";
 import type { DraftLog, MessageReplyDraft, ProfileUpdateDraft } from "../drafts/index.js";
 import type { QuotaStore } from "../quota/index.js";
-import { ActionNotFoundError, ActionStateError, PublishError, UncertainResultError } from "../errors.js";
+import { ActionNotFoundError, ActionStateError, PublishError, UncertainResultError, ValidationError } from "../errors.js";
 import { summarizeConnectorCall, type ConnectorCallPayload } from "../connectors/index.js";
 import { networkOf, postQuotaFor, type PostNetwork, type QuotaAction, type SocialNetwork } from "../types.js";
 
@@ -159,6 +159,19 @@ export type ActionServiceDeps = {
  */
 export const EXECUTE_REQUEST_MAX_AGE_MS = 15 * 60 * 1000;
 
+/** "Conector" propio del correo: lo ejecuta el emisor SMTP de la API, no un servidor MCP. */
+export const EMAIL_CONNECTOR = "email";
+export const EMAIL_SEND_TOOL = "email_send";
+const EMAIL_RE = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
+
+export type EmailReplyInput = {
+  to: string[];
+  subject: string;
+  text: string;
+  inReplyTo?: string | undefined;
+  references?: string[] | undefined;
+};
+
 /** Tope del resultado de un conector que queda guardado en la acción. */
 export const CONNECTOR_RESULT_MAX_CHARS = 4000;
 
@@ -241,6 +254,36 @@ export class ActionService {
     };
     const action = await this.deps.approvalsStore.create({ type: "connector_call", payload });
     await this.audit(action, "pending", `${input.connector}/${input.tool}`);
+    return action;
+  }
+
+  /**
+   * Respuesta a un correo de la bandeja: queda pendiente hasta que un humano la
+   * apruebe, con destinatarios, asunto y texto completos a la vista. Se ejecuta
+   * como la llamada de un conector ("email"), así hereda aprobar y ejecutar una
+   * sola vez y el resultado incierto.
+   */
+  async queueEmailReply(input: EmailReplyInput): Promise<PendingAction> {
+    const to = input.to.map((a) => a.trim().toLowerCase());
+    if (to.length === 0 || to.length > 20 || to.some((a) => !EMAIL_RE.test(a))) throw new ValidationError("Destinatarios de correo inválidos");
+    const subject = input.subject.replace(/[\r\n]+/g, " ").trim().slice(0, 300);
+    const text = input.text.slice(0, 20_000);
+    const args: Record<string, unknown> = {
+      to,
+      subject,
+      text,
+      ...(input.inReplyTo ? { inReplyTo: input.inReplyTo } : {}),
+      ...(input.references?.length ? { references: input.references.slice(0, 20) } : {}),
+    };
+    const payload: ConnectorCallPayload = {
+      connector: EMAIL_CONNECTOR,
+      connectorName: "Correo",
+      tool: EMAIL_SEND_TOOL,
+      args,
+      summary: [`Correo · responder`, `Para: ${to.join(", ")}`, `Asunto: ${subject}`, "", text].join("\n"),
+    };
+    const action = await this.deps.approvalsStore.create({ type: "connector_call", payload });
+    await this.audit(action, "pending", `${EMAIL_CONNECTOR}/${EMAIL_SEND_TOOL}`);
     return action;
   }
 

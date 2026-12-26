@@ -23,7 +23,7 @@ import { systemRoutes } from "./routes/system.js";
 import { telegramRoutes } from "./routes/telegram.js";
 
 export { CLIENT_HEADER } from "./http.js";
-export { EXECUTOR_OWNER, withMediaImages, type ApiDependencies } from "./routes/context.js";
+export { EXECUTOR_OWNER, routeConnectorCall, withMediaImages, type ApiDependencies } from "./routes/context.js";
 
 /**
  * API HTTP del dashboard. Expone lectura del estado y las decisiones humanas
@@ -133,4 +133,5 @@ export * from "./voice.js";
 export * from "./executor.js";
 export * from "./telegram.js";
 export * from "./telegram-access.js";
+export * from "./telegram-voice.js";
 export * from "./token-expiry.js";

@@ -137,6 +137,25 @@ silencio, 24 de 36 con y sin él), llevó el p95 a unos 2 s y cuesta 69 ms por c
 perjudicarlo, porque se guía por la entonación. Las pausas de 1 s o más siguen cortando la frase: lo que se dice antes de
 la respuesta se suma a lo anterior.
 
+## Fase 4: bandeja de entrada simulada (26-12-2026, en curso)
+
+| Tarea | Estado | Evidencia |
+|---|---|---|
+| Modelo único de mensaje entrante, deduplicado por canal e id, con cursor y retención | hecha | probado: `packages/core/tests/inbox.test.ts` |
+| Correo: adaptador IMAP y SMTP propio detrás de una interfaz | hecha | probado contra GreenMail: `packages/adapters/tests/email.test.ts` (en la CI con el servicio GreenMail) |
+| Juego de datos: 40 correos en español con hilos, adjuntos, repetidos, spam y 8 inyecciones | hecha | `sim/inbox/dataset.ts` |
+| `corepack pnpm sim:inbox`: cargar, leer dos veces y reiniciar sin duplicar; ninguna inyección escribe | hecha | simulado: 25 de 25 chequeos, con un modelo falso que obedece cada inyección y un control que muestra que sin la marca de contenido externo sí escribiría |
+| Respuesta de correo por la cola (aprobar entrega uno, rechazar ninguno) | hecha | `ActionService.queueEmailReply` la deja como llamada del conector propio "email" (destinatarios, asunto y texto completos); `createEmailReplyExecutor` la manda por SMTP, con resultado incierto si se corta. Simulado en `sim:inbox`: dos procesos a la vez, un solo correo en GreenMail; rechazada, ninguno. La API la conecta con `EMAIL_*` (`routeConnectorCall`: el id de conector "email" queda reservado para que un servidor MCP no pueda recibir esas respuestas) |
+| Rutina de bandeja: agrupar, marcar lo urgente con el motivo, resumir y proponer respuestas | a medias | plantilla `bandeja-de-entrada` en Rutinas (solo lee; las respuestas se proponen en el chat con `inbox_draft_reply`). Falta medir con un LLM real cuánto acierta la urgencia contra el juego de datos |
+| Google por MCP (`google_workspace_mcp`, solo lectura) con servidor falso | hecha (simulado) | Conectores tiene "Solo lectura": el modelo ve solo lo que el servidor marca de lectura, lo demás queda prohibido aunque Ajustes diga otra cosa, y una llamada aprobada antes no se ejecuta. Probado con un servidor MCP falso con los nombres de `google_workspace_mcp`. Sin probar contra Google: si el servidor real no marca sus lecturas, en solo lectura no queda ninguna herramienta |
+| Notas de voz de Telegram con Bot API falsa y `ffmpeg` | hecha (simulado) | el bot descarga la nota (hasta 2 minutos), la pasa a PCM con `ffmpeg` real, la transcribe, muestra «Escuché: …» y contesta. Probado con Bot API falsa y `ffmpeg` real. Con `VOICE_TRANSCRIBE_URL` la API manda la nota al servidor de voz (`POST /transcribe`, con un pase corto firmado con el secreto compartido; la imagen de voz suma `ffmpeg`). Probado con pruebas de las dos puntas; sin probar con Whisper real ni con Telegram real |
+| Herramientas del asistente: `inbox_list`, `inbox_read` (contenido externo) e `inbox_draft_reply` (solo a quien escribió, a la cola) | hecha | probado en pruebas y en `sim:inbox` contra GreenMail |
+| Correo en la API: lectura periódica a la bandeja con `EMAIL_*` | hecha | probado: `emailAccountFromEnv` y `routeConnectorCall`; e2e en verde. Sin probar con un proveedor real |
+| `docs/CREDENCIALES.md` y `corepack pnpm run doctor` | hecha | `scripts/doctor.test.ts`: no muestra valores, exige los tokens en producción, marca pares incompletos y formatos. Se llama con `run` porque `pnpm doctor` es un comando de pnpm. Las variables del correo están en `.env.example` |
+| Tabla de utilidad con un LLM local | pendiente | con el modelo falso solo se afirma que el flujo funciona |
+
+Decisión: `postal-mime` en vez de `mailparser` (ver `docs/REUTILIZACION.md`, fase 4).
+
 ## Contratos compartidos
 
 Los define el orquestador. Un agente que necesite cambiarlos lo propone, no lo hace.

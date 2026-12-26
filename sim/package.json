@@ -8,10 +8,12 @@
     "device": "tsx device/run.ts"
   },
   "dependencies": {
+    "nodemailer": "11.1.0",
     "ws": "^8.23.2"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@types/nodemailer": "8.0.2",
     "@types/ws": "^8.5.10",
     "tsx": "^4.23.16"
   }

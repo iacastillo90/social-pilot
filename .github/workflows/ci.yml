@@ -16,6 +16,17 @@ jobs:
   verify:
     name: Typecheck, lint, tests y build
     runs-on: ubuntu-latest
+    # Correo simulado para las pruebas del adaptador IMAP/SMTP y `sim:inbox`. Nunca un servidor real.
+    services:
+      greenmail:
+        image: greenmail/standalone:2.1.8
+        env:
+          GREENMAIL_OPTS: -Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled
+        ports:
+          - 127.0.0.1:3025:3025
+          - 127.0.0.1:3143:3143
+    env:
+      GREENMAIL_HOST: 127.0.0.1
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
@@ -41,12 +52,16 @@ jobs:
         run: corepack pnpm e2e
       - name: ESP32 simulado (servidor de voz real; transcripción, modelo y voz falsos)
         run: corepack pnpm sim:device
+      - name: Bandeja de entrada simulada (GreenMail y un modelo falso que obedece las inyecciones)
+        run: corepack pnpm sim:inbox
       - name: Guardar el informe y los audios del ESP32 simulado
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: sim-device
-          path: sim/out/device/
+          path: |
+            sim/out/device/
+            sim/out/inbox/
           retention-days: 14
 
   firmware:

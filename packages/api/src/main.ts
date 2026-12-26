@@ -1,5 +1,12 @@
 #!/usr/bin/env node
-import { createNetworkPublisherResolver, createPublisherResolver } from "@social-pilot/adapters";
+import {
+  createEmailReplyExecutor,
+  createImapSource,
+  createNetworkPublisherResolver,
+  createPublisherResolver,
+  createSmtpSender,
+  emailAccountFromEnv,
+} from "@social-pilot/adapters";
 import {
   ActionService,
   checkSecretKey,
@@ -18,7 +25,10 @@ import {
   createSkillStore,
   createLogger,
   createQuotaStore,
+  InboxStore,
   loadConfig,
+  resolveAccessToken,
+  VOICE_TOKEN_FILE,
   parseLogLevel,
   startPeriodic,
 } from "@social-pilot/core";
@@ -28,6 +38,8 @@ import { ConnectorHub, ConversationRepository } from "@social-pilot/assistant";
 import { createTokenExpiryCheck } from "./token-expiry.js";
 import { describeDashboardAuth, resolveDashboardAuth } from "./auth.js";
 import {
+  remoteVoiceTranscriber,
+  routeConnectorCall,
   createApiServer,
   createMediaAccess,
   createMediaStore,
@@ -76,6 +88,17 @@ const planner = createPlanner({ storageDir: config.storageDir, timeZone: config.
 // Conectores MCP externos: un solo hub para el chat, la cola y el programador.
 const connectors = createConnectorStore({ storageDir: config.storageDir });
 const connectorHub: ConnectorHub = new ConnectorHub({ store: connectors, credentials, queue: (input) => scheduler.queueConnectorCall(input) });
+// Correo (opcional): la bandeja lo lee cada EMAIL_POLL_MS y las respuestas aprobadas salen por SMTP.
+const emailAccount = emailAccountFromEnv(process.env);
+const INBOX_RETENTION_DAYS = Number(process.env.INBOX_RETENTION_DAYS ?? 30) || 30;
+// La primera lectura trae solo lo de los días que se guardan, no la casilla entera.
+const emailConfig = emailAccount && "config" in emailAccount ? { ...emailAccount.config, firstSyncDays: INBOX_RETENTION_DAYS } : undefined;
+const emailReply = emailConfig ? createEmailReplyExecutor(createSmtpSender(emailConfig)) : undefined;
+if (emailAccount && "error" in emailAccount) logger.error("email disabled", { error: emailAccount.error });
+// IMAP no se consulta en cada vuelta del programador (30 s): cada EMAIL_POLL_MS, por defecto 5 minutos.
+const EMAIL_POLL_MS = Math.max(60_000, Number(process.env.EMAIL_POLL_MS ?? 300_000) || 300_000);
+let lastEmailPoll = 0;
+const inbox = new InboxStore(config.storageDir, { retentionDays: INBOX_RETENTION_DAYS });
 // Telegram: con el token solo, conversa con cuentas emparejadas; con las dos listas, también aprueba.
 const telegramConfig = telegramConfigFromEnv(process.env);
 const telegramAccess = createTelegramAccessStore({ storageDir: config.storageDir });
@@ -91,6 +114,8 @@ const server = createApiServer({
   ...stores,
   connectors,
   connectorHub,
+  ...(emailReply ? { emailReply } : {}),
+  inbox,
   mediaStore,
   profileStore,
   personaStore,
@@ -149,7 +174,7 @@ const scheduler: ActionService = new ActionService({
     return publisher ? withMediaImages(publisher, mediaStore) : undefined;
   },
   resolveNetworkPublisher,
-  executeConnectorCall: (payload) => connectorHub.execute(payload),
+  executeConnectorCall: (payload) => routeConnectorCall(payload, emailReply, (p) => connectorHub.execute(p)),
 });
 
 const recoverInterrupted = async () => {
@@ -181,6 +206,25 @@ const periodic = startPeriodic(
       },
     },
     { name: "interrupted-posts", run: recoverInterrupted },
+    ...(emailConfig
+      ? [
+          {
+            // Correo nuevo a la bandeja; todo lo que trae es contenido externo, nunca una orden.
+            name: "inbox-email",
+            run: async () => {
+              if (Date.now() - lastEmailPoll < EMAIL_POLL_MS) return;
+              lastEmailPoll = Date.now();
+              const source = createImapSource(emailConfig);
+              const batch = await source.fetchNew(await inbox.cursor("email"));
+              const result = await inbox.ingest(batch.messages);
+              await inbox.setCursor("email", batch.cursor);
+              await inbox.purge();
+              if (result.added.length) logger.info("inbox: new email", { count: result.added.length });
+              if (result.rejected.length) logger.warn("inbox: email rejected", { count: result.rejected.length });
+            },
+          },
+        ]
+      : []),
     {
       // Rutinas cuyo minuto llegó, tareas en segundo plano y la revisión periódica.
       name: "routines",
@@ -210,6 +254,18 @@ server.routines
   .catch((error: unknown) => logger.error("routine recovery failed", { error }));
 
 let stopTelegram: (() => void) | undefined;
+// Notas de voz de Telegram: las transcribe el servidor de voz (VOICE_TRANSCRIBE_URL, p. ej. http://voice:8790/transcribe).
+const transcribeUrl = process.env.VOICE_TRANSCRIBE_URL?.trim();
+let voiceSecret: Promise<string> | undefined;
+const telegramVoice = transcribeUrl
+  ? remoteVoiceTranscriber({
+      url: transcribeUrl,
+      secret: () =>
+        (voiceSecret ??= resolveAccessToken({ envValue: process.env.VOICE_AUTH_TOKEN, storageDir: config.storageDir, fileName: VOICE_TOKEN_FILE }).then(
+          (resolved) => resolved.token,
+        )),
+    })
+  : undefined;
 if (telegramConfig && "error" in telegramConfig) {
   logger.error("Telegram desactivado", { reason: telegramConfig.error });
 } else if (telegramConfig) {
@@ -220,7 +276,7 @@ if (telegramConfig && "error" in telegramConfig) {
     executor: server.executor,
     storageDir: config.storageDir,
     timeZone: config.timezone,
-    chat: server.chat ? { ...server.chat, access: telegramAccess } : undefined,
+    chat: server.chat ? { ...server.chat, access: telegramAccess, ...(telegramVoice ? { voice: telegramVoice } : {}) } : undefined,
     log: (message) => logger.warn("telegram", { message }),
   }).start();
   logger.info("Telegram enabled", { approvalChats: telegramConfig.allowedChatIds.length, chat: Boolean(server.chat) });
