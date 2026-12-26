@@ -16,6 +16,17 @@ jobs:
   verify:
     name: Typecheck, lint, tests y build
     runs-on: ubuntu-latest
+    # Correo simulado para las pruebas del adaptador IMAP/SMTP y `sim:inbox`. Nunca un servidor real.
+    services:
+      greenmail:
+        image: greenmail/standalone:2.1.8
+        env:
+          GREENMAIL_OPTS: -Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled
+        ports:
+          - 127.0.0.1:3025:3025
+          - 127.0.0.1:3143:3143
+    env:
+      GREENMAIL_HOST: 127.0.0.1
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
@@ -39,6 +50,14 @@ jobs:
       - run: corepack pnpm --filter @social-pilot/dashboard build
       - name: Prueba de punta a punta (API y MCP reales, sin redes)
         run: corepack pnpm e2e
+      - name: Bandeja de entrada simulada (GreenMail y un modelo falso que obedece las inyecciones)
+        run: corepack pnpm sim:inbox
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bandeja-simulada
+          path: sim/out/inbox
+          if-no-files-found: warn
 
   sim:
     name: Equipo simulado
