@@ -1,0 +1,20 @@
+{
+  "name": "@social-pilot/sim",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@social-pilot/api": "workspace:*",
+    "@social-pilot/core": "workspace:*",
+    "@social-pilot/voice-backend": "workspace:*",
+    "@social-pilot/voice-server": "workspace:*",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/ws": "^8.5.10"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

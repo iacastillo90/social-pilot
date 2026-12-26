@@ -35,6 +35,7 @@ typedef struct {
     int followup_ms;
     bool display;
     int leds;
+    int64_t start_ms; /* cuándo se enciende */
 } fd_config_t;
 
 typedef struct {

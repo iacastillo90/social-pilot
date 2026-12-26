@@ -76,6 +76,8 @@ export interface VoiceServerConfig {
    * su id, que pasa a ser el `deviceId` de la sesión (el que manda el equipo se ignora).
    */
   verifyDeviceToken?: (token: string, firmware: string | undefined) => Promise<{ id: string } | undefined>;
+  /** Si un dispositivo sigue registrado; `dropRevoked` desconecta a los que ya no. */
+  isDeviceActive?: (id: string) => Promise<boolean>;
   /** Valida un pase de corta duración (el del dashboard); devuelve true si sirve. */
   verifyTicket?: (ticket: string) => boolean;
   /**
@@ -105,8 +107,10 @@ export interface VoiceServerConfig {
   speak?: (text: string, session: DeviceSession, options: SpeakOptions) => Promise<void>;
   /** Audio que el equipo recibe antes de que le toque sonar (default 400 ms). */
   playbackLeadMs?: number;
-  /** Reloj del servidor; solo lo cambian las pruebas. */
+  /** Reloj del servidor; solo lo cambian las pruebas y la simulación. */
   clock?: Clock;
+  /** Hora real en milisegundos desde 1970, para poner en hora a los equipos. Ídem. */
+  wallNow?: () => number;
   /** Latencias de cada turno (para registrarlas). */
   onMetrics?: (metrics: TurnMetrics, session: DeviceSession) => void;
   /**
@@ -181,6 +185,8 @@ type SocketSession = {
   carryText: string;
   /** El token se está verificando (el registro de dispositivos es asíncrono). */
   authenticating?: boolean;
+  /** Entró con un token del registro: si se borra ahí, se lo desconecta. */
+  ownToken?: boolean;
   /** Entró con el token propio de un dispositivo registrado (puede aprobar con el botón). */
   registered?: boolean;
   /** Lo último que se le avisó de la cola, para mandar solo cambios. */
@@ -202,7 +208,7 @@ type SocketSession = {
   /** Lo último que se le mandó de recordatorios, para mandar solo cambios. */
   remindersKey?: string;
   /** Corta la conexión si no se autentica a tiempo. */
-  authTimer?: ReturnType<typeof setTimeout> | undefined;
+  authTimer?: unknown;
 };
 
 export class VoiceServer {
@@ -210,7 +216,7 @@ export class VoiceServer {
   private sessions = new Map<WebSocket, SocketSession>();
   private config: VoiceServerConfig;
   private readonly sttLimit: Semaphore;
-  private heartbeat: ReturnType<typeof setInterval> | undefined;
+  private heartbeat: unknown;
   private readonly logger: Logger;
   private readonly clock: Clock;
 
@@ -238,8 +244,11 @@ export class VoiceServer {
 
     const heartbeatMs = this.config.heartbeatMs ?? VOICE_LIMITS.heartbeatMs;
     if (heartbeatMs > 0) {
-      this.heartbeat = setInterval(() => this.checkAlive(), heartbeatMs);
-      this.heartbeat.unref();
+      const beat = (): void => {
+        this.checkAlive();
+        this.heartbeat = this.clock.setTimeout(beat, heartbeatMs);
+      };
+      this.heartbeat = this.clock.setTimeout(beat, heartbeatMs);
     }
 
     this.wss.on('connection', (ws: WebSocket) => {
@@ -255,7 +264,7 @@ export class VoiceServer {
       wss.once('listening', resolve);
       wss.once('error', reject);
     }).catch((error: unknown) => {
-      clearInterval(this.heartbeat);
+      this.clock.clearTimeout(this.heartbeat);
       this.wss = null;
       throw error;
     });
@@ -288,7 +297,7 @@ export class VoiceServer {
       turnText: '',
       carryText: '',
       alive: true,
-      authTimer: setTimeout(() => {
+      authTimer: this.clock.setTimeout(() => {
         const entry = this.sessions.get(ws);
         if (entry && !entry.session.authenticated) {
           this.send(ws, { type: 'auth_error', reason: 'No se autenticó a tiempo' });
@@ -409,9 +418,10 @@ export class VoiceServer {
     }
 
     const { session } = entry;
-    clearTimeout(entry.authTimer);
+    this.clock.clearTimeout(entry.authTimer);
     entry.authTimer = undefined;
     session.authenticated = true;
+    entry.ownToken = registered !== undefined;
     session.client = dashboard ? 'dashboard' : 'device';
     session.deviceId = dashboard ? 'dashboard' : (registered?.id ?? String(msg.deviceId ?? '').slice(0, 64));
     session.protocol =
@@ -454,6 +464,28 @@ export class VoiceServer {
     }
   }
 
+  /**
+   * Desconecta a los dispositivos que se borraron en Ajustes: el token se revisa al
+   * conectarse, y sin esto un equipo borrado seguiría conversando hasta reiniciarse.
+   * Si el registro no se puede leer no se echa a nadie; se reintenta en la próxima vuelta.
+   */
+  async dropRevoked(): Promise<void> {
+    const { isDeviceActive } = this.config;
+    if (!isDeviceActive) return;
+    for (const entry of [...this.sessions.values()]) {
+      if (!entry.ownToken) continue;
+      try {
+        if (await isDeviceActive(entry.session.deviceId)) continue;
+      } catch (error) {
+        this.logger.error('device registry failed', { error });
+        return;
+      }
+      this.send(entry.ws, { type: 'auth_error', reason: 'El dispositivo se borró' });
+      this.endSession(entry.ws);
+      entry.ws.close(4001, 'auth_failed');
+    }
+  }
+
   /** Manda una orden al equipo y espera su `device_result`. */
   private deviceCommand(
     entry: SocketSession,
@@ -470,11 +502,11 @@ export class VoiceServer {
     const timeoutMs = this.config.deviceCommandTimeoutMs ?? 3000;
     return new Promise((resolve, reject) => {
       const done = (): void => {
-        clearTimeout(timer);
+        this.clock.clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);
         commands.delete(id);
       };
-      const timer = setTimeout(() => {
+      const timer = this.clock.setTimeout(() => {
         done();
         reject(new Error('El equipo no respondió a tiempo.'));
       }, timeoutMs);
@@ -528,7 +560,7 @@ export class VoiceServer {
       return;
     }
     const key = items.map((i) => `${i.id}|${i.text}`).join('\n');
-    const nowSeconds = Math.floor(Date.now() / 1000);
+    const nowSeconds = Math.floor((this.config.wallNow ?? Date.now)() / 1000);
     for (const entry of targets) {
       if (!this.sessions.has(entry.ws) || entry.remindersKey === key) continue;
       entry.remindersKey = key;
@@ -1015,7 +1047,7 @@ export class VoiceServer {
   private endSession(ws: WebSocket): void {
     const entry = this.sessions.get(ws);
     if (!entry) return;
-    clearTimeout(entry.authTimer);
+    this.clock.clearTimeout(entry.authTimer);
     this.cancelTurn(entry);
     this.dropUtterance(entry);
     this.sessions.delete(ws);
@@ -1111,7 +1143,7 @@ export class VoiceServer {
 
   async stop(): Promise<void> {
     if (!this.wss) return;
-    clearInterval(this.heartbeat);
+    this.clock.clearTimeout(this.heartbeat);
     this.heartbeat = undefined;
     for (const ws of [...this.sessions.keys()]) {
       this.endSession(ws);

@@ -445,7 +445,7 @@ static void boot(fd_t *d)
     d->wall_base_s = -d->ms / 1000;
     d->ev_first = d->ev_count = 0;
     d->next_tick_ms = d->ms;
-    d->next_mic_ms = d->ms;
+    d->next_mic_ms = d->ms + FD_MIC_FRAME * 1000 / SP_MIC_SAMPLE_RATE;
     d->mic_len = d->txq_len = 0;
     d->streaming = false;
     d->last_speech_us = 0;
@@ -472,6 +472,7 @@ void fd_init(fd_t *d, const fd_config_t *cfg, const fd_hooks_t *hooks)
     memset(d, 0, sizeof *d);
     d->cfg = *cfg;
     d->on = *hooks;
+    d->ms = cfg->start_ms;
     d->link = true;
     d->nvs_volume = 70;
     d->nvs_brightness = 100;
@@ -494,6 +495,7 @@ void fd_free(fd_t *d)
 void fd_reboot(fd_t *d)
 {
     boot(d);
+    if (d->on.ui) d->on.ui(d->on.ctx);
 }
 
 void fd_wake(fd_t *d)
