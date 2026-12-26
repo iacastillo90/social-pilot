@@ -94,7 +94,7 @@ HEALTHCHECK --interval=15s --timeout=3s --start-period=5s \
   CMD wget -qO- http://127.0.0.1:8787/api/ready || exit 1
 CMD ["node", "packages/api/dist/main.js"]
 
-FROM nginx:1.29-alpine AS web
+FROM nginx:1.31-alpine AS web
 # Nombres con los que se entra al dashboard (separados por espacios). Otro Host recibe 444.
 ENV DASHBOARD_HOSTNAMES="localhost 127.0.0.1"
 RUN rm -f /etc/nginx/conf.d/default.conf
