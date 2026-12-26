@@ -127,6 +127,8 @@ function hostName(host: string): string {
 export const VOICE_TOKEN_FILE = "voice.token";
 /** `sub` de los pases que firma la API para que el dashboard abra el WebSocket de voz. */
 export const VOICE_TICKET_SUBJECT = "voice-dashboard";
+/** Pase con el que la API pide al servidor de voz que transcriba una nota de voz. */
+export const TRANSCRIBE_TICKET_SUBJECT = "voice-transcribe";
 
 /** Pase de corta duración para entrar a un servicio sin entregar su token permanente. */
 export type AccessTicket = { sub: string; exp: number };

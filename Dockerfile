@@ -130,7 +130,7 @@ ENV NODE_ENV=production \
     SOCIAL_PILOT_STORAGE_DIR=/data
 WORKDIR /app
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl libgomp1 libstdc++6 \
+ && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg libgomp1 libstdc++6 \
  && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /opt/piper/models \
  && curl -fsSL -o /tmp/piper.tar.gz \

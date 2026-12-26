@@ -32,6 +32,7 @@ confirmalos en su consola antes de pedirlos.
 | `TIKTOK_ACCESS_TOKEN` (y `TIKTOK_REFRESH_TOKEN`, `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`) | Publicar videos (Direct Post) | App en TikTok for Developers | Publicar video; sin auditoría de TikTok solo privado (`TIKTOK_PRIVACY=SELF_ONLY`) | Un video aprobado que queda privado |
 | `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN` | Mensajes por la Cloud API oficial | Cuenta de WhatsApp Business en Meta | Mandar mensajes del número | Un mensaje a tu propio número. Fuera de 24 h exige plantilla y cobra |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_IDS`, `TELEGRAM_ALLOWED_USER_IDS` | Conversar y aprobar por Telegram | @BotFather; los ids, de tu chat con el bot | Ninguno aparte del token | Escribile al bot desde tu cuenta |
+| `VOICE_TRANSCRIBE_URL` (con el perfil voice) | Entender notas de voz de Telegram | No es una credencial: `http://voice:8790/transcribe`. Usa el mismo secreto que la voz (`VOICE_AUTH_TOKEN` o `voice.token`) | Ninguno | Mandale una nota de voz corta al bot: contesta «Escuché: …» |
 | `BRAVE_SEARCH_API_KEY` o `WEB_SEARCH_URL` | Búsqueda web del asistente | Brave Search API, o tu SearxNG | Solo búsqueda | Preguntale algo que necesite buscar |
 | `MINIO_*` | Guardar imágenes y videos en MinIO (opcional) | Tu servidor MinIO | Un bucket propio | Subí una imagen desde el panel |
 

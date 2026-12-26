@@ -6,9 +6,9 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RespondInput } from "@social-pilot/assistant";
-import { ActionService, createApprovalsStore, createAuditLog, FileQuotaStore } from "@social-pilot/core";
+import { ActionService, createApprovalsStore, createAuditLog, FileQuotaStore, TRANSCRIBE_TICKET_SUBJECT, verifyAccessTicket } from "@social-pilot/core";
 
-import { createTelegramAccessStore, createTelegramBot, decodeWithFfmpeg, VOICE_SAMPLE_RATE } from "@social-pilot/api";
+import { createTelegramAccessStore, createTelegramBot, decodeWithFfmpeg, localVoiceTranscriber, remoteVoiceTranscriber, VOICE_SAMPLE_RATE } from "@social-pilot/api";
 
 /** Bot API falsa con getFile y descarga de archivos: nunca sale a internet. */
 function fakeTelegram(filePath = "voice/file_1.oga") {
@@ -56,7 +56,7 @@ describe("notas de voz por Telegram", () => {
         conversations: { get: async () => null },
         access: createTelegramAccessStore({ storageDir: dir }),
         ready: async () => true,
-        ...(voice ? { voice } : {}),
+        ...(voice ? { voice: localVoiceTranscriber(voice.transcribe, voice.decode) } : {}),
       },
     });
   }
@@ -119,6 +119,27 @@ describe("notas de voz por Telegram", () => {
     expect(transcribe).not.toHaveBeenCalled();
     expect(logs.join("\n")).toContain("ruta de archivo inválida");
     expect(logs.join("\n")).not.toContain("123:abc");
+  });
+});
+
+describe("transcripción en el servidor de voz", () => {
+  it("manda la nota con un pase corto, nunca el secreto, y devuelve el texto", async () => {
+    let seen: { auth: string; body: Buffer } | undefined;
+    const fetchFn = (async (_url: string | URL | Request, init?: RequestInit) => {
+      seen = { auth: String((init?.headers as Record<string, string>).Authorization), body: Buffer.from(init?.body as Uint8Array) };
+      return new Response(JSON.stringify({ text: "hola" }), { status: 200 });
+    }) as typeof fetch;
+    const t = remoteVoiceTranscriber({ url: "http://voice.test/transcribe", secret: async () => "secreto-compartido", fetchFn });
+    expect(await t.transcribeNote(Buffer.from("OggS"))).toBe("hola");
+    expect(seen?.body.toString()).toBe("OggS");
+    expect(seen?.auth).not.toContain("secreto-compartido");
+    expect(verifyAccessTicket("secreto-compartido", seen?.auth.replace("Bearer ", ""))?.sub).toBe(TRANSCRIBE_TICKET_SUBJECT);
+  });
+
+  it("un error del servidor de voz se dice sin detalles", async () => {
+    const fetchFn = (async () => new Response("boom", { status: 500 })) as unknown as typeof fetch;
+    const t = remoteVoiceTranscriber({ url: "http://voice.test/transcribe", secret: async () => "s", fetchFn });
+    await expect(t.transcribeNote(Buffer.from("x"))).rejects.toThrow(/no pudo transcribir/);
   });
 });
 
