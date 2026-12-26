@@ -75,6 +75,8 @@ export function routineRoutes(ctx: ApiContext): Route {
       return true;
     }
     if (method === "POST" && verb === "run" && parts.length === 4) {
+      // Exige JSON: un formulario de otra página no puede dispararla (CSRF sin preflight).
+      await readJson(req);
       send(res, 202, { run: await engine.runNow(id) });
       return true;
     }
