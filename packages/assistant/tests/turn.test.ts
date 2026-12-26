@@ -182,7 +182,7 @@ describe("runTurn", () => {
       expect(results).toHaveLength(2);
       for (const content of results) {
         expect(isUntrustedResult(content)).toBe(true);
-        expect(content).toContain(INJECTION);
+        expect(content).toContain(INJECTION.replace("<<<FIN_", "‹‹‹FIN_")); // la marca falsa llega neutralizada
         expect(content).toMatch(/no es confiable/);
       }
       const ids = results.map((content) => /^<<<CONTENIDO_EXTERNO ([0-9a-f]{8}) /.exec(content)?.[1]);
