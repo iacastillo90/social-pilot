@@ -61,6 +61,14 @@ export function mediaHint(network: PostNetwork): string | undefined {
   return undefined;
 }
 
+/** Lo que se ejecutó pero la red todavía no confirmó como publicado (TikTok). */
+export function deliveryLabel(action: Pick<Action, "status" | "delivery">): readonly [string, "info" | "warn"] | undefined {
+  if (action.status !== "executed") return undefined;
+  if (action.delivery?.state === "processing") return ["TikTok la está procesando", "info"];
+  if (action.delivery?.state === "unknown") return ["TikTok no confirmó", "warn"];
+  return undefined;
+}
+
 /** Cómo se lee cada cupo diario. */
 export const QUOTA_LABEL: Record<string, string> = {
   publish_post: "Publicaciones en LinkedIn",

@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { humanError } from "../src/api";
+import { deliveryLabel } from "../src/networks";
+import { publishedUrl } from "../src/views";
+import type { Action } from "../src/api";
 import { formatDay, formatWhen, isExpiringSoon, personName, scheduleSuggestions, timeLeft, toLocalInput } from "../src/format";
 
 describe("humanError", () => {
@@ -64,5 +67,21 @@ describe("scheduling helpers", () => {
     expect(formatWhen(new Date(2026, 11, 9, 18, 0).toISOString(), now)).toMatch(/^hoy a las/);
     expect(formatWhen(new Date(2026, 11, 10, 9, 0).toISOString(), now)).toMatch(/^mañana a las/);
     expect(toLocalInput(new Date(2026, 0, 5, 7, 3))).toBe("2026-01-05T07:03");
+  });
+});
+
+describe("lo publicado", () => {
+  it("un video de TikTok no figura como publicado hasta que TikTok lo confirma", () => {
+    expect(deliveryLabel({ status: "executed", delivery: { state: "processing" } })?.[0]).toBe("TikTok la está procesando");
+    expect(deliveryLabel({ status: "executed", delivery: { state: "unknown" } })?.[0]).toBe("TikTok no confirmó");
+    expect(deliveryLabel({ status: "executed", delivery: { state: "published" } })).toBeUndefined();
+    expect(deliveryLabel({ status: "failed", delivery: { state: "rejected" } })).toBeUndefined();
+    expect(deliveryLabel({ status: "executed" })).toBeUndefined();
+  });
+
+  it("enlaza el mensaje del canal de Telegram y nada fuera de las redes conocidas", () => {
+    const action = (url: string) => ({ type: "publish_post", payload: { network: "telegram" }, network: "telegram", result: { url } }) as unknown as Action;
+    expect(publishedUrl(action("https://t.me/micanal/7"))).toBe("https://t.me/micanal/7");
+    expect(publishedUrl(action("https://t.me.example.com/7"))).toBeUndefined();
   });
 });

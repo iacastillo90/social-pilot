@@ -40,8 +40,11 @@ export function describeOutcome(action: PendingAction): ActionOutcome | null {
   const where = connector
     ? ((action.payload as { connectorName?: string }).connectorName ?? "el conector")
     : NETWORK_NAMES[networkOf(action)];
-  if (action.status === "executed" && !connector && networkOf(action) === "tiktok") {
+  if (action.status === "executed" && !connector && networkOf(action) === "tiktok" && action.delivery?.state !== "published") {
     // El adaptador termina al subir el archivo: TikTok lo procesa después y puede rechazarlo.
+    if (action.delivery?.state === "unknown") {
+      return { status: "executed", text: "El video se subió a TikTok, pero TikTok no confirmó si lo publicó. Revísalo en la app." };
+    }
     return { status: "executed", text: "Listo: el video se subió a TikTok, que todavía tiene que procesarlo." };
   }
   if (action.status === "executed") return { status: "executed", text: connector ? `Listo: se ejecutó en ${where}.` : `Listo: se publicó en ${where}.` };

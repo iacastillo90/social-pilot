@@ -220,6 +220,31 @@ describe("publicadores de otras redes", () => {
     expect(expiry - Date.now()).toBeGreaterThan(364 * 86_400_000);
   });
 
+  it("TikTok cuenta en qué quedó el video, renovando el token si venció", async () => {
+    await credentials.updateNetwork("tiktok", { accessToken: "old", refreshToken: "refresh-1", clientKey: "key", clientSecret: "secret" });
+    let data: Record<string, unknown> = {};
+    const { fn, calls } = fakeFetch([
+      [/\/v2\/oauth\/token\/$/, () => json({ access_token: "new" })],
+      [
+        /\/v2\/post\/publish\/status\/fetch\/$/,
+        (call) => (call.headers.authorization === "Bearer new" ? json({ data, error: { code: "ok" } }) : json({ error: { code: "access_token_invalid" } }, 401)),
+      ],
+    ]);
+    const tiktok = await createNetworkPublisherResolver({ credentials, env: {}, fetchFn: fn, baseUrls: { tiktok: "https://tiktok.test" } })("tiktok");
+    const check = (next: Record<string, unknown>) => {
+      data = next;
+      return tiktok!.checkDelivery!("pub-1");
+    };
+    await expect(check({ status: "PROCESSING_UPLOAD" })).resolves.toEqual({ state: "processing" });
+    expect(JSON.parse(calls.at(-1)?.body as string)).toEqual({ publish_id: "pub-1" });
+    await expect(check({ status: "PUBLISH_COMPLETE" })).resolves.toEqual({ state: "published" });
+    await expect(check({ status: "FAILED", fail_reason: "file_format_check_failed" })).resolves.toEqual({
+      state: "rejected",
+      reason: "TikTok no acepta el formato del video",
+    });
+    await expect(check({ status: "FAILED", fail_reason: "algo_nuevo" })).resolves.toEqual({ state: "rejected", reason: "TikTok rechazó el video (algo_nuevo)" });
+  });
+
   it("WhatsApp manda texto por la Cloud API y muestra el error sin el token", async () => {
     const { fn, calls } = fakeFetch([
       [/\/555\/messages$/, (call) =>

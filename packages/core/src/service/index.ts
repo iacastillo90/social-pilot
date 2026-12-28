@@ -135,6 +135,21 @@ export interface PostPublisher {
  */
 export interface NetworkPublisher {
   publish(payload: StoredPostPayload | MessagePayload): Promise<{ externalId: string; url?: string }>;
+  /**
+   * Solo en redes que procesan el envío después de aceptarlo (TikTok): en qué quedó.
+   * Únicamente consulta; nunca vuelve a publicar.
+   */
+  checkDelivery?(externalId: string): Promise<DeliveryCheck>;
+}
+
+export type DeliveryCheck = { state: "processing" | "published" } | { state: "rejected"; reason: string };
+
+/** Pasado este tiempo sin una respuesta definitiva se deja de preguntar y queda sin confirmar. */
+export const DELIVERY_TIMEOUT_MS = 24 * 60 * 60 * 1000;
+
+/** Cuánto esperar entre consultas: seguido al principio y cada vez menos, hasta una por hora. */
+function deliveryWaitMs(ageMs: number): number {
+  return Math.min(Math.max(ageMs / 10, 20_000), 60 * 60 * 1000);
 }
 
 export type ActionServiceDeps = {
@@ -440,6 +455,47 @@ export class ActionService {
   }
 
   /**
+   * Pregunta a la red en qué quedaron los envíos que seguía procesando. Devuelve los
+   * que se resolvieron: publicados, rechazados (quedan fallidos) o sin confirmar tras
+   * `DELIVERY_TIMEOUT_MS`. El cupo no se devuelve: la red ya contó el envío.
+   */
+  async checkDeliveries(now = new Date()): Promise<{ settled: PendingAction[]; errors: { id: string; error: string }[] }> {
+    const settled: PendingAction[] = [];
+    const errors: { id: string; error: string }[] = [];
+    for (const action of await this.deps.approvalsStore.list("executed")) {
+      if (action.delivery?.state !== "processing") continue;
+      const since = Date.parse(action.executedAt ?? action.createdAt);
+      const age = now.getTime() - since;
+      const last = action.delivery.checkedAt ? Date.parse(action.delivery.checkedAt) : since;
+      if (now.getTime() - last < deliveryWaitMs(age)) continue;
+
+      let check: DeliveryCheck = { state: "processing" };
+      try {
+        const publisher = await this.publisherFor(networkOf(action));
+        const externalId = (action.result as { externalId?: string } | null | undefined)?.externalId;
+        if (publisher && "publish" in publisher && publisher.checkDelivery && externalId) check = await publisher.checkDelivery(externalId);
+      } catch (error) {
+        // No saber todavía no es un rechazo: se vuelve a preguntar más tarde.
+        errors.push({ id: action.id, error: error instanceof Error ? error.message : String(error) });
+      }
+      try {
+        if (check.state === "rejected") {
+          const failed = await this.deps.approvalsStore.recordDelivery(action.id, "rejected", check.reason);
+          await this.audit(failed, "error", check.reason);
+          settled.push(failed);
+        } else if (check.state === "processing" && age < DELIVERY_TIMEOUT_MS) {
+          await this.deps.approvalsStore.recordDelivery(action.id, "processing");
+        } else {
+          settled.push(await this.deps.approvalsStore.recordDelivery(action.id, check.state === "published" ? "published" : "unknown"));
+        }
+      } catch (error) {
+        errors.push({ id: action.id, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return { settled, errors };
+  }
+
+  /**
    * Cierra como fallidas las publicaciones que quedaron a medias por una caída y
    * lo deja en la auditoría. No reintenta: el humano revisa la red y decide.
    */
@@ -555,7 +611,7 @@ export class ActionService {
       throw error instanceof PublishError ? error : new PublishError(message, { cause: error });
     }
 
-    const executed = await this.deps.approvalsStore.completeExecution(id, result);
+    const executed = await this.deps.approvalsStore.completeExecution(id, result, { processing: "publish" in publisher && Boolean(publisher.checkDelivery) });
     const ref = "postUrn" in result ? result.postUrn : `${network}:${result.externalId}`;
     await this.audit(executed, "executed", `Published ${ref} via ${source}`);
     return executed;

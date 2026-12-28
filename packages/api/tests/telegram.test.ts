@@ -188,6 +188,19 @@ describe("aprobaciones por Telegram", () => {
     expect(await service.listExecuteRequests()).toEqual([]);
   });
 
+  it("si TikTok rechaza después un video ya subido, el mismo bot lo cuenta", async () => {
+    facebook = { publish: async () => ({ externalId: "pub-1" }), checkDelivery: async () => ({ state: "rejected", reason: "TikTok marcó la publicación como riesgosa" }) };
+    const action = await service.draftPost({ text: "Hola", visibility: "PUBLIC", network: "tiktok", videoMediaId: "vid" });
+    const b = bot();
+    await service.approve(action.id, { by: "Iván (Telegram)", execute: { channel: "telegram", ref: "555" } });
+    await service.executeRequested(action.id);
+    expect(await b.reportOutcomes()).toBe(1);
+    await service.checkDeliveries(new Date(Date.now() + 60_000));
+    expect(await b.reportOutcomes()).toBe(1);
+    expect(await b.reportOutcomes()).toBe(0);
+    expect(texts("sendMessage").at(-1)).toMatch(/^No se publicó en TikTok: TikTok marcó la publicación como riesgosa\./);
+  });
+
   it("si Telegram falla al avisar, el resultado se cuenta en la vuelta siguiente", async () => {
     facebook = { publish: async () => ({ externalId: "9" }) };
     const action = await service.draftPost({ text: "Hola", visibility: "PUBLIC", network: "facebook" });
