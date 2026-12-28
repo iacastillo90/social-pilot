@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { bearerToken, createLogger, isHostAllowed, isOriginAllowed, safeTokenEqual, type Logger } from "@social-pilot/core";
 
@@ -17,6 +18,8 @@ export type StartMcpHttpServerOptions = {
   allowedOrigins?: readonly string[];
   /** Registro en JSON; por defecto uno con servicio "mcp-http". */
   logger?: Logger | undefined;
+  /** Arma el servidor de cada request; por defecto, el de Social Pilot con `deps`. */
+  createServer?: (() => McpServer) | undefined;
 };
 
 /** Ruta sin autenticación para el healthcheck del contenedor. */
@@ -100,7 +103,7 @@ export async function startMcpHttpServer(
       return;
     }
 
-    const server = createMcpServer(deps);
+    const server = options.createServer?.() ?? createMcpServer(deps);
     // Sin sessionIdGenerator el transport queda en modo stateless (sin sesiones).
     const transport = new StreamableHTTPServerTransport();
 

@@ -56,6 +56,11 @@ Home Assistant que vea solo lo necesario. Prender y apagar luces se puede permit
 alarmas, portones, válvulas y sirenas van siempre a la cola de aprobación. Cómo probarlo: "Probar" en el conector,
 pedir que prenda una luz y que abra la puerta: lo segundo tiene que quedar en la cola.
 
+## Archivos del computador
+
+El servidor de archivos genera su contraseña la primera vez (`files.token` en `~/.social-pilot-files`) y se carga como
+token del conector. Pasos y variables `FILES_*` en [`ARCHIVOS.md`](ARCHIVOS.md).
+
 ## Calendarios por CalDAV
 
 | Variables | Para qué | Dónde se obtiene | Permisos mínimos | Cómo probarla |
