@@ -330,6 +330,10 @@ voz. Nunca ve el token de los dispositivos.
   vuelve a revisar que el conector siga encendido y la herramienta no se haya prohibido. Un servidor caído no
   deja al asistente sin sus herramientas propias. Los servidores que solo hablan por stdio se conectan con un
   puente HTTP en su propio contenedor (ver `docs/DEPLOY.md`); el panel no lanza procesos.
+- **Servidor de archivos** (`packages/mcp-server/src/files`, `files-main.ts`): MCP por Streamable HTTP que corre en el
+  computador de la persona y se agrega como conector. Lectura (`readOnlyHint`): `files_list`, `files_search`,
+  `file_read`, `trash_list`. Con aprobación: `file_create` (nunca pisa), `file_edit` (fragmento exacto y único),
+  `file_delete` (a la papelera) y `trash_restore`. Límites y uso en `docs/ARCHIVOS.md`.
 - **Herramientas en proceso**: la API usa las mismas herramientas del servidor MCP sin red
   (`createInProcessToolProvider`, cliente y servidor MCP unidos en memoria), con los mismos almacenes. Las
   anotaciones MCP (`readOnlyHint`, `destructiveHint`) alimentan la política.

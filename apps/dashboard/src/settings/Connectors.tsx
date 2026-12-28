@@ -34,6 +34,10 @@ export function ConnectorsTab({ toast }: { toast: (t: string) => void }) {
           Servidores MCP que suman herramientas al asistente. Lo que solo lee lo usa directo; lo que crea, envía o borra queda en Hoy esperando tu
           aprobación.
         </p>
+        <p className="muted">
+          Para que use archivos de tu computador, ejecuta ahí <code>corepack pnpm start:files</code> con la carpeta que elijas y agrégalo acá. Los pasos
+          están en docs/ARCHIVOS.md.
+        </p>
       </div>
       <ErrorNote error={error} onRetry={reload} />
       <AddConnector

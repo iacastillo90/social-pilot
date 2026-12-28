@@ -71,6 +71,33 @@ jobs:
           path: sim/out/inbox
           if-no-files-found: warn
 
+  files-windows:
+    name: Servidor de archivos en Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Ningún paso hace push: el token no queda guardado en .git/config.
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm vitest run packages/mcp-server/tests/files.test.ts
+      - name: Arranca con una carpeta con espacios en el nombre
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/mis archivos"
+          corepack pnpm start:files "$(cygpath -w "$RUNNER_TEMP/mis archivos")" > files.log 2>&1 &
+          for _ in $(seq 60); do
+            if curl -sf http://127.0.0.1:8791/healthz; then cat files.log; exit 0; fi
+            sleep 1
+          done
+          cat files.log
+          exit 1
+
   sim:
     name: Equipo simulado
     runs-on: ubuntu-latest
