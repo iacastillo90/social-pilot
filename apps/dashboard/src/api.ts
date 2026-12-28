@@ -63,6 +63,8 @@ export type ConnectorStatus = {
   name: string;
   url: string;
   enabled: boolean;
+  /** Solo herramientas de lectura: las que escriben quedan prohibidas. */
+  readOnly?: boolean;
   /** ok: respondió; error: no se pudo conectar; off: apagado. */
   state: "ok" | "error" | "off";
   error?: string;
@@ -448,13 +450,13 @@ export const api = {
       request<ConnectorStatus>("/connectors", { method: "POST", body: JSON.stringify(input) }),
     update: (
       id: string,
-      patch: { name?: string; url?: string; enabled?: boolean; tools?: Record<string, ConnectorDecision>; token?: string | null },
+      patch: { name?: string; url?: string; enabled?: boolean; readOnly?: boolean; tools?: Record<string, ConnectorDecision>; token?: string | null },
     ) => request<ConnectorStatus>(`/connectors/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
     remove: (id: string) => request<{ deleted: string }>(`/connectors/${encodeURIComponent(id)}`, { method: "DELETE" }),
     test: (id: string) => request<ConnectorStatus>(`/connectors/${encodeURIComponent(id)}/test`, { method: "POST", body: "{}" }),
   },
   routines: {
-    list: () => request<{ routines: Routine[]; errors: { file: string; error: string }[]; template: string }>("/routines"),
+    list: () => request<{ routines: Routine[]; errors: { file: string; error: string }[]; template: string; templates?: { morning: string; inbox: string } }>("/routines"),
     create: (yaml: string) => request<Routine>("/routines", { method: "POST", body: JSON.stringify({ yaml }) }),
     update: (id: string, yaml: string) => request<Routine>(`/routines/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ yaml }) }),
     setEnabled: (id: string, enabled: boolean) =>

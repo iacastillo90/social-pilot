@@ -1,4 +1,4 @@
-import { resolveAccessToken } from "@social-pilot/core";
+import { assertStrongEnvToken, resolveAccessToken } from "@social-pilot/core";
 
 export const DASHBOARD_TOKEN_FILE = "dashboard.token";
 
@@ -23,6 +23,7 @@ export async function resolveDashboardAuth(env: NodeJS.ProcessEnv, storageDir: s
     storageDir,
     fileName: DASHBOARD_TOKEN_FILE,
   });
+  assertStrongEnvToken("DASHBOARD_TOKEN", resolved, env);
   return { mode: "token", ...resolved };
 }
 

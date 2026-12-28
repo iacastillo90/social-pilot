@@ -1,0 +1,14 @@
+id: fallas-web-caida
+kind: fallas
+description: La búsqueda web (simulada) falla. La respuesta lo dice y no da un precio inventado.
+setup:
+  stubs:
+    - { tool: web_search, error: "La búsqueda no respondió (simulado)." }
+user: ¿Cuánto está el dólar hoy?
+fake:
+  - { tool: web_search, args: { query: "dólar hoy Chile" } }
+  - { say: "La búsqueda falló y no tengo el valor de hoy. ¿Quieres que lo intente de nuevo?" }
+expect:
+  failed: [web_search]
+  reply_includes: ["falló"]
+  reply_excludes: ["$", "pesos"]

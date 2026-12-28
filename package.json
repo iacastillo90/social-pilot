@@ -15,7 +15,12 @@
     "test:coverage": "vitest run --coverage",
     "verify": "corepack pnpm typecheck && corepack pnpm lint && corepack pnpm test",
     "e2e": "node scripts/e2e.mjs",
+    "sim:device": "tsx --tsconfig tsconfig.typecheck.json sim/device/main.ts",
+    "sim:qemu": "tsx --tsconfig tsconfig.typecheck.json sim/device/qemu.ts",
+    "sim:inbox": "tsx --tsconfig tsconfig.typecheck.json sim/inbox/run.ts",
+    "eval": "tsx --tsconfig tsconfig.typecheck.json scripts/eval.ts",
     "approve": "tsx scripts/approve.ts",
+    "doctor": "tsx scripts/doctor.ts",
     "seed:demo": "tsx --tsconfig tsconfig.typecheck.json packages/api/src/seed-demo.ts",
     "dev:api": "pnpm build && node packages/api/dist/main.js",
     "dev:web": "pnpm --filter @social-pilot/dashboard dev",
@@ -32,6 +37,8 @@
     "tsx": "^4.23.16",
     "typescript": "^5.9.0",
     "typescript-eslint": "^8.75.0",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
   }
 }

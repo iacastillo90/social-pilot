@@ -1,4 +1,13 @@
-import { parseList, resolveAccessToken, VOICE_TICKET_SUBJECT, VOICE_TOKEN_FILE, type Logger } from '@social-pilot/core';
+import {
+  assertStrongEnvToken,
+  parseList,
+  resolveAccessToken,
+  TRANSCRIBE_TICKET_SUBJECT,
+  verifyAccessTicket,
+  VOICE_TICKET_SUBJECT,
+  VOICE_TOKEN_FILE,
+  type Logger,
+} from '@social-pilot/core';
 
 import { DEFAULT_PLAYBACK_LEAD_MS } from './playback.js';
 import { SileroModel } from './silero.js';
@@ -129,6 +138,9 @@ export async function resolveVoiceServerSecrets(
   const mcp = isOff(env.MCP_HTTP_AUTH)
     ? undefined
     : await resolveAccessToken({ envValue: env.MCP_HTTP_TOKEN, storageDir, fileName: MCP_HTTP_TOKEN_FILE });
+  // Igual que DASHBOARD_TOKEN y MCP_HTTP_TOKEN en sus servicios: en producción, nada corto.
+  if (device) assertStrongEnvToken('VOICE_AUTH_TOKEN', device, env);
+  if (mcp) assertStrongEnvToken('MCP_HTTP_TOKEN', mcp, env);
 
   const describe = (label: string, token: typeof device, envName: string): string => {
     if (!token) return `${label}: auth DESACTIVADA`;
@@ -140,4 +152,18 @@ export async function resolveVoiceServerSecrets(
     mcpAuthToken: mcp?.token,
     description: `${describe('dispositivo', device, 'VOICE_AUTH_TOKEN')} · ${describe('MCP', mcp, 'MCP_HTTP_TOKEN')}`,
   };
+}
+
+/**
+ * Verificador de pases para un solo uso: el dashboard abre la voz con
+ * `voice-dashboard` y la API transcribe notas con `voice-transcribe`. Los dos
+ * salen del mismo secreto, así que además de la firma y el vencimiento hay que
+ * mirar `sub`: un pase de transcripción no abre una sesión de voz, ni al revés.
+ */
+export function ticketVerifier(
+  secret: string,
+  subject: typeof VOICE_TICKET_SUBJECT | typeof TRANSCRIBE_TICKET_SUBJECT,
+  now: () => number = Date.now,
+): (ticket: string) => boolean {
+  return (ticket) => verifyAccessTicket(secret, ticket, now())?.sub === subject;
 }

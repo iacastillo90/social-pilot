@@ -30,6 +30,22 @@ export class UncertainResultError extends PublishError {
   override name = "UncertainResultError";
 }
 
+/**
+ * El pedido seguro que no salió (por ejemplo, la conexión se rechazó antes de
+ * mandar nada). Con `retryable`, la falla es pasajera y se puede volver a intentar
+ * sin riesgo de duplicar; sin él (credenciales malas, destinatario inválido) no.
+ */
+export class NotSentError extends PublishError {
+  override name = "NotSentError";
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+  }
+}
+
 export class ActionNotFoundError extends NotFoundError {
   override name = "ActionNotFoundError";
   constructor(id: string) {

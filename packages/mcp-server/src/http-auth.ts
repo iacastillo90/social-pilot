@@ -1,4 +1,4 @@
-import { resolveAccessToken } from "@social-pilot/core";
+import { assertStrongEnvToken, resolveAccessToken } from "@social-pilot/core";
 
 export const MCP_HTTP_TOKEN_FILE = "mcp-http.token";
 
@@ -19,6 +19,7 @@ export async function resolveMcpHttpAuth(env: NodeJS.ProcessEnv, storageDir: str
     return { token: undefined, description: "auth DESACTIVADA (MCP_HTTP_AUTH=off)" };
   }
   const resolved = await resolveAccessToken({ envValue: env.MCP_HTTP_TOKEN, storageDir, fileName: MCP_HTTP_TOKEN_FILE });
+  assertStrongEnvToken("MCP_HTTP_TOKEN", resolved, env);
   const description =
     resolved.source === "env" ? "auth token (MCP_HTTP_TOKEN)" : `auth token en ${resolved.filePath ?? MCP_HTTP_TOKEN_FILE}`;
   return { token: resolved.token, description };

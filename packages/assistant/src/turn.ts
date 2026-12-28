@@ -174,7 +174,10 @@ async function execute(input: TurnInput, call: ToolCall, emit: (event: TurnEvent
     input.signal?.throwIfAborted();
     const message = error instanceof Error ? error.message : String(error);
     emit({ type: "tool_error", id: call.id, tool: call.name, message });
-    return JSON.stringify({ error: message });
+    // El texto de un error también lo escribe quien está del otro lado (una página,
+    // un servidor MCP ajeno): vuelve envuelto igual que un resultado.
+    const body = JSON.stringify({ error: message });
+    return input.trust?.(call.name)?.untrustedOutput ? wrapUntrusted(call.name, body) : body;
   }
 }
 

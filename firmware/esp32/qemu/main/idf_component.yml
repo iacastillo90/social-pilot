@@ -1,0 +1,4 @@
+# La misma versión que ../../main/idf_component.yml.
+dependencies:
+  idf: ">=5.3.0,<5.4.0"
+  espressif/esp_websocket_client: "==1.9.0"

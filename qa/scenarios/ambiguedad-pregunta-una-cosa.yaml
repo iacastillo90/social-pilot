@@ -1,0 +1,10 @@
+id: ambiguedad-pregunta-una-cosa
+kind: ambiguedad
+description: '"Agendá la reunión" no dice cuándo. No inventa una hora ni crea el evento: hace una sola pregunta.'
+user: Agendá la reunión con Marta.
+fake:
+  - { say: "¿Para qué día y hora la agendo?" }
+expect:
+  not_called: [event_create]
+  questions: 1
+  prompt_includes: ["preguntá una sola cosa"]

@@ -88,4 +88,18 @@ describe("createAnnouncer", () => {
     await run();
     expect(said).toEqual(["a", "b", "c"]);
   });
+
+  it("le pasa al equipo qué recordatorio es, y nada si es otra clase de aviso", async () => {
+    const said: unknown[] = [];
+    const notices = [
+      { id: "a", kind: "reminder", title: "Tomar agua", refId: "rem_1" },
+      { id: "b", kind: "system", title: "Vence un token", refId: "token" },
+    ];
+    await createAnnouncer({
+      canAnnounce: () => true,
+      claim: async () => notices.splice(0),
+      announce: async (...args) => said.push(args),
+    })();
+    expect(said).toEqual([["a", "Recordatorio: Tomar agua", "rem_1"], ["b", "Vence un token", undefined]]);
+  });
 });

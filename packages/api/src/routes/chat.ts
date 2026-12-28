@@ -46,6 +46,7 @@ export function chatRoutes(ctx: ApiContext): Route {
 
     if (method === "POST" && url.pathname === "/api/voice/session") {
       if (!deps.voiceSessions) throw new HttpError(501, "La voz no está configurada en esta API.");
+      await readJson(req);
       send(res, 200, await deps.voiceSessions());
       return true;
     }

@@ -1,11 +1,8 @@
 #include "ui.h"
 
-#include <math.h>
-
 #include "display.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
-#include "face.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "led_strip.h"
@@ -19,111 +16,31 @@ static volatile int s_brightness = 100;
 static volatile bool s_bell;
 static uint8_t s_fb[SP_FACE_BYTES];
 
-#define LONG_PRESS_MS 1500
-#define TICK_MS 20
-
-typedef struct {
-    int gpio;
-    int held_ms;
-    bool long_sent;
-} button_t;
-
-static button_t s_buttons[3] = {
-    {CONFIG_SP_BTN_APPROVE, 0, false},
-    {CONFIG_SP_BTN_REJECT, 0, false},
-    {CONFIG_SP_BTN_SETUP, 0, false},
-};
-
-static void set_all(uint8_t r, uint8_t g, uint8_t b, float level)
-{
-    if (!s_strip) return;
-    const float k = level * CONFIG_SP_LED_BRIGHTNESS * s_brightness / (255.0f * 100.0f);
-    for (int i = 0; i < CONFIG_SP_LED_COUNT; i++) {
-        led_strip_set_pixel(s_strip, i, (uint32_t)(r * k), (uint32_t)(g * k), (uint32_t)(b * k));
-    }
-}
+static const int s_gpio[SP_BTN_COUNT] = {CONFIG_SP_BTN_APPROVE, CONFIG_SP_BTN_REJECT, CONFIG_SP_BTN_SETUP};
+static sp_button_state_t s_buttons[SP_BTN_COUNT];
 
 static void render(uint32_t t_ms)
 {
     if (!s_strip) return;
-    const float breath = 0.25f + 0.75f * (0.5f + 0.5f * sinf((float)t_ms / 600.0f));
-    switch (s_mode) {
-    case SP_UI_BOOT: set_all(255, 255, 255, 0.15f); break;
-    case SP_UI_SETUP: set_all(150, 0, 255, breath); break;
-    case SP_UI_OFFLINE: set_all(255, 0, 0, breath * 0.6f); break;
-    case SP_UI_IDLE: set_all(0, 40, 255, 0.06f); break;
-    case SP_UI_LISTENING: set_all(0, 255, 60, 1.0f); break;
-    case SP_UI_SPEAKING: set_all(0, 90, 255, breath); break;
-    case SP_UI_CONFIRM: set_all(255, 0, 160, ((t_ms / 400) % 2) ? 1.0f : 0.15f); break;
-    case SP_UI_ERROR: set_all(255, 0, 0, 1.0f); break;
-    case SP_UI_PENDING: set_all(255, 120, 0, ((t_ms / 700) % 2) ? 0.9f : 0.1f); break;
-    case SP_UI_REMINDER: set_all(255, 200, 0, ((t_ms / 250) % 4) < 2 ? 1.0f : 0.2f); break;
-    case SP_UI_THINKING: {
-        /* Un punto que gira (o respira si hay un solo LED). */
-        if (CONFIG_SP_LED_COUNT == 1) {
-            set_all(255, 140, 0, breath);
-        } else {
-            set_all(0, 0, 0, 0);
-            int head = (int)((t_ms / 80) % CONFIG_SP_LED_COUNT);
-            const float k = CONFIG_SP_LED_BRIGHTNESS * s_brightness / (255.0f * 100.0f);
-            led_strip_set_pixel(s_strip, head, (uint32_t)(255 * k), (uint32_t)(140 * k), 0);
-        }
-        break;
-    }
-    }
+    static sp_rgb_t leds[CONFIG_SP_LED_COUNT];
+    sp_leds_render(leds, CONFIG_SP_LED_COUNT, s_mode, t_ms, CONFIG_SP_LED_BRIGHTNESS, s_brightness);
+    for (int i = 0; i < CONFIG_SP_LED_COUNT; i++) led_strip_set_pixel(s_strip, i, leds[i].r, leds[i].g, leds[i].b);
     led_strip_refresh(s_strip);
-}
-
-static sp_face_t face_for(sp_ui_mode_t mode)
-{
-    switch (mode) {
-    case SP_UI_BOOT: return SP_FACE_SLEEP;
-    case SP_UI_SETUP: return SP_FACE_SETUP;
-    case SP_UI_OFFLINE: return SP_FACE_SLEEP;
-    case SP_UI_IDLE: return SP_FACE_IDLE;
-    case SP_UI_LISTENING: return SP_FACE_LISTENING;
-    case SP_UI_THINKING: return SP_FACE_THINKING;
-    case SP_UI_SPEAKING: return SP_FACE_SPEAKING;
-    case SP_UI_CONFIRM: return SP_FACE_CONFIRM;
-    case SP_UI_ERROR: return SP_FACE_ERROR;
-    case SP_UI_PENDING: return SP_FACE_PENDING;
-    case SP_UI_REMINDER: return SP_FACE_REMINDER;
-    }
-    return SP_FACE_IDLE;
 }
 
 static void render_face(uint32_t t_ms)
 {
     if (!sp_display_ready() || s_brightness == 0) return;
-    sp_face_render(s_fb, face_for(s_mode), t_ms, s_bell);
+    sp_face_render(s_fb, sp_face_for_mode(s_mode), t_ms, s_bell);
     sp_display_show(s_fb);
-}
-
-static bool pressed(const button_t *b)
-{
-    return gpio_get_level(b->gpio) == 0; /* activos en bajo, con pull-up */
 }
 
 static void poll_buttons(void)
 {
-    for (int i = 0; i < 3; i++) {
-        button_t *b = &s_buttons[i];
-        if (pressed(b)) {
-            b->held_ms += TICK_MS;
-            if (b->held_ms >= LONG_PRESS_MS && !b->long_sent) {
-                b->long_sent = true;
-                if (s_on_button && i == 0) s_on_button(SP_BTN_APPROVE_LONG);
-                if (s_on_button && i == 1) s_on_button(SP_BTN_REJECT_LONG);
-                if (s_on_button && i == 2) s_on_button(SP_BTN_SETUP_LONG);
-            }
-        } else {
-            if (b->held_ms >= 40 && !b->long_sent && s_on_button) {
-                if (i == 0) s_on_button(SP_BTN_APPROVE_SHORT);
-                if (i == 1) s_on_button(SP_BTN_REJECT_SHORT);
-            }
-            b->held_ms = 0;
-            b->long_sent = false;
-        }
+    for (int i = 0; i < SP_BTN_COUNT; i++) {
+        const bool pressed = gpio_get_level(s_gpio[i]) == 0; /* activos en bajo, con pull-up */
+        const sp_button_event_t event = sp_button_poll(&s_buttons[i], i, pressed);
+        if (event != SP_BTN_NONE && s_on_button) s_on_button(event);
     }
 }
 
@@ -135,17 +52,17 @@ static void ui_task(void *arg)
         poll_buttons();
         if ((t % 40) == 0) render(t); /* ~25 cuadros por segundo */
         if ((t % 100) == 0) render_face(t); /* 10 por segundo: el I2C tarda unos 25 ms por cuadro */
-        vTaskDelay(pdMS_TO_TICKS(TICK_MS));
-        t += TICK_MS;
+        vTaskDelay(pdMS_TO_TICKS(SP_BTN_TICK_MS));
+        t += SP_BTN_TICK_MS;
     }
 }
 
 esp_err_t sp_ui_init(sp_button_cb_t on_button)
 {
     s_on_button = on_button;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < SP_BTN_COUNT; i++) {
         gpio_config_t io = {
-            .pin_bit_mask = 1ULL << s_buttons[i].gpio,
+            .pin_bit_mask = 1ULL << s_gpio[i],
             .mode = GPIO_MODE_INPUT,
             .pull_up_en = GPIO_PULLUP_ENABLE,
             .pull_down_en = GPIO_PULLDOWN_DISABLE,

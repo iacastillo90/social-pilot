@@ -13,6 +13,30 @@ describe("web access for the assistant", () => {
     expect(assertPublicUrl("https://example.com/x").hostname).toBe("example.com");
   });
 
+  it("treats IPv6 forms that carry a private IPv4 inside, and reserved ranges, as private", () => {
+    for (const ip of [
+      "::7f00:1", // IPv4-compatible ::127.0.0.1, como lo normaliza URL
+      "::127.0.0.1",
+      "::ffff:7f00:1", // mapeada en hex
+      "::ffff:0:7f00:1", // IPv4-translated (RFC 2765)
+      "64:ff9b::7f00:1", // NAT64 bien conocido hacia 127.0.0.1
+      "64:ff9b::a9fe:a9fe", // NAT64 hacia 169.254.169.254 (metadatos de la nube)
+      "64:ff9b:1::808:808", // NAT64 de uso local (RFC 8215)
+      "fec0::1", // site-local
+      "2001:db8::1", // documentación
+      "100::1", // descarte
+      "192.0.0.8",
+      "192.0.2.1",
+      "198.51.100.1",
+      "203.0.113.1",
+    ]) {
+      expect(isPrivateIp(ip), ip).toBe(true);
+    }
+    for (const ip of ["64:ff9b::808:808", "::ffff:808:808", "2a00:1450:4001::200e"]) expect(isPrivateIp(ip), ip).toBe(false);
+    expect(() => assertPublicUrl("http://[::127.0.0.1]/")).toThrow(/locales/);
+    expect(() => assertPublicUrl("http://[64:ff9b::169.254.169.254]/latest/meta-data")).toThrow(/locales/);
+  });
+
   it("rejects a public-looking name that resolves to a private address", async () => {
     const error = await new Promise<NodeJS.ErrnoException | null>((resolve) => publicLookup("localhost", {}, (e) => resolve(e)));
     expect(error?.code).toBe("EPRIVATE");

@@ -7,7 +7,7 @@ import type { Assistant, ConversationRepository, RoutineEngine } from "@social-p
 import { bearerToken, safeTokenEqual, type ActionService, type Logger } from "@social-pilot/core";
 
 import type { ApprovalExecutor } from "./executor.js";
-import { HttpError, send, statusOf, type Route, type RouteRequest } from "./http.js";
+import { HttpError, send, setSecurityHeaders, statusOf, type Route, type RouteRequest } from "./http.js";
 import { actionRoutes, draftRoutes } from "./routes/actions.js";
 import { chatRoutes } from "./routes/chat.js";
 import { connectorRoutes } from "./routes/connectors.js";
@@ -23,7 +23,7 @@ import { systemRoutes } from "./routes/system.js";
 import { telegramRoutes } from "./routes/telegram.js";
 
 export { CLIENT_HEADER } from "./http.js";
-export { EXECUTOR_OWNER, withMediaImages, type ApiDependencies } from "./routes/context.js";
+export { EXECUTOR_OWNER, routeConnectorCall, withMediaImages, type ApiDependencies } from "./routes/context.js";
 
 /**
  * API HTTP del dashboard. Expone lectura del estado y las decisiones humanas
@@ -95,6 +95,7 @@ function createApi(deps: ApiDependencies): { handler: http.RequestListener; ctx:
     // Cada respuesta lleva su id: un error interno se busca en el registro por ese id.
     const requestId = crypto.randomUUID();
     res.setHeader("X-Request-Id", requestId);
+    setSecurityHeaders(res);
     route(req, res).catch((error: unknown) => {
       // Una respuesta en streaming ya mandó sus cabeceras: solo queda cerrarla.
       if (res.headersSent) {
@@ -133,4 +134,5 @@ export * from "./voice.js";
 export * from "./executor.js";
 export * from "./telegram.js";
 export * from "./telegram-access.js";
+export * from "./telegram-voice.js";
 export * from "./token-expiry.js";

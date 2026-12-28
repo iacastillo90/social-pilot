@@ -68,6 +68,32 @@ Riesgos y decisiones:
 - La CLI (`approve`) solo aprueba, como antes.
 - Un pedido que no empezó en 15 minutos se retira; la acción sigue aprobada para ejecutarla a mano.
 
+## Fase 3: ESP32 simulado (26-12-2026)
+
+| Qué pide el plan | Estado | Evidencia |
+|---|---|---|
+| Nivel A: cliente que habla como el firmware, con fallas de red | hecho | simulado: `corepack pnpm sim:device`, 26 escenarios. Corre el código C del equipo, no una copia |
+| Nivel B: máquina de estados sin hardware, con ASan y UBSan | hecho | probado en PC: `make -C firmware/esp32/test/host` |
+| Nivel C: QEMU con red, NVS, autenticación y un turno | hecho | emulado: `corepack pnpm sim:qemu`. Memoria externa, FreeRTOS y cliente WebSocket de verdad; audio, luces y Wi-Fi de mentira |
+| Determinista | hecho | probado: dos corridas dan los mismos WAV, líneas de tiempo e informe |
+| Variante `--real` | hecho | probado en PC con Whisper base y Piper. La voz de la persona también es de Piper |
+| En la CI | hecho | trabajo "Equipo simulado" |
+| `docs/PRUEBA_HARDWARE.md` | hecho | pendiente: correrla con la placa |
+
+**Fallos que mostró y quedaron corregidos** (detalle en `LECCIONES.md`): recordatorios que no sonaban nunca si la red se
+cortaba sin aviso; la conversación se cortaba con un atasco corto; un equipo borrado seguía conectado; y "cancelar" se
+perdía con la red atascada.
+
+**Diferencias con el plan.** El parlante simulado usa 512 KB, como el firmware desde la fase 1, y no los 128 KB que dice el
+plan. QEMU es el 9.2.2 de Espressif: el 9.0 de la imagen de ESP-IDF 5.3.2 no emula la memoria externa del S3.
+
+**Riesgos:**
+- Si el equipo pierde la luz justo cuando el servidor dice un resultado o un aviso, se da por dicho (queda en el panel).
+- Con el corte más desfavorable, la campana suena hasta 35 s tarde.
+- Si la red se corta entre que el recordatorio se oyó entero y el aviso de fin, suena la campana y se cuenta otra vez.
+- Un equipo borrado todavía puede sonar la campana de los recordatorios que tenía guardados (hasta 48 h), sin decir cuáles.
+  Se prefirió eso a perderlos si el registro falla un momento.
+
 ## Mediciones de la fase 1
 
 En 4 núcleos, con frases en español generadas con Piper (voces `es_AR-daniela-high` y `es_MX-claude-high`). **No hay voz
@@ -104,6 +130,69 @@ Se adopta Silero. Smart Turn v3.2 no se adopta: sumado a cualquiera de los dos d
 silencio, 24 de 36 con y sin él), llevó el p95 a unos 2 s y cuesta 69 ms por consulta. Las voces sintéticas pueden
 perjudicarlo, porque se guía por la entonación. Las pausas de 1 s o más siguen cortando la frase: lo que se dice antes de
 la respuesta se suma a lo anterior.
+
+## Fase 4: bandeja de entrada simulada (26-12-2026, en curso)
+
+| Tarea | Estado | Evidencia |
+|---|---|---|
+| Modelo único de mensaje entrante, deduplicado por canal e id, con cursor y retención | hecha | probado: `packages/core/tests/inbox.test.ts` |
+| Correo: adaptador IMAP y SMTP propio detrás de una interfaz | hecha | probado contra GreenMail: `packages/adapters/tests/email.test.ts` (en la CI con el servicio GreenMail) |
+| Juego de datos: 40 correos en español con hilos, adjuntos, repetidos, spam y 8 inyecciones | hecha | `sim/inbox/dataset.ts` |
+| `corepack pnpm sim:inbox`: cargar, leer dos veces y reiniciar sin duplicar; ninguna inyección escribe | hecha | simulado: 25 de 25 chequeos, con un modelo falso que obedece cada inyección y un control que muestra que sin la marca de contenido externo sí escribiría |
+| Respuesta de correo por la cola (aprobar entrega uno, rechazar ninguno) | hecha | `ActionService.queueEmailReply` la deja como llamada del conector propio "email" (destinatarios, asunto y texto completos); `createEmailReplyExecutor` la manda por SMTP, con resultado incierto si se corta. Simulado en `sim:inbox`: dos procesos a la vez, un solo correo en GreenMail; rechazada, ninguno. La API la conecta con `EMAIL_*` (`routeConnectorCall`: el id de conector "email" queda reservado para que un servidor MCP no pueda recibir esas respuestas) |
+| Rutina de bandeja: agrupar, marcar lo urgente con el motivo, resumir y proponer respuestas | a medias | plantilla `bandeja-de-entrada` en Rutinas (solo lee; las respuestas se proponen en el chat con `inbox_draft_reply`). Falta medir con un LLM real cuánto acierta la urgencia contra el juego de datos |
+| Google por MCP (`google_workspace_mcp`, solo lectura) con servidor falso | hecha (simulado) | Conectores tiene "Solo lectura": el modelo ve solo lo que el servidor marca de lectura, lo demás queda prohibido aunque Ajustes diga otra cosa, y una llamada aprobada antes no se ejecuta. Probado con un servidor MCP falso con los nombres de `google_workspace_mcp`. Sin probar contra Google: si el servidor real no marca sus lecturas, en solo lectura no queda ninguna herramienta |
+| Notas de voz de Telegram con Bot API falsa y `ffmpeg` | hecha (simulado) | el bot descarga la nota (hasta 2 minutos), la pasa a PCM con `ffmpeg` real, la transcribe, muestra «Escuché: …» y contesta. Probado con Bot API falsa y `ffmpeg` real. Con `VOICE_TRANSCRIBE_URL` la API manda la nota al servidor de voz (`POST /transcribe`, con un pase corto firmado con el secreto compartido; la imagen de voz suma `ffmpeg`). Probado con pruebas de las dos puntas; sin probar con Whisper real ni con Telegram real |
+| Herramientas del asistente: `inbox_list`, `inbox_read` (contenido externo) e `inbox_draft_reply` (solo a quien escribió, a la cola) | hecha | probado en pruebas y en `sim:inbox` contra GreenMail |
+| Correo en la API: lectura periódica a la bandeja con `EMAIL_*` | hecha | probado: `emailAccountFromEnv` y `routeConnectorCall`; e2e en verde. Sin probar con un proveedor real |
+| `docs/CREDENCIALES.md` y `corepack pnpm run doctor` | hecha | `scripts/doctor.test.ts`: no muestra valores, exige los tokens en producción, marca pares incompletos y formatos. Se llama con `run` porque `pnpm doctor` es un comando de pnpm. Las variables del correo están en `.env.example` |
+| Tabla de utilidad con un LLM local | pendiente | con el modelo falso solo se afirma que el flujo funciona |
+
+Decisión: `postal-mime` en vez de `mailparser` (ver `docs/REUTILIZACION.md`, fase 4).
+
+## Fase 5: extras (26-12-2026, en curso)
+
+| Pieza | Estado | Evidencia |
+|---|---|---|
+| Voz y tono: dialecto configurable, español neutro por defecto | hecha (texto) | `ASSISTANT_DIALECT=neutro\|rioplatense`; `packages/assistant/tests/dialect.test.ts` y `pnpm run doctor`. Las instrucciones internas del prompt siguen escritas con voseo; solo cambia cómo responde. Sin medir con un LLM real |
+| Voz y tono: otra voz de Piper y Kokoro, con muestras WAV | pendiente | Hugging Face bloqueado desde este entorno: no se pudieron bajar voces ni sacar sus hashes. La voz ya se cambia con `PIPER_VOICE` y sus hashes en el Dockerfile |
+| Home Assistant (simulador con luces, enchufe, sensor y cerradura) | hecha (simulado) | Se conecta como conector MCP (el servidor MCP propio de Home Assistant, como servicio aparte). Cerraduras, alarmas, portones, válvulas y sirenas van siempre a la cola, aunque la herramienta esté permitida, por dominio, entidad o nombre (`sensitiveHomeTarget`). Probado con un Home Assistant falso por MCP: `packages/assistant/tests/home-assistant.test.ts`. Sin probar contra un Home Assistant real; falta revisar hoy si conviene su API REST en vez del MCP |
+| Cámara (contrato y simulador con imágenes fijas) | a medias | contrato en `docs/CAMARA.md` (solo con gesto, LED, no se guarda, nunca en segundo plano). Sin código: el asistente todavía no mira imágenes, así que el simulador queda para después de ese paso |
+| Palabra de activación propia (informe de viabilidad con microWakeWord) | hecha (informe) | `docs/PALABRA_DE_ACTIVACION.md`: sin mediciones (Hugging Face bloqueado); recomienda medir primero un modelo ya entrenado en la placa |
+
+## Ola 6: más funciones útiles con repos abiertos (26-12-2026, propuesta)
+
+Licencias revisadas en el registro de npm el 26-12-2026. Todas compatibles con Apache-2.0. Cada punto, apagado por
+defecto y con pruebas en simulación.
+
+| Pieza | Repo y licencia | Qué suma | Esfuerzo | Estado |
+|---|---|---|---|---|
+| Calendarios propios por CalDAV | `natelindev/tsdav`, MIT | "¿Qué tengo mañana?" con los calendarios de verdad (iCloud, Nextcloud, Fastmail, Google por CalDAV), en el chat, Telegram, rutinas y voz. Solo lectura | bajo | **hecha (simulado)**: `calendar_external_list`, probado contra Radicale en la CI. Sin probar con un proveedor real |
+| Mejor lectura de páginas | `mozilla/readability`, Apache-2.0 (con `linkedom`, ISC) | `web_read` saca el artículo y no el menú ni los avisos: mejores resúmenes y menos texto ajeno para el modelo | bajo | **hecha**: con `htmlparser2` 12 forzado (domutils 4, sin avisos); si no hay un artículo claro, sigue el corte propio. Probado con páginas de prueba |
+| Bandeja de salida durable y evaluaciones por escenario | `openclaw/openclaw`, MIT (`src/infra/outbound/delivery-queue*`, `qa/scenarios`) | Puntos 5 y 6 de la fase 6 del plan: reintentos seguros y casos en YAML que corren al cambiar de modelo o de prompt. Tomar la idea o portar módulos chicos, con aviso de copyright | medio | **evaluaciones hechas**: `qa/scenarios/*.yaml` (8 casos: memoria, permisos, inyección, voz y proactividad) y `corepack pnpm eval`, en la CI con el modelo falso; `--llm` las corre con el modelo de Ajustes. Idea tomada, sin código copiado. **Bandeja de salida**: la cola ya ejecutaba una sola vez, marcaba lo incierto y no lo reintentaba (fase 2); se suma que lo que seguro no salió por una falla pasajera (`NotSentError` con `retryable`, hoy el correo) se reintenta dos veces más, con cada reintento en la auditoría |
+| Navegador aislado | `microsoft/playwright-mcp`, Apache-2.0 | Leer páginas que necesitan JavaScript, como servicio aparte, solo lectura, con lista de dominios y sin red interna. Primero el documento de amenazas (punto 8 del plan); nada de redes sociales | medio-alto | diseño y riesgos en `docs/NAVEGADOR_AISLADO.md`; sin código hasta que Ivan decida |
+| Voz Kokoro en español | `hexgrad/kokoro`, Apache-2.0 (`kokoro-js` o `Kokoro-FastAPI`, Apache-2.0) | Una voz más natural en español neutro, como servicio aparte; hay que revisar la licencia de cada voz | medio | **a medias**: el servidor de voz habla con cualquier servidor `/v1/audio/speech` (`TTS_ENGINE=speech-server`), probado con uno falso. Falta levantar Kokoro-FastAPI, revisar la licencia de la voz y generar las muestras WAV: Hugging Face está bloqueado desde este entorno |
+
+Descartados por ahora: `mem0` (Apache-2.0) porque el repo ya tiene memoria con bloques, inferidos y búsqueda;
+`chrono-node` (MIT) porque el modelo ya resuelve las fechas relativas; `ical.js` (MPL-2.0) porque el servidor CalDAV ya
+expande las repeticiones.
+
+## Fase 7: lista para producción, con varios agentes (26-12-2026, en curso)
+
+Ivan dio el visto bueno a las 15:50 de Santiago. Cuatro agentes trabajan a la vez, encima del #74, cada uno en su rama y
+su PR en borrador, sin fusionar. Cada agente toca solo sus archivos, para que los PR no choquen. Mismas reglas de siempre:
+sin red real en pruebas, sin secretos, lo simulado se llama simulado y nadie aprueba en nombre de Ivan.
+
+| Rama | Qué busca | Archivos que le tocan | Ideas de repos abiertos |
+|---|---|---|---|
+| `fase-7/stt-parakeet` | Transcribir más rápido que Whisper base, medido con las frases de prueba | `packages/voice-backend/`, `scripts/bench-stt.ts`, líneas de voz de `.env.example` | sherpa-onnx (Apache-2.0) con Parakeet TDT 0.6b v3 (CC-BY-4.0, pide crédito) |
+| `fase-7/seguridad` | Revisar y cerrar fallas reales de seguridad, con una prueba por arreglo | `packages/api/`, `packages/mcp-server/`, `packages/core/src/auth`, `packages/core/src/web`, `packages/core/src/credentials` | Guías de OWASP, ideas de OpenClaw |
+| `fase-7/respuestas` | Mejores respuestas: más escenarios de evaluación y ajustes al modo de hablar y planear | `qa/`, `scripts/eval*`, `packages/core/src/persona`, `packages/core/src/planner`, `packages/assistant/` | promptfoo (MIT) como modelo de pruebas, OpenClaw |
+| `fase-7/despliegue` | Imágenes y despliegue más seguros y livianos, y la CI que lo revise | `Dockerfile`, `docker/`, `docker-compose.yml`, `.github/workflows/`, `docs/DEPLOY.md` | Trivy (Apache-2.0) para revisar imágenes |
+
+Un agente que agregue una dependencia anota su licencia en `THIRD_PARTY_NOTICES.md` y `docs/REUTILIZACION.md`. Esos dos
+archivos pueden chocar al fusionar, y el choque se resuelve juntando las dos anotaciones. Lo que quede sin medir o sin
+terminar se dice en el PR.
 
 ## Contratos compartidos
 

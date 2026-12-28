@@ -2,7 +2,7 @@ import { EXECUTING_TIMEOUT_MS, runsOnApproval, type ApprovalsStore, type Decisio
 import type { AuditLog, AuditOutcome } from "../audit/index.js";
 import type { DraftLog, MessageReplyDraft, ProfileUpdateDraft } from "../drafts/index.js";
 import type { QuotaStore } from "../quota/index.js";
-import { ActionNotFoundError, ActionStateError, PublishError, UncertainResultError } from "../errors.js";
+import { ActionNotFoundError, ActionStateError, NotSentError, PublishError, UncertainResultError, ValidationError } from "../errors.js";
 import { summarizeConnectorCall, type ConnectorCallPayload } from "../connectors/index.js";
 import { networkOf, postQuotaFor, type PostNetwork, type QuotaAction, type SocialNetwork } from "../types.js";
 
@@ -150,7 +150,15 @@ export type ActionServiceDeps = {
   executeConnectorCall?: ((payload: ConnectorCallPayload) => Promise<{ text: string }>) | undefined;
   /** Nombre del proceso que ejecuta; con él, `recoverOwn` reconoce al arrancar lo que dejó a medias. */
   owner?: string | undefined;
+  /**
+   * Esperas entre reintentos cuando el envío falló sin salir y la falla es pasajera
+   * (`NotSentError` con `retryable`). Default: 1 s y 4 s (tres intentos en total).
+   */
+  retryDelaysMs?: readonly number[] | undefined;
 };
+
+/** Reintentos por defecto ante una falla pasajera que garantiza que nada salió. */
+export const SAFE_RETRY_DELAYS_MS: readonly number[] = [1000, 4000];
 
 /**
  * Cuánto vale un "aprobar y ejecutar" que nadie alcanzó a empezar. Si el servidor
@@ -158,6 +166,19 @@ export type ActionServiceDeps = {
  * persona esperaba que saliera en el momento.
  */
 export const EXECUTE_REQUEST_MAX_AGE_MS = 15 * 60 * 1000;
+
+/** "Conector" propio del correo: lo ejecuta el emisor SMTP de la API, no un servidor MCP. */
+export const EMAIL_CONNECTOR = "email";
+export const EMAIL_SEND_TOOL = "email_send";
+const EMAIL_RE = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
+
+export type EmailReplyInput = {
+  to: string[];
+  subject: string;
+  text: string;
+  inReplyTo?: string | undefined;
+  references?: string[] | undefined;
+};
 
 /** Tope del resultado de un conector que queda guardado en la acción. */
 export const CONNECTOR_RESULT_MAX_CHARS = 4000;
@@ -241,6 +262,36 @@ export class ActionService {
     };
     const action = await this.deps.approvalsStore.create({ type: "connector_call", payload });
     await this.audit(action, "pending", `${input.connector}/${input.tool}`);
+    return action;
+  }
+
+  /**
+   * Respuesta a un correo de la bandeja: queda pendiente hasta que un humano la
+   * apruebe, con destinatarios, asunto y texto completos a la vista. Se ejecuta
+   * como la llamada de un conector ("email"), así hereda aprobar y ejecutar una
+   * sola vez y el resultado incierto.
+   */
+  async queueEmailReply(input: EmailReplyInput): Promise<PendingAction> {
+    const to = input.to.map((a) => a.trim().toLowerCase());
+    if (to.length === 0 || to.length > 20 || to.some((a) => !EMAIL_RE.test(a))) throw new ValidationError("Destinatarios de correo inválidos");
+    const subject = input.subject.replace(/[\r\n]+/g, " ").trim().slice(0, 300);
+    const text = input.text.slice(0, 20_000);
+    const args: Record<string, unknown> = {
+      to,
+      subject,
+      text,
+      ...(input.inReplyTo ? { inReplyTo: input.inReplyTo } : {}),
+      ...(input.references?.length ? { references: input.references.slice(0, 20) } : {}),
+    };
+    const payload: ConnectorCallPayload = {
+      connector: EMAIL_CONNECTOR,
+      connectorName: "Correo",
+      tool: EMAIL_SEND_TOOL,
+      args,
+      summary: [`Correo · responder`, `Para: ${to.join(", ")}`, `Asunto: ${subject}`, "", text].join("\n"),
+    };
+    const action = await this.deps.approvalsStore.create({ type: "connector_call", payload });
+    await this.audit(action, "pending", `${EMAIL_CONNECTOR}/${EMAIL_SEND_TOOL}`);
     return action;
   }
 
@@ -482,10 +533,11 @@ export class ActionService {
 
     let result: { postUrn: string } | { externalId: string; url?: string };
     try {
-      result =
+      result = await this.withSafeRetries<{ postUrn: string } | { externalId: string; url?: string }>(action, () =>
         "publishPost" in publisher
-          ? await publisher.publishPost(action.payload as PostPayload)
-          : await publisher.publish(action.payload as StoredPostPayload | MessagePayload);
+          ? publisher.publishPost(action.payload as PostPayload)
+          : publisher.publish(action.payload as StoredPostPayload | MessagePayload),
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const uncertain = error instanceof UncertainResultError;
@@ -502,6 +554,24 @@ export class ActionService {
     return executed;
   }
 
+  /**
+   * Reintenta solo lo que seguro no salió y falló por algo pasajero. Cualquier otra
+   * falla, incluida una incierta, se devuelve al primer intento: reintentarla podría
+   * duplicar el envío. Cada reintento queda en la auditoría.
+   */
+  private async withSafeRetries<T>(action: Pick<PendingAction, "id" | "type">, run: () => Promise<T>): Promise<T> {
+    const delays = this.deps.retryDelaysMs ?? SAFE_RETRY_DELAYS_MS;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await run();
+      } catch (error) {
+        if (!(error instanceof NotSentError) || !error.retryable || attempt >= delays.length) throw error;
+        await this.audit(action, "retry", `Reintento ${attempt + 1} de ${delays.length}: ${error.message}`);
+        await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+      }
+    }
+  }
+
   /** Igual que una publicación, sin cupo: reservar → llamar al conector → cerrar y auditar. */
   private async executeConnector(existing: PendingAction, source: string): Promise<PendingAction> {
     const run = this.deps.executeConnectorCall;
@@ -511,7 +581,7 @@ export class ActionService {
     await this.audit(action, "executing", `Execution started via ${source}`);
     let text: string;
     try {
-      ({ text } = await run(payload));
+      ({ text } = await this.withSafeRetries(action, () => run(payload)));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       await this.deps.approvalsStore.failExecution(existing.id, message, { uncertain: error instanceof UncertainResultError });

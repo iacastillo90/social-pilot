@@ -70,6 +70,12 @@ bool sp_net_connected(void)
     return s_events && (xEventGroupGetBits(s_events) & CONNECTED_BIT);
 }
 
+int sp_net_rssi(void)
+{
+    wifi_ap_record_t ap;
+    return esp_wifi_sta_get_ap_info(&ap) == ESP_OK ? ap.rssi : 0;
+}
+
 void sp_net_device_id(char *out, size_t cap)
 {
     uint8_t mac[6] = {0};

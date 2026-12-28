@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import {
+  assertConnectorAddress,
   connectorToolName,
   defaultConnectorDecision,
   splitConnectorToolName,
@@ -9,6 +10,7 @@ import {
   type Connector,
   type ConnectorCallPayload,
   type ConnectorDecision,
+  type ConnectorLookup,
   type ConnectorStore,
   type CredentialsStore,
   type PendingAction,
@@ -40,6 +42,7 @@ export type ConnectorStatus = {
   name: string;
   url: string;
   enabled: boolean;
+  readOnly: boolean;
   state: "ok" | "error" | "off";
   error?: string;
   tools: { name: string; description: string; decision: ConnectorDecision; defaultDecision: ConnectorDecision; readOnly: boolean }[];
@@ -79,8 +82,21 @@ export function connectorResultText(result: { content?: unknown; structuredConte
   return text.length > RESULT_MAX ? `${text.slice(0, RESULT_MAX)}…` : text;
 }
 
-/** Sesión real con el SDK oficial por Streamable HTTP, con el token como Bearer. */
-export const connectStreamableHttp: ConnectRemote = async (url, token) => {
+/**
+ * Sesión real con el SDK oficial por Streamable HTTP, con el token como Bearer.
+ * Antes de conectar revisa a qué IP apunta el nombre (`assertConnectorAddress`);
+ * `lookup` se inyecta en las pruebas para no tocar el DNS real.
+ */
+export function createStreamableHttpConnect(options: { lookup?: ConnectorLookup | undefined } = {}): ConnectRemote {
+  return async (url, token) => {
+    await assertConnectorAddress(url, options.lookup);
+    return openStreamableHttp(url, token);
+  };
+}
+
+export const connectStreamableHttp: ConnectRemote = createStreamableHttpConnect();
+
+async function openStreamableHttp(url: string, token: string | undefined): Promise<RemoteSession> {
   const client = new Client({ name: "social-pilot", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL(url), {
     requestInit: { headers: token ? { Authorization: `Bearer ${token}` } : {}, redirect: "error" },
@@ -113,7 +129,7 @@ export const connectStreamableHttp: ConnectRemote = async (url, token) => {
       await client.close();
     },
   };
-};
+}
 
 /** Errores del protocolo que no dicen si la herramienta alcanzó a hacer algo. */
 const IN_DOUBT = new Set<number>([ErrorCode.RequestTimeout, ErrorCode.ConnectionClosed, ErrorCode.InternalError]);
@@ -227,6 +243,8 @@ export class ConnectorHub implements ToolProvider {
   }
 
   private decisionFor(connector: Connector, tool: RemoteTool | undefined, name: string): ConnectorDecision {
+    // En solo lectura, lo que el servidor no marca como lectura no existe para el modelo.
+    if (connector.readOnly && tool?.annotations?.readOnlyHint !== true) return "deny";
     return connector.tools[name] ?? defaultConnectorDecision(tool?.annotations);
   }
 
@@ -281,7 +299,11 @@ export class ConnectorHub implements ToolProvider {
   }
 
   async callTool(name: string, args: Record<string, unknown>, options: ToolCallOptions = {}): Promise<string> {
-    const { connector, tool, remote, decision } = await this.resolve(name);
+    const resolved = await this.resolve(name);
+    const { connector, tool, remote } = resolved;
+    // Cerraduras, alarmas y portones: siempre a la cola, aunque la herramienta esté permitida.
+    const decision =
+      resolved.decision === "allow" && remote?.annotations?.readOnlyHint !== true && sensitiveHomeTarget(args) ? "approve" : resolved.decision;
     if (decision === "approve") {
       const action = await this.options.queue({ connector: connector.id, connectorName: connector.name, tool, args });
       return [
@@ -308,6 +330,7 @@ export class ConnectorHub implements ToolProvider {
     if (!connector) throw new Error(`El conector ${payload.connectorName} ya no existe.`);
     if (!connector.enabled) throw new Error(`El conector ${connector.name} está apagado.`);
     if (connector.tools[payload.tool] === "deny") throw new Error(`La herramienta ${payload.tool} de ${connector.name} ya no está permitida.`);
+    if (connector.readOnly) throw new Error(`${connector.name} está en solo lectura: no ejecuto cambios.`);
     const result = await this.callOnce(connector, payload.tool, payload.args);
     if (result.isError) throw new Error(result.text);
     return { text: result.text };
@@ -318,7 +341,7 @@ export class ConnectorHub implements ToolProvider {
     const connectors = (await this.options.store.list()).filter((c) => !options.only || c.id === options.only);
     return Promise.all(
       connectors.map(async (connector): Promise<ConnectorStatus> => {
-        const base = { id: connector.id, name: connector.name, url: connector.url, enabled: connector.enabled };
+        const base = { id: connector.id, name: connector.name, url: connector.url, enabled: connector.enabled, readOnly: connector.readOnly === true };
         if (!connector.enabled && !options.fresh) return { ...base, state: "off", tools: [] };
         try {
           const tools = await this.remoteTools(connector, { fresh: options.fresh ?? false });
@@ -362,4 +385,40 @@ export function withConnectors(base: ToolProvider, hub: ConnectorHub): ToolProvi
       return (await hub.owns(name)) ? hub.callTool(name, args, options) : base.callTool(name, args, options);
     },
   };
+}
+
+/** Dominios de Home Assistant que nunca se tocan sin aprobación. */
+export const SENSITIVE_HOME_DOMAINS = ["lock", "alarm_control_panel", "cover", "valve", "siren"] as const;
+const SENSITIVE_WORDS = /\b(cerradura|cerrojo|puerta|port[oó]n|garaje|garage|alarma|lock|door|gate|alarm)s?\b/i;
+
+/** Hasta dónde se busca dentro de los argumentos (`target`, `service_data`…). Más hondo cuenta como sensible. */
+const HOME_ARGS_DEPTH = 6;
+
+function isSensitiveDomain(value: string): boolean {
+  return (SENSITIVE_HOME_DOMAINS as readonly string[]).includes(value.split(".")[0]?.trim().toLowerCase() ?? "");
+}
+
+/**
+ * Si una llamada apunta a algo sensible de la casa: un dominio de la lista, una
+ * entidad o un servicio de esos dominios (`lock.puerta`, `lock.unlock`) o un nombre
+ * que suena a cerradura, puerta, portón o alarma. Busca también dentro de objetos
+ * (`target: { entity_id }`) y en listas separadas por comas, que Home Assistant
+ * acepta. Ante la duda, cuenta como sensible.
+ */
+export function sensitiveHomeTarget(args: Record<string, unknown>, depth = 0): string | undefined {
+  for (const [key, value] of Object.entries(args)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item && typeof item === "object") {
+        const found = depth >= HOME_ARGS_DEPTH ? key : sensitiveHomeTarget(item as Record<string, unknown>, depth + 1);
+        if (found) return found;
+      } else if (typeof item === "string") {
+        if (["domain", "entity_id", "service", "action"].includes(key)) {
+          const hit = item.split(",").find(isSensitiveDomain);
+          if (hit) return hit.trim();
+        }
+        if (["name", "area", "device_class"].includes(key) && SENSITIVE_WORDS.test(item)) return item;
+      }
+    }
+  }
+  return undefined;
 }

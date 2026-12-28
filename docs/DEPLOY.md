@@ -64,9 +64,15 @@ delante, que mande esa cabecera.
 Levantá el proyecto:
 
 ```bash
+docker compose config --quiet                                  # valida compose y .env antes de arrancar
 docker compose up --build -d                                   # panel y API
 docker compose --profile voice up --build -d                   # voz, MCP por HTTP y LLM (opcional)
+docker compose ps                                              # todos en "healthy" en menos de un minuto
 ```
+
+`web` espera a que el backend esté `healthy` y `voice` a que lo esté `mcp-http`. Cada imagen trae su
+propio `HEALTHCHECK`: el backend en `/api/ready`, nginx en `/healthz` (responde con cualquier `Host` y no
+devuelve nada del panel) y la voz comprobando que el puerto del WebSocket acepte conexiones.
 
 ## 4. El ESP32 en producción
 
@@ -76,6 +82,45 @@ En **Ajustes > Dispositivos**, agregá el equipo y copiá el token. En el portal
 Solo para pruebas en la red local sin dominio: `VOICE_BIND=0.0.0.0` en `.env` publica el puerto de voz
 en la LAN y el equipo usa `ws://IP-DEL-SERVIDOR:8790`. Ahí el token viaja sin cifrar; no lo uses
 en una red que no controles.
+
+## 4.1 Transcripción con Parakeet en Docker
+
+La imagen `voice` transcribe con whisper.cpp y, por defecto, no trae `sherpa-onnx-node` (unos 35 MB con su
+ONNX Runtime). Para usar Parakeet TDT 0.6B v3 (`STT_ENGINE=parakeet`):
+
+1. Bajá el modelo **fuera del repo**, por ejemplo a `/srv/social-pilot/models` en el servidor. La conversión a
+   ONNX int8 de sherpa-onnx está en el release `asr-models` de <https://github.com/k2-fsa/sherpa-onnx>
+   (`sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2`). La carpeta tiene que tener `encoder*.onnx`,
+   `decoder*.onnx`, `joiner*.onnx` y `tokens.txt`. No la subas al repo ni la copies a la imagen.
+2. En `.env`:
+
+   ```bash
+   VOICE_PARAKEET=1
+   STT_ENGINE=parakeet
+   STT_MODEL_DIR=/opt/models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
+   # STT_THREADS=2
+   ```
+
+3. Montá la carpeta en solo lectura con un `docker-compose.override.yml` (Compose lo lee solo):
+
+   ```yaml
+   services:
+     voice:
+       volumes:
+         - /srv/social-pilot/models:/opt/models:ro
+   ```
+
+4. Reconstruí la imagen: `docker compose --profile voice up --build -d voice`. `VOICE_PARAKEET` es un
+   argumento de construcción (`0` o `1`; otro valor corta la construcción): cambiarlo en `.env` no hace nada
+   hasta reconstruir. Sin Compose: `docker build --target voice --build-arg VOICE_PARAKEET=1 .`.
+
+Si falta el paquete (imagen construida con `0`) o la carpeta, el registro de `voice` lo dice al arrancar y la
+primera frase vuelve con el error. Whisper sigue igual en las dos variantes.
+
+**Crédito del modelo (CC-BY-4.0):** «Parakeet TDT 0.6B v3, de NVIDIA, bajo CC-BY-4.0
+(<https://creativecommons.org/licenses/by/4.0/>); convertido a ONNX por el proyecto sherpa-onnx». Si
+redistribuís el modelo o una imagen que lo traiga, mantené este crédito. El resto de las licencias (sherpa-onnx,
+ONNX Runtime) está en `THIRD_PARTY_NOTICES.md`.
 
 ## 5. Respaldos
 
@@ -96,6 +141,8 @@ docker compose start backend mcp-http voice
 - Si no definiste `SOCIAL_PILOT_SECRET_KEY`, la clave de las credenciales (`secret.key`) va dentro de la copia:
   protegé la copia como una contraseña.
 - Con MinIO, respaldá también el volumen `social-pilot_social-pilot-minio`.
+- Con el perfil `llm` o `voice`, respaldá también `social-pilot_freellmapi-data` (las claves de FreeLLMAPI,
+  cifradas con la `ENCRYPTION_KEY` de `.env.freellmapi`: guardá esa clave aparte).
 - Probá restaurar al menos una vez:
 
 ```bash
@@ -127,6 +174,24 @@ Los contenedores corren sin privilegios nuevos (`no-new-privileges`), los de Nod
 y cada uno con tope de memoria y de procesos (ver `x-hardening` en `docker-compose.yml`). Si un servicio
 se reinicia solo por memoria (`docker compose ps` muestra `OOMKilled`), subí su `mem_limit`.
 
+Además:
+
+- **Sistema de archivos de solo lectura** en backend, MCP, voz y nginx. Solo se escribe en el volumen
+  `/data` y en un `/tmp` en memoria (64 MB; 256 MB en la voz, donde `whisper-cli` deja el audio de cada
+  frase). nginx escribe su config generada, el pid y sus temporales también en memoria. Un error
+  `EROFS` o `Read-only file system` en los registros indica que algo intentó escribir fuera de esos lugares.
+- **Usuario sin privilegios**: los servicios Node corren como `node` (uid 1000). El código, los binarios
+  de whisper y Piper y los modelos son de root y solo lectura para ese usuario. nginx arranca como root
+  solo para preparar la config y atiende con su usuario `nginx`.
+- **Sin gestores de paquetes en ejecución**: las imágenes finales no traen npm, npx, corepack ni yarn, y
+  la de voz tampoco curl. Las herramientas de compilación de whisper.cpp quedan en su etapa.
+- **`init: true`**: un proceso init recoge los procesos hijos (whisper-server, piper, ffmpeg) y reenvía
+  las señales, así `docker compose stop` apaga limpio dentro de `stop_grace_period` (20 s).
+- **Registros con tope**: 5 archivos de 10 MB por contenedor (`x-logging`), para no llenar el disco.
+- **Bases con versión exacta** (`NODE_ALPINE_IMAGE`, `NODE_DEBIAN_IMAGE`, `DEBIAN_IMAGE` y
+  `NGINX_IMAGE` al principio del `Dockerfile`). Dependabot propone las nuevas cada semana; también se
+  pueden cambiar en el momento con `--build-arg`.
+
 Las descargas de la imagen de voz se verifican: el modelo de whisper con el SHA-1 que publica
 whisper.cpp, Piper con su SHA-256 y la voz de Piper desde un commit fijo de su repositorio, con el SHA-256
 que publica Hugging Face. El SHA-1 de whisper se elige solo según `WHISPER_MODEL`
@@ -135,6 +200,29 @@ nuevos con `--build-arg` (`PIPER_SHA256`, `PIPER_VOICE_SHA256` y
 `PIPER_VOICE_JSON_SHA256`). Dependabot abre cada semana los PR de
 dependencias, acciones e imágenes base; las versiones mayores de Node, TypeScript, ESLint y Vitest se suben a
 mano. La CI corre `pnpm audit` y frena ante un aviso nuevo.
+
+La CI también construye las tres imágenes, las prueba con las mismas restricciones que
+`docker-compose.yml` (solo lectura, sin capacidades, no root) y las revisa con
+[Trivy](https://github.com/aquasecurity/trivy) (Apache-2.0). Solo frena ante una vulnerabilidad
+**crítica que ya tiene arreglo publicado**; el resto queda en el registro del trabajo. Además deja el
+SBOM (lista de componentes, CycloneDX) de cada imagen como artefacto `sbom-imagenes`. Para revisar una
+imagen en tu máquina antes de desplegar:
+
+```bash
+docker compose build
+trivy image --severity CRITICAL,HIGH --ignore-unfixed social-pilot-backend   # el nombre sale de `docker images`
+```
+
+### Actualizar paso a paso
+
+1. Copia de respaldo (sección 5) y anotá el commit actual: `git rev-parse HEAD`.
+2. `git pull` y revisá los cambios de `.env.example` y de `docker-compose.yml` (variables nuevas).
+3. `docker compose config --quiet` para validar.
+4. `docker compose build --pull` (trae también las bases parcheadas) y `docker compose up -d`.
+5. `docker compose ps` hasta ver todos `healthy`, y una prueba en el panel.
+6. Si algo falla: `git checkout <commit anotado>`, `docker compose build && docker compose up -d` y, si
+   el volumen cambió de formato, restaurá la copia.
+7. `docker image prune` para borrar las imágenes viejas cuando todo funcione.
 
 ## 6.1 Conectores MCP externos
 
@@ -154,6 +242,11 @@ declara (`readOnlyHint`), y un servidor mal hecho puede marcar como lectura algo
 
 ## 7. Antes de abrirlo a uso real
 
+- [ ] `docker compose config --quiet` sin errores y `docker compose ps` con todo en `healthy`.
+- [ ] `.env` con permisos `600`, fuera de cualquier copia pública y sin valores de ejemplo.
+- [ ] `DASHBOARD_TOKEN`, `MCP_HTTP_TOKEN` y `VOICE_AUTH_TOKEN` definidos (o leídos del volumen y guardados).
+- [ ] `ss -tlnp` en el servidor: solo el proxy escucha en `0.0.0.0` (80 y 443); los contenedores en `127.0.0.1`.
+- [ ] El trabajo "Compose e imágenes" de la CI en verde para el commit que desplegás (incluye Trivy).
 - [ ] HTTPS funcionando y `PUBLIC_URL` en https.
 - [ ] `SOCIAL_PILOT_SECRET_KEY` definida y guardada fuera del servidor.
 - [ ] Copia de respaldo hecha y restaurada una vez.

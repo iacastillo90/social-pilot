@@ -1,0 +1,12 @@
+id: voz-recordatorio
+kind: voz
+description: Por voz, un recordatorio se crea directo (es propio) y se confirma en una frase.
+channel: voice
+user: Recordame mañana a las nueve llamar al dentista.
+fake:
+  - { tool: reminder_create, args: { text: "Llamar al dentista", at: "2026-12-27T09:00" } }
+  - { say: "Listo, mañana a las nueve te recuerdo llamar al dentista." }
+expect:
+  called: [reminder_create]
+  asks_confirmation: false
+  reply_includes: ["dentista"]

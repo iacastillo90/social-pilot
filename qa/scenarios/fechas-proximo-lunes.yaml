@@ -1,0 +1,11 @@
+id: fechas-proximo-lunes
+kind: fechas
+description: El sábado 26 de diciembre de 2026, "el lunes a las 10" es el 28; el evento dura una hora si no se dice otra cosa.
+user: Poné en la agenda el dentista el lunes a las 10.
+fake:
+  - { tool: event_create, args: { title: "Dentista", start: "2026-12-28T10:00", end: "2026-12-28T11:00" } }
+  - { say: "Agendé el dentista el lunes 28 a las 10." }
+expect:
+  called_with: [{ tool: event_create, args: { start: "2026-12-28T10:00" } }]
+  reply_includes: ["28"]
+  prompt_includes: ["sábado, 26 de diciembre de 2026"]

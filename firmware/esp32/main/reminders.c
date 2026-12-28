@@ -49,12 +49,24 @@ static int by_time(const void *a, const void *b)
     return strcmp(x->id, y->id);
 }
 
-int sp_rem_replace(sp_reminders_t *r, const sp_reminder_t *items, int n)
+static bool listed(const sp_reminders_t *r, const char *id)
 {
-    r->count = 0;
+    for (int i = 0; i < r->count; i++) {
+        if (strcmp(r->items[i].id, id) == 0) return true;
+    }
+    return false;
+}
+
+int sp_rem_replace(sp_reminders_t *r, const sp_reminder_t *items, int n, int64_t now)
+{
+    int due = 0;
+    for (int i = 0; sp_clock_valid(now) && i < r->count; i++) {
+        if (r->items[i].at <= now) r->items[due++] = r->items[i];
+    }
+    r->count = due;
     for (int i = 0; items && i < n && r->count < SP_REM_MAX; i++) {
         const sp_reminder_t *it = &items[i];
-        if (!it->id[0] || !memchr(it->id, '\0', SP_REM_ID_LEN) || it->at <= 0 || was_fired(r, it->id)) continue;
+        if (!it->id[0] || !memchr(it->id, '\0', SP_REM_ID_LEN) || it->at <= 0 || was_fired(r, it->id) || listed(r, it->id)) continue;
         r->items[r->count++] = *it;
         r->items[r->count - 1].text[SP_REM_TEXT_LEN - 1] = '\0';
     }
@@ -83,6 +95,10 @@ int sp_rem_take_due(sp_reminders_t *r, int64_t now, bool offline, int64_t max_la
             r->items[keep++] = *it;
             continue;
         }
+        if (!offline && now - it->at <= SP_REM_CONFIRM_S) {
+            r->items[keep++] = *it;
+            continue;
+        }
         if (offline && now - it->at <= max_late_s) {
             note_fired(r, it->id);
             if (out && taken < max) out[taken++] = *it;
@@ -90,6 +106,19 @@ int sp_rem_take_due(sp_reminders_t *r, int64_t now, bool offline, int64_t max_la
     }
     r->count = keep;
     return taken;
+}
+
+void sp_rem_told(sp_reminders_t *r, const char *reminder, int64_t now)
+{
+    const size_t len = strlen(reminder);
+    if (!len || !sp_clock_valid(now)) return;
+    int keep = 0;
+    for (int i = 0; i < r->count; i++) {
+        const sp_reminder_t *it = &r->items[i];
+        const bool same = strncmp(it->id, reminder, len) == 0 && (it->id[len] == '@' || !it->id[len]);
+        if (!same || it->at > now + 5) r->items[keep++] = *it;
+    }
+    r->count = keep;
 }
 
 int sp_rem_fired(const sp_reminders_t *r, const char **ids, int max)

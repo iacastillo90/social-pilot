@@ -7,17 +7,22 @@ import {
   parseLogLevel,
   createPlanner,
   createQuotaStore,
+  decodeWithFfmpeg,
   loadConfig,
-  verifyAccessTicket,
+  SPEECH_SAMPLE_RATE,
+  TRANSCRIBE_TICKET_SUBJECT,
 } from '@social-pilot/core';
 import { VoiceBackend } from '@social-pilot/voice-backend';
 
 import { createAnnouncer, offlineNotice } from './announce.js';
 import { createDeviceApprovals } from './approvals.js';
-import { loadSilero, loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets, VOICE_TICKET_SUBJECT } from './runtime.js';
+import { workingFillerFromEnv } from './filler.js';
+import { quickIntentsFromEnv } from './quick-intents.js';
+import { loadSilero, loadVoiceServerRuntimeConfig, resolveVoiceServerSecrets, ticketVerifier, VOICE_TICKET_SUBJECT } from './runtime.js';
 import { createVoiceServer } from './server.js';
 
 const PENDING_POLL_MS = 10_000;
+const REVOKED_POLL_MS = 10_000;
 const REMINDERS_POLL_MS = 30_000;
 /** Cuánto adelante guarda el equipo: alcanza para una noche o un fin de semana corto sin red. */
 const REMINDERS_AHEAD_MS = 48 * 3_600_000;
@@ -78,19 +83,28 @@ async function main(): Promise<void> {
       if (device) await devices.touch(device.id, firmware).catch(() => undefined);
       return device;
     },
+    isDeviceActive: async (id) => (await devices.list()).some((device) => device.id === id),
     port: config.port,
     host: config.host,
     authToken: secrets.authToken,
     allowedOrigins: config.allowedOrigins,
     sttChunkMs: config.sttChunkMs,
     playbackLeadMs: config.playbackLeadMs,
+    // Atajo sin LLM para órdenes frecuentes y frase corta mientras trabaja (VOICE_QUICK_INTENTS / VOICE_FILLER).
+    quickIntents: quickIntentsFromEnv(process.env, loadConfig().timezone),
+    workingFiller: workingFillerFromEnv(process.env),
     maxSessions: config.maxSessions,
     maxConcurrentTranscriptions: config.maxConcurrentTranscriptions,
     // El dashboard entra con un pase corto que firma la API con el mismo secreto.
     ...(secrets.authToken
       ? {
-          verifyTicket: (ticket: string) =>
-            verifyAccessTicket(secrets.authToken as string, ticket)?.sub === VOICE_TICKET_SUBJECT,
+          verifyTicket: ticketVerifier(secrets.authToken, VOICE_TICKET_SUBJECT),
+          // Notas de voz de Telegram: la API las manda con otro pase corto del mismo secreto.
+          transcribeFile: {
+            authorize: ticketVerifier(secrets.authToken, TRANSCRIBE_TICKET_SUBJECT),
+            run: async (audio: Buffer, signal: AbortSignal) =>
+              (await backend.transcribeAudio(await decodeWithFfmpeg(audio, signal), SPEECH_SAMPLE_RATE, signal)).text,
+          },
         }
       : {}),
     processAudio: async (audio, session, { signal }) => {
@@ -137,7 +151,7 @@ async function main(): Promise<void> {
   const announceDue = createAnnouncer({
     canAnnounce: () => server.canAnnounce(),
     claim: () => planner.notifications.claim('voice'),
-    announce: (id, text) => server.announce(id, text),
+    announce: (id, text, reminderId) => server.announce(id, text, reminderId),
   });
   const announcer = setInterval(() => {
     announceDue().catch((error: unknown) => logger.error('announcements failed', { error }));
@@ -150,6 +164,9 @@ async function main(): Promise<void> {
   const pendingWatcher = setInterval(refreshQueue, PENDING_POLL_MS);
   pendingWatcher.unref();
   cleanups.push(() => clearInterval(pendingWatcher));
+  const revokedWatcher = setInterval(() => void server.dropRevoked(), REVOKED_POLL_MS);
+  revokedWatcher.unref();
+  cleanups.push(() => clearInterval(revokedWatcher));
   const remindersWatcher = setInterval(() => void server.refreshReminders(), REMINDERS_POLL_MS);
   remindersWatcher.unref();
   cleanups.push(() => clearInterval(remindersWatcher));

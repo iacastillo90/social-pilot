@@ -1,8 +1,42 @@
+# Lo que no entra al contexto de `docker build`: acelera el envío y evita que un
+# secreto o un artefacto local termine en una capa.
+
+# Dependencias y salidas de compilación (se generan dentro de la imagen).
 **/node_modules
 **/dist
 **/*.tsbuildinfo
+coverage
+**/coverage
+
+# Git, CI y editores.
 .git
+.github
+.vscode
+.idea
+**/.DS_Store
+.atl
+
+# Secretos y configuración local: nunca en una imagen.
 .env
 .env.*
 !.env.example
-coverage
+!.env.*.example
+**/*.pem
+**/*.key
+**/*.token
+
+# Firmware compilado y simulaciones (no hacen falta para las imágenes).
+firmware/esp32/build*
+firmware/esp32/managed_components
+firmware/esp32/secure
+firmware/esp32/sdkconfig
+firmware/esp32/sdkconfig.old
+firmware/esp32/dependencies.lock
+sim/out
+qa/out
+
+# Datos y registros locales.
+data
+**/*.log
+
+nginx.conf.template

@@ -111,6 +111,7 @@ describe("routine routes", () => {
     const empty = await call("GET", "/routines");
     expect(empty.json).toMatchObject({ routines: [], errors: [] });
     expect(empty.json.template).toContain("schedule:");
+    expect(empty.json.templates.inbox).toContain("inbox_list");
 
     const created = await call("POST", "/routines", { yaml: ROUTINE_TEMPLATE });
     expect(created.status).toBe(201);
@@ -147,7 +148,12 @@ describe("routine routes", () => {
     await start(llm);
     await call("POST", "/routines", { yaml: ROUTINE_TEMPLATE });
 
-    const started = await call("POST", "/routines/resumen-de-la-manana/run");
+    // Sin JSON no corre: un formulario de otra página no puede dispararla (CSRF).
+    const forged = await fetch(`${base}/routines/resumen-de-la-manana/run`, { method: "POST", headers: { "content-type": "text/plain" }, body: "x" });
+    expect(forged.status).toBe(415);
+    expect(llm.requests).toHaveLength(0);
+
+    const started = await call("POST", "/routines/resumen-de-la-manana/run", {});
     expect(started.status).toBe(202);
     expect(started.json.run).toMatchObject({ status: "running", trigger: "manual" });
     await server.routines?.idle();

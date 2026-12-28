@@ -71,6 +71,15 @@ export class SpeechQueue {
   }
 
   /**
+   * Dice una frase suelta que no es parte de la respuesta (la de espera
+   * mientras trabaja una herramienta): no cuenta como texto del modelo, así que
+   * `finish` sigue hablando la respuesta completa si el modelo no la transmitió.
+   */
+  say(sentence: string): void {
+    this.enqueue(sentence);
+  }
+
+  /**
    * Cierra la respuesta. Si el modelo no transmitió texto (respuesta sin
    * streaming), se habla `finalText` completo. Espera a que termine la
    * síntesis; para esperar a que termine de sonar está `played`.

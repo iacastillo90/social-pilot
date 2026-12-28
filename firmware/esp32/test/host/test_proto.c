@@ -185,12 +185,26 @@ static void test_reminders(void)
     CHECK(!sp_rem_make(&bad, long_id, now, "x"));
     CHECK(strlen(in[1].text) < SP_REM_TEXT_LEN);
 
-    CHECK(sp_rem_replace(&r, in, 3) == 3);
+    CHECK(sp_rem_replace(&r, in, 3, 0) == 3);
     CHECK(strcmp(r.items[0].id, "rem_a@t1") == 0 && sp_rem_next_at(&r) == now + 60);
 
     sp_reminder_t due[4];
-    /* Conectado: lo que vence lo dice el servidor; el equipo lo descarta sin anotarlo. */
+    /* Conectado: lo que vence lo dice el servidor. Se guarda un minuto por si la conexión estaba muerta. */
     CHECK(sp_rem_take_due(&r, now + 61, false, 1800, due, 4) == 0);
+    CHECK(r.count == 3 && r.fired_count == 0);
+    sp_reminders_t dead = r;
+    CHECK(sp_rem_take_due(&dead, now + 90, true, 1800, due, 4) == 1 && strcmp(due[0].id, "rem_a@t1") == 0);
+    sp_reminders_t told = r;
+    sp_rem_told(&told, "rem_", now + 58);
+    sp_rem_told(&told, "rem_otro", now + 58);
+    CHECK(told.count == 3);
+    sp_rem_told(&told, "rem_a", now + 58); /* el reloj del equipo puede ir un poco atrás */
+    CHECK(told.count == 2);
+    /* Al llegar la hora el servidor lo saca de la lista antes de decirlo: aquí se conserva. */
+    sp_reminders_t kept = r;
+    CHECK(sp_rem_replace(&kept, in + 3, 0, now + 90) == 1 && strcmp(kept.items[0].id, "rem_a@t1") == 0);
+    CHECK(sp_rem_replace(&kept, kept.items, 1, now + 90) == 1);
+    CHECK(sp_rem_take_due(&r, now + 60 + SP_REM_CONFIRM_S + 1, false, 1800, due, 4) == 0);
     CHECK(r.count == 2 && r.fired_count == 0);
     /* Sin conexión: suena y queda anotado para informarlo. */
     CHECK(sp_rem_take_due(&r, now + 601, true, 1800, due, 4) == 1);
@@ -198,12 +212,12 @@ static void test_reminders(void)
     const char *ids[SP_REM_MAX];
     CHECK(sp_rem_fired(&r, ids, SP_REM_MAX) == 1 && strcmp(ids[0], "rem_b@t2") == 0);
     /* Si el servidor lo vuelve a mandar antes de enterarse, no se repite. */
-    CHECK(sp_rem_replace(&r, in, 3) == 2);
+    CHECK(sp_rem_replace(&r, in, 3, 0) == 2);
     /* Muy atrasado (el equipo estuvo apagado): se descarta sin sonar. */
     CHECK(sp_rem_take_due(&r, now + 7200 + 3600, true, 1800, due, 4) == 0);
     CHECK(r.count == 0 && r.fired_count == 1);
     /* Sin reloj no se decide nada. */
-    CHECK(sp_rem_replace(&r, in, 3) == 2);
+    CHECK(sp_rem_replace(&r, in, 3, 0) == 2);
     CHECK(sp_rem_take_due(&r, 5, true, 1800, due, 4) == 0 && r.count == 2);
     sp_rem_clear_fired(&r);
     CHECK(r.fired_count == 0 && sp_rem_fired(&r, ids, SP_REM_MAX) == 0);
@@ -215,7 +229,7 @@ static void test_reminders(void)
         snprintf(id, sizeof id, "rem_%02d@x", i);
         CHECK(sp_rem_make(&many[i], id, now + i, "x"));
     }
-    CHECK(sp_rem_replace(&r, many, SP_REM_MAX + 4) == SP_REM_MAX);
+    CHECK(sp_rem_replace(&r, many, SP_REM_MAX + 4, 0) == SP_REM_MAX);
     CHECK(sp_rem_take_due(&r, now + 100, true, 1800, NULL, 0) == 0);
     CHECK(r.fired_count == SP_REM_MAX && r.count == 0);
 

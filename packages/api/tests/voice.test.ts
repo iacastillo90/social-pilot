@@ -60,6 +60,10 @@ describe("voice session tickets", () => {
       const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/voice/session`;
       const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       expect(res.status).toBe(status);
+      if (status === 200) {
+        const forged = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain" }, body: "x" });
+        expect(forged.status).toBe(415);
+      }
       if (status === 200) expect(await res.json()).toMatchObject({ path: "/voice", ticket: expect.stringMatching(/^v1\./) });
       await new Promise((resolve) => server.close(resolve));
     }

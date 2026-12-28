@@ -20,7 +20,7 @@ export default tseslint.config(
   },
   // Reglas con tipos: una promesa olvidada o mal usada es la causa típica de errores que nadie ve.
   {
-    files: ["packages/*/src/**/*.ts", "packages/*/tests/**/*.ts", "scripts/**/*.ts"],
+    files: ["packages/*/src/**/*.ts", "packages/*/tests/**/*.ts", "scripts/**/*.ts", "sim/**/*.ts"],
     languageOptions: {
       parserOptions: { project: ["./tsconfig.typecheck.json"], tsconfigRootDir: root },
     },

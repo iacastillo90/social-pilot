@@ -12,12 +12,14 @@ export default defineConfig({
       "@social-pilot/mcp-server": `${root}packages/mcp-server/src/index.ts`,
       "@social-pilot/assistant": `${root}packages/assistant/src/index.ts`,
       "@social-pilot/api": `${root}packages/api/src/index.ts`,
+      "@social-pilot/voice-server": `${root}packages/voice-server/src/index.ts`,
+      "@social-pilot/voice-backend": `${root}packages/voice-backend/src/index.ts`,
     },
   },
   test: {
     environment: "node",
     testTimeout: 20000,
-    include: ["packages/**/tests/**/*.test.ts", "apps/**/tests/**/*.test.{ts,tsx}", "scripts/**/*.test.ts"],
+    include: ["packages/**/tests/**/*.test.ts", "apps/**/tests/**/*.test.{ts,tsx}", "scripts/**/*.test.ts", "sim/tests/**/*.test.ts"],
     // `corepack pnpm test:coverage` (y la CI) mide la lógica: el backend y los módulos .ts del dashboard.
     // Los puntos de entrada solo arman dependencias. Los componentes .tsx tienen pruebas con happy-dom
     // (archivos .test.tsx), pero no entran al piso: se cubren de a poco, por flujo crítico.

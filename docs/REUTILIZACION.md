@@ -120,6 +120,22 @@ Se usan sin modificar. Las versiones directas son exactas en `idf_component.yml`
 las indirectas (esp-dsp) dependen del día en que se compile.
 La licencia de esp-sr no menciona aparte los modelos de WakeNet; el firmware usa "Hi, ESP" (`WN9_HIESP`).
 
+### cJSON 1.7.18 (solo pruebas en la PC)
+
+- **Fuente:** <https://github.com/DaveGamble/cJSON>, commit `acc76239bee01d8e9c858ae2cab296704e52d916`, el que trae ESP-IDF
+  5.3.2 (copiado de la imagen `espressif/idf:v5.3.2`).
+- **Licencia:** MIT (`LICENSE`, incluida en `firmware/esp32/test/host/third_party/cJSON`).
+- **Qué se tomó:** `cJSON.c` y `cJSON.h`, sin cambios, para que la prueba en la PC use el mismo analizador que el equipo.
+- **Alternativa descartada:** un analizador propio para las pruebas: probaría otra cosa.
+
+### QEMU de Espressif 9.2.2 (solo pruebas)
+
+- **Fuente:** <https://github.com/espressif/qemu>, versión `esp-develop-9.2.2-20250817`, binario oficial x86_64 con SHA-256
+  fijo en `sim/device/qemu.ts`.
+- **Licencia:** GPL-2.0. Se descarga al correr `sim:qemu` y se ejecuta como proceso aparte: no se distribuye ni se enlaza.
+- **Alternativa descartada:** el QEMU 9.0.0 que trae la imagen de ESP-IDF 5.3.2: no emula la memoria externa del S3 y el
+  firmware no arranca. La red por `open_eth` sigue el ejemplo `protocol_examples_common` de ESP-IDF (Unlicense o CC0-1.0).
+
 ### Silero VAD (en uso)
 
 - **Fuente:** <https://github.com/snakers4/silero-vad>, v6.3, commit `63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01` (paquete de
@@ -149,3 +165,132 @@ pausas y a veces tarda 2 s en cerrar la frase (mediciones en `docs/PLAN_ASISTENT
 - Commit exacto de espeak-ng y de piper-phonemize dentro del binario de Piper.
 - La licencia de lessac y la página de OpenSLR se leyeron con una herramienta que resume páginas, no en el original
   completo. Conviene abrirlas antes de decidir.
+
+## Fase 4: bandeja de entrada (26-12-2026)
+
+Dependencias nuevas de `packages/adapters`, con la licencia del registro de npm y versiones fijas de al menos tres
+días (ninguna dependencia nueva de otra persona trae código copiado a este repo):
+
+| Paquete | Versión | Licencia | Para qué | Descartado |
+|---|---|---|---|---|
+| `imapflow` | 2.15.2 | MIT | Leer el correo por IMAP, casilla en solo lectura | — |
+| `nodemailer` | 11.1.0 | MIT-0 | Mandar por SMTP | — |
+| `postal-mime` | 4.3.0 | MIT-0, sin dependencias | Pasar el correo crudo a texto y adjuntos | `mailparser` 3.15.9: trae `html-to-text` → `domutils` con seis avisos de seguridad (dos altos) sobre HTML muy anidado, justo lo que puede mandar un desconocido; las versiones que lo sacan tenían menos de un día |
+| GreenMail (imagen `greenmail/standalone:2.1.8`) | 2.1.8 | Apache-2.0 | Servidor de correo simulado, solo como servicio en la CI y en `sim:inbox` | — |
+
+El paso de HTML a texto del correo es propio (`emailHtmlToText` en `packages/core/src/inbox`): no interpreta el HTML
+y deja a la vista el texto que el HTML escondía.
+
+## Fase 6: calendarios propios por CalDAV (26-12-2026)
+
+Licencias revisadas en el registro de npm el 26-12-2026.
+
+| Paquete | Versión | Licencia | Para qué | Descartado |
+|---|---|---|---|---|
+| `tsdav` | 2.5.3 (publicada el 22-12-2026) | MIT; dependencias `debug` y `xml-js`, MIT | Leer los calendarios de la persona por CalDAV (iCloud, Nextcloud, Fastmail, Google por CalDAV, Radicale), con las repeticiones expandidas por el servidor | `ical.js` (MPL-2.0) para leer el iCalendar: alcanza con un lector propio de VEVENT porque el servidor ya expande las repeticiones |
+| Radicale (imagen `tomsquest/docker-radicale:3.5.4.0`) | 3.5.4 | GPL-3.0 | Servidor CalDAV simulado, **solo como servicio aparte** en la CI y en las pruebas; no se copia código | — |
+
+El lector de eventos (`parseIcsEvents` en `packages/adapters/src/calendar`) es propio.
+
+## Fase 6: voz desde un servidor aparte (26-12-2026)
+
+`packages/voice-backend/src/tts/speech-server.ts` es propio: habla con la API `/v1/audio/speech` (PCM en streaming).
+El servidor de síntesis va **aparte**, por ejemplo [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI)
+(Apache-2.0) con el modelo Kokoro-82M (Apache-2.0 según su ficha en Hugging Face). Las voces tienen licencia propia y
+no se revisaron: no se pudo bajar nada de Hugging Face desde este entorno. No se copia código de ninguno.
+
+## Fase 6: lectura de páginas con Readability (26-12-2026)
+
+| Paquete | Versión | Licencia | Para qué | Descartado |
+|---|---|---|---|---|
+| `@mozilla/readability` | 0.6.0 | Apache-2.0 | `web_read` deja el artículo y saca menús, avisos y pies | — |
+| `linkedom` | 0.18.15 | ISC | DOM liviano para Readability, sin ejecutar nada de la página | `jsdom` (MIT): mucho más pesado |
+| `htmlparser2` | 12.0.0 (forzado con `overrides` en `pnpm-workspace.yaml`) | MIT | `linkedom` pide la 10, que trae `domutils` 3 con avisos altos (GHSA-67qx-9g9r-35qr y otros); la 12 usa `domutils` 4.1.2 sin avisos | — |
+
+Si Readability no encuentra un artículo claro (menos de 200 caracteres), sigue el corte propio de antes.
+
+## Revisión de imágenes en la CI (fase 7)
+
+| Herramienta | Versión | Licencia | Para qué | Descartado |
+|---|---|---|---|---|
+| Trivy (`aquasecurity/trivy`, binario que instala la acción) | v0.70.0 | Apache-2.0 | Revisar las imágenes `backend`, `web` y `voice` en la CI (frena solo con CRÍTICOS que tienen arreglo) y generar su SBOM CycloneDX | Grype (Apache-2.0): equivalente, pero Trivy ya genera el SBOM en el mismo paso |
+| `aquasecurity/trivy-action` | v0.36.0, fijada por commit `ed142fd` | Apache-2.0 | Correr Trivy en GitHub Actions con caché de su base de datos | — |
+
+Solo se usan en la CI: no se copia código ni entran en ninguna imagen.
+
+## Fase 7: más evaluaciones por escenario (26-12-2026)
+
+Las expectativas nuevas de `scripts/eval-lib.ts` toman ideas, no código, de
+[promptfoo](https://github.com/promptfoo/promptfoo) (MIT): aserciones negadas sobre la respuesta (`reply_excludes`,
+como su `not-icontains`), chequeos deterministas antes que un juez LLM (largo, formato, cantidad de preguntas) y un
+resumen del informe por tipo de caso. La forma de los escenarios sigue siendo la de `qa/scenarios` de OpenClaw (MIT).
+No se agrega dependencia y no se copió código; la licencia de promptfoo no se volvió a revisar hoy.
+
+## Fase 7: transcripción opcional con Parakeet (26-12-2026)
+
+| Pieza | Versión | Licencia | Para qué | Cómo entra |
+|---|---|---|---|---|
+| `sherpa-onnx-node` (k2-fsa/sherpa-onnx) | 2.0.4 | Apache-2.0 | Reconocedor offline NeMo transducer en el mismo proceso de Node | Dependencia opcional de `@social-pilot/voice-backend`, cargada con `import()` solo con `STT_ENGINE=parakeet` |
+| Parakeet TDT 0.6B v3 (NVIDIA), ONNX int8 de sherpa-onnx | `sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8` | CC-BY-4.0 (pesos; pide crédito a NVIDIA, nombre del modelo y enlace a la licencia) | Transcripción multilingüe, con español | Fuera del repo y de la imagen; se indica con `STT_MODEL_DIR` |
+
+- **Fuente del modelo:** release `asr-models` de <https://github.com/k2-fsa/sherpa-onnx> (Hugging Face estaba bloqueado
+  en este entorno). Original: `nvidia/parakeet-tdt-0.6b-v3`.
+- **Código:** `packages/voice-backend/src/stt/sherpa-parakeet.ts` es propio; usa la API pública de `sherpa-onnx-node`
+  (`OfflineRecognizer.createAsync`, `createStream`, `decodeAsync`). No se copia código.
+- **Whisper sigue por defecto.** Parakeet se elige con `STT_ENGINE=parakeet`; la imagen `voice` no trae el modelo.
+- **Solo para medir:** `scripts/bench-stt.ts --engines sherpa-whisper` usa Whisper base en sherpa-onnx (release
+  `asr-models`, MIT por OpenAI) para comparar en el mismo motor. El proyecto sigue usando whisper.cpp.
+- **Riesgo:** el binario de `sherpa-onnx-linux-x64` pesa unos 35 MB y pnpm instala las dependencias opcionales por
+  defecto. Fuera de Docker, quien no quiera bajarlo puede instalar con `--no-optional`. Las imágenes ya no lo traen
+  salvo que se construyan con `VOICE_PARAKEET=1` (fase 8).
+
+## Fase 8: órdenes frecuentes sin LLM (26-12-2026)
+
+El atajo de voz (`packages/voice-server/src/quick-intents.ts`) toma la idea, no el código, de
+[Speech-to-Phrase](https://github.com/OHF-Voice/speech-to-phrase) y [hassil](https://github.com/OHF-Voice/hassil) de
+Home Assistant (Apache-2.0): reconocer un conjunto cerrado de frases con plantillas antes de llamar a un modelo, y
+solo cuando la frase entera coincide. Aquí son unas pocas expresiones regulares propias en español (hora, fecha,
+volumen y "para"); todo lo demás sigue yendo al LLM. No se agrega dependencia ni se copió código ni plantillas.
+
+## Fase 8: voz Kokoro en español en el mismo proceso (26-12-2026)
+
+| Pieza | Versión | Licencia | Para qué | Cómo entra |
+|---|---|---|---|---|
+| Kokoro v1.0 (hexgrad/Kokoro-82M), ONNX de sherpa-onnx | `kokoro-multi-lang-v1_0` (fp32) y `kokoro-int8-multi-lang-v1_0` | Apache-2.0 (modelo y voces) | Voz más natural en español: `ef_dora`, `em_alex`, `em_santa` | Fuera del repo y de la imagen; `TTS_ENGINE=kokoro` y `TTS_MODEL_DIR` |
+| `sherpa-onnx-node` | 2.0.4 (ya estaba, PR #78) | Apache-2.0 | `OfflineTts` con Kokoro, cargado con `import()` solo con `TTS_ENGINE=kokoro` | Dependencia opcional de `@social-pilot/voice-backend` |
+
+- **Fuente:** release `tts-models` de <https://github.com/k2-fsa/sherpa-onnx> (Hugging Face está bloqueado en este
+  entorno). Los dos archivos traen `LICENSE` Apache-2.0 y su README apunta a `Kokoro-82M`; los metadatos del modelo
+  dan los números de voz (`ef_dora`=28, `em_alex`=29, `em_santa`=53) y la fuente de la conversión,
+  `thewh1teagle/kokoro-onnx`. Kokoro-82M se publica como Apache-2.0, voces incluidas; la ficha de Hugging Face no se
+  pudo releer hoy. Ninguna voz en español trae otra licencia en lo bajado.
+- **Sin espeak-ng:** sherpa-onnx 2.x ya no lo usa (es GPL-3.0) y para el español pide los fonemas hechos. Por eso
+  `packages/voice-backend/src/tts/spanish-phonemes.ts` (propio) pasa el texto a IPA con reglas del español neutro
+  (seseo, yeísmo, dígrafos, b/d/g suaves, diptongos y acento por tildes) y los números a palabras. El
+  `espeak-ng-data` que viene en el archivo no se usa.
+- **Piper sigue por defecto.** Kokoro se elige con `TTS_ENGINE=kokoro`; `TTS_VOICE`, `TTS_SPEED` y `TTS_THREADS`
+  son opcionales. Si están los dos modelos, se usa el fp32, que aquí fue más rápido.
+
+**Medición** (26-12-2026, `sherpa-onnx-node` 2.0.4, 2 hilos, CPU x86 de 4 núcleos **compartida con otros tres
+agentes**, carga media entre 2,4 y 3,1). Cinco frases en español neutro, la misma frase de calentamiento antes,
+tiempo hasta el primer audio (TTFA) desde que se llama a `speak` y factor de tiempo real (RTF = tiempo de síntesis /
+duración del audio; menos de 1 es más rápido que el habla). Piper se midió con el mismo método: la voz
+`vits-piper-es_MX-claude-high` del mismo release (dataset HirCoir, Apache-2.0), en sherpa-onnx y con los mismos
+fonemas.
+
+| Motor y voz | Carga | TTFA mediana (mín–máx) | RTF |
+|---|---|---|---|
+| Kokoro fp32, `ef_dora` | 1,9 s | 1,78 s (0,95–1,99) | 0,46 |
+| Kokoro fp32, `em_alex` | 1,6 s | 1,55 s (0,78–2,41) | 0,47 |
+| Kokoro int8, `ef_dora` | 2,0 s | 3,91 s (1,92–4,89) | 1,10 |
+| Kokoro int8, `em_alex` | 2,0 s | 5,13 s (2,73–5,63) | 1,39 |
+| Piper `es_MX-claude-high` (sherpa-onnx) | 1,0 s | 0,39 s (0,17–0,46) | 0,10 |
+
+- El audio sale por oración: el primer trozo llega cuando termina la primera oración, por eso el TTFA crece con
+  su largo. Con el int8 el RTF pasa de 1 y una respuesta larga tendría huecos: en esta CPU no conviene.
+- **Inteligibilidad:** las 25 muestras (Kokoro fp32 e int8 con las dos voces, y Piper) se transcribieron con
+  Parakeet TDT 0.6B v3 y salieron iguales al texto, salvo comas y cifras («24», «9»). No es una prueba de
+  naturalidad: nadie las escuchó todavía.
+- **Conclusión:** Kokoro fp32 sirve como opción si se acepta 1,5 a 2 s más de espera antes de la primera frase;
+  Piper sigue siendo el default para respuestas rápidas. Las muestras WAV quedaron fuera del repo.
+

@@ -205,7 +205,8 @@ responde con `protocol` y `features` (`vad`, `stream_tts`, `confirm`, `metrics`,
 Tokens: cada dispositivo registrado en **Ajustes > Dispositivos** tiene su propio token (`spd_…`, se muestra
 una vez; se guarda solo su SHA-256 en `<storageDir>/assistant/devices.json`, hasta 50 equipos). Con ese
 token, el `deviceId` de la sesión es el del registro (el que manda el equipo se ignora), se anota la
-última conexión y la versión de firmware, y borrar el dispositivo lo deja afuera. El token compartido
+última conexión y la versión de firmware, y borrar el dispositivo lo
+deja afuera: si estaba conectado, recibe `auth_error` y se cierra en 10 s o menos. El token compartido
 (`VOICE_AUTH_TOKEN`) sigue funcionando, pero no puede aprobar acciones de la cola.
 
 | Cliente → servidor | Uso |
@@ -229,7 +230,7 @@ token, el `deviceId` de la sesión es el del registro (el que manda el equipo se
 | `audio_start {sampleRate, format}`, binario, `audio_end` | Audio de la respuesta, frase por frase: empieza a sonar mientras el modelo sigue escribiendo. `audio_end` dice que no viene más audio; el equipo todavía puede tener algo por reproducir |
 | `audio_stop` | Dejar de reproducir ya y descartar lo que quede: la persona habló encima (barge-in). No sale más audio de ese turno; un `audio_start` posterior es audio nuevo |
 | `metrics {sttMs, firstTextMs, firstAudioMs, totalMs, sttChunks}` | Latencias del turno, medidas desde el fin del habla; `totalMs` no cuenta la espera a que termine de sonar. También van al log |
-| `announce {id, text}` | El asistente habla por su cuenta (un recordatorio que venció, o qué espera aprobación); sigue `state: speaking` y el audio. Solo a dispositivos libres; se corta con `cancel` o hablando encima |
+| `announce {id, text, reminderId?}` | El asistente habla por su cuenta (un recordatorio que venció, o qué espera aprobación); sigue `state: speaking` y el audio. Solo a dispositivos libres; se corta con `cancel` o hablando encima |
 | `pending {count, action: {id, type, summary, payloadHash} \| null}` | Solo con token propio: cuántas acciones esperan y la más vieja. Llega al entrar y cuando cambia (revisa cada 10 s); la primera vez que el equipo está libre, la dice en voz alta |
 | `pending_result {id, status}` | La decisión del botón quedó registrada (`approved` o `rejected`). Si se aprobó para ejecutar, llega otra vez con cómo terminó (`executed`, `failed`, `uncertain` o `not_started`) y el equipo lo dice con `announce` |
 | `device_command {id, name, args}` | Orden de una herramienta del equipo: `set_volume {level}`, `set_brightness {level}` (0 a 100) o `status {}`. Sin `device_result` en 3 s, la herramienta falla |

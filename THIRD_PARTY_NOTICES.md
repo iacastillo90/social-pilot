@@ -138,6 +138,43 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+## Transcripción opcional con Parakeet (`STT_ENGINE=parakeet`)
+
+No va en el repo ni, por defecto, en la imagen `voice`: el paquete entra solo si la imagen se construye con
+`VOICE_PARAKEET=1`, y se usa solo si se elige ese motor.
+
+- `sherpa-onnx-node` 2.0.4 (y su binario `sherpa-onnx-linux-x64` u otro según la plataforma), licencia Apache-2.0
+  (campo `license` de ambos paquetes), de los autores de k2-fsa/sherpa-onnx (las cabeceras de su código dicen
+  Copyright Xiaomi Corporation; no se revisó un archivo NOTICE). Dependencia **opcional** de
+  `@social-pilot/voice-backend`; se carga con `import()` solo con `STT_ENGINE=parakeet`. El binario trae
+  `libonnxruntime.so` (ONNX Runtime, MIT, Copyright (c) Microsoft Corporation), sin su `ThirdPartyNotices.txt`.
+- **ONNX Runtime** 1.28.2 (`libonnxruntime.so` dentro de `sherpa-onnx-linux-x64`; la versión sale del propio
+  binario), licencia MIT, Copyright (c) Microsoft Corporation. Licencia:
+  <https://github.com/microsoft/onnxruntime/blob/v1.28.2/LICENSE>. Avisos de sus propias dependencias, que el paquete
+  npm no incluye: <https://github.com/microsoft/onnxruntime/blob/v1.28.2/ThirdPartyNotices.txt>. Es dependencia
+  indirecta de la imagen `voice` solo cuando se construye con `VOICE_PARAKEET=1`.
+- Modelo **Parakeet TDT 0.6B v3** (`nvidia/parakeet-tdt-0.6b-v3`), de NVIDIA, licencia CC-BY-4.0
+  (<https://creativecommons.org/licenses/by/4.0/>). Se usa la conversión a ONNX int8 de sherpa-onnx
+  (`sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8`). Atribución: «Parakeet TDT 0.6B v3, de NVIDIA, bajo CC-BY-4.0;
+  convertido a ONNX por el proyecto sherpa-onnx». Quien distribuya el modelo debe mantener este crédito y el enlace a
+  la licencia, e indicar si lo modificó.
+
+## Lectura de páginas
+
+@mozilla/readability 0.6.0, Apache-2.0, Copyright (c) 2010 Arc90 Inc y Mozilla. linkedom 0.18.15, ISC, Copyright (c)
+2020 Andrea Giammarchi. htmlparser2 12.0.0, MIT, Copyright (c) 2010-2022 Felix Böhm. Se usan como dependencias de
+`@social-pilot/core`.
+
+## Calendarios por CalDAV
+
+tsdav 2.5.3, licencia MIT, Copyright (c) 2021 natelindev. Se usa como dependencia de `@social-pilot/adapters`; sus
+dependencias `debug` y `xml-js` también son MIT. Radicale (GPL-3.0) se usa solo como contenedor aparte en las pruebas.
+
+## Incluido solo para las pruebas en la PC
+
+cJSON 1.7.18, licencia MIT, Copyright (c) 2009-2017 Dave Gamble and cJSON contributors. La licencia completa está junto al
+código, en `firmware/esp32/test/host/third_party/cJSON/LICENSE`. ESP-IDF también lo incluye en el firmware.
+
 ## Código de este repo
 
 `packages/voice-server/src/playback.ts` toma una idea, sin copiar código, de `xinnan-tech/xiaozhi-esp32-server` (MIT,
@@ -146,3 +183,18 @@ Copyright (c) 2025 xinnan-tech). Se cita por cortesía.
 ## Evaluado y no adoptado (no se distribuye)
 
 - smart-turn (código): BSD-2-Clause, Copyright (c) 2024–2025, Daily.
+
+## Herramientas de la CI
+
+Trivy y `aquasecurity/trivy-action` (Apache-2.0, Copyright Aqua Security Software Ltd.) se usan solo en la CI para
+revisar las imágenes y generar su SBOM. No se distribuyen ni entran en ninguna imagen.
+
+## Voz Kokoro en español (opcional)
+
+Kokoro v1.0 (hexgrad/Kokoro-82M), modelo y voces `ef_dora`, `em_alex` y `em_santa`, licencia Apache-2.0, Copyright
+hexgrad. Se usa la conversión a ONNX que publica k2-fsa/sherpa-onnx en su release `tts-models`
+(`kokoro-multi-lang-v1_0` y `kokoro-int8-multi-lang-v1_0`, cada una con su `LICENSE` Apache-2.0). El modelo no se
+distribuye en este repo ni en la imagen: se indica con `TTS_MODEL_DIR`. Ese archivo también trae `espeak-ng-data`
+(GPL-3.0): no se usa ni hace falta extraerlo, porque los fonemas del español salen de
+`packages/voice-backend/src/tts/spanish-phonemes.ts`, que es código propio.
+

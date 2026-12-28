@@ -1,3 +1,5 @@
+import http from 'node:http';
+
 import { WebSocketServer, WebSocket } from 'ws';
 import type { RawData } from 'ws';
 import { isValidConversationId, type ToolProvider, type TurnEvent } from '@social-pilot/assistant';
@@ -19,6 +21,8 @@ import {
   type VoiceState,
 } from './protocol.js';
 import { SpeechQueue } from './speech.js';
+import { DEFAULT_FILLER_DELAY_MS, FillerPhrases, WorkingFiller, type WorkingFillerConfig } from './filler.js';
+import { matchQuickIntent, sayDate, sayTime, sayVolume, type QuickIntent, type QuickIntentsConfig } from './quick-intents.js';
 import { ChunkedTranscriber } from './transcriber.js';
 import { approvalPrompt, type DeviceApprovals, type PendingSummary as DevicePending } from './approvals.js';
 import { SILERO_SAMPLE_RATE, type SileroModel } from './silero.js';
@@ -76,8 +80,19 @@ export interface VoiceServerConfig {
    * su id, que pasa a ser el `deviceId` de la sesión (el que manda el equipo se ignora).
    */
   verifyDeviceToken?: (token: string, firmware: string | undefined) => Promise<{ id: string } | undefined>;
+  /** Si un dispositivo sigue registrado; `dropRevoked` desconecta a los que ya no. */
+  isDeviceActive?: (id: string) => Promise<boolean>;
   /** Valida un pase de corta duración (el del dashboard); devuelve true si sirve. */
   verifyTicket?: (ticket: string) => boolean;
+  /**
+   * `POST /transcribe`: la API manda una nota de voz (por ejemplo de Telegram) y
+   * recibe el texto. Apagado si falta. `authorize` valida el pase del encabezado
+   * Authorization; `run` decodifica y transcribe. Nada se guarda.
+   */
+  transcribeFile?: {
+    authorize: (bearer: string) => boolean;
+    run: (audio: Buffer, signal: AbortSignal) => Promise<string>;
+  } | undefined;
   /**
    * Orígenes de navegador aceptados. El ESP32 no manda Origin y siempre entra;
    * una página web siempre lo manda, así que con la lista vacía ninguna entra.
@@ -105,8 +120,10 @@ export interface VoiceServerConfig {
   speak?: (text: string, session: DeviceSession, options: SpeakOptions) => Promise<void>;
   /** Audio que el equipo recibe antes de que le toque sonar (default 400 ms). */
   playbackLeadMs?: number;
-  /** Reloj del servidor; solo lo cambian las pruebas. */
+  /** Reloj del servidor; solo lo cambian las pruebas y la simulación. */
   clock?: Clock;
+  /** Hora real en milisegundos desde 1970, para poner en hora a los equipos. Ídem. */
+  wallNow?: () => number;
   /** Latencias de cada turno (para registrarlas). */
   onMetrics?: (metrics: TurnMetrics, session: DeviceSession) => void;
   /**
@@ -126,6 +143,16 @@ export interface VoiceServerConfig {
   deviceCommandTimeoutMs?: number;
   /** Tamaño máximo de un mensaje del WebSocket (default 256 KB; el audio llega en trozos chicos). */
   maxMessageBytes?: number;
+  /**
+   * Órdenes frecuentes que se atienden sin el modelo (hora, fecha, volumen,
+   * "para"). Apagado si falta; `main` lo prende salvo con VOICE_QUICK_INTENTS=off.
+   */
+  quickIntents?: QuickIntentsConfig | undefined;
+  /**
+   * Frase corta ("Un momento, lo reviso.") si una herramienta arranca y el
+   * turno todavía no dijo nada. Apagada si falta; `main` la prende salvo con VOICE_FILLER=off.
+   */
+  workingFiller?: WorkingFillerConfig | undefined;
   /** Tiempo para mandar `auth` después de conectar (default 10 s); pasado eso se cierra. */
   authTimeoutMs?: number;
   /** Cada cuánto se manda un ping; quien no responde al siguiente se desconecta (default 30 s, 0 lo apaga). */
@@ -181,6 +208,10 @@ type SocketSession = {
   carryText: string;
   /** El token se está verificando (el registro de dispositivos es asíncrono). */
   authenticating?: boolean;
+  /** El asistente espera un sí o un no: lo que se diga ahora es la respuesta, no un atajo. */
+  confirmationOpen?: boolean;
+  /** Entró con un token del registro: si se borra ahí, se lo desconecta. */
+  ownToken?: boolean;
   /** Entró con el token propio de un dispositivo registrado (puede aprobar con el botón). */
   registered?: boolean;
   /** Lo último que se le avisó de la cola, para mandar solo cambios. */
@@ -202,20 +233,23 @@ type SocketSession = {
   /** Lo último que se le mandó de recordatorios, para mandar solo cambios. */
   remindersKey?: string;
   /** Corta la conexión si no se autentica a tiempo. */
-  authTimer?: ReturnType<typeof setTimeout> | undefined;
+  authTimer?: unknown;
 };
 
 export class VoiceServer {
   private wss: WebSocketServer | null = null;
+  private http: http.Server | null = null;
   private sessions = new Map<WebSocket, SocketSession>();
   private config: VoiceServerConfig;
   private readonly sttLimit: Semaphore;
-  private heartbeat: ReturnType<typeof setInterval> | undefined;
+  private heartbeat: unknown;
   private readonly logger: Logger;
   private readonly clock: Clock;
+  private readonly fillerPhrases: FillerPhrases | undefined;
 
   constructor(config: VoiceServerConfig) {
     this.config = config;
+    this.fillerPhrases = config.workingFiller ? new FillerPhrases(config.workingFiller.phrases) : undefined;
     this.logger = config.logger ?? createLogger({ service: 'voice' });
     this.clock = config.clock ?? systemClock;
     this.sttLimit = new Semaphore(config.maxConcurrentTranscriptions ?? VOICE_LIMITS.maxConcurrentTranscriptions);
@@ -224,9 +258,10 @@ export class VoiceServer {
   async start(): Promise<void> {
     const allowedOrigins = this.config.allowedOrigins ?? [];
     const maxSessions = this.config.maxSessions ?? VOICE_LIMITS.maxSessions;
+    const httpServer = http.createServer((req, res) => void this.handleHttp(req, res));
+    this.http = httpServer;
     this.wss = new WebSocketServer({
-      port: this.config.port,
-      host: this.config.host ?? '0.0.0.0',
+      server: httpServer,
       maxPayload: this.config.maxMessageBytes ?? VOICE_LIMITS.maxMessageBytes,
       // Una página web ajena no puede abrir el socket: el navegador siempre manda Origin.
       verifyClient: (info: { origin?: string }, done: (ok: boolean, code?: number, message?: string) => void) => {
@@ -238,8 +273,11 @@ export class VoiceServer {
 
     const heartbeatMs = this.config.heartbeatMs ?? VOICE_LIMITS.heartbeatMs;
     if (heartbeatMs > 0) {
-      this.heartbeat = setInterval(() => this.checkAlive(), heartbeatMs);
-      this.heartbeat.unref();
+      const beat = (): void => {
+        this.checkAlive();
+        this.heartbeat = this.clock.setTimeout(beat, heartbeatMs);
+      };
+      this.heartbeat = this.clock.setTimeout(beat, heartbeatMs);
     }
 
     this.wss.on('connection', (ws: WebSocket) => {
@@ -250,15 +288,68 @@ export class VoiceServer {
       this.logger.error('websocket server error', { error: err });
     });
 
-    const { wss } = this;
     await new Promise<void>((resolve, reject) => {
-      wss.once('listening', resolve);
-      wss.once('error', reject);
+      httpServer.once('error', reject);
+      httpServer.listen(this.config.port, this.config.host ?? '0.0.0.0', () => {
+        httpServer.off('error', reject);
+        httpServer.on('error', (err: Error) => this.logger.error('websocket server error', { error: err }));
+        resolve();
+      });
     }).catch((error: unknown) => {
-      clearInterval(this.heartbeat);
+      this.clock.clearTimeout(this.heartbeat);
+      this.wss?.close();
       this.wss = null;
+      this.http = null;
       throw error;
     });
+  }
+
+  /** Puerto en el que quedó escuchando (útil con port 0). */
+  port(): number {
+    const address = this.http?.address();
+    return typeof address === 'object' && address ? address.port : this.config.port;
+  }
+
+  /** Lo que no es WebSocket: solo `POST /transcribe` si está prendido; lo demás, 426 como antes. */
+  private async handleHttp(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const reply = (status: number, body: Record<string, unknown> | string) => {
+      if (res.headersSent) return;
+      const json = typeof body !== 'string';
+      res.writeHead(status, { 'Content-Type': json ? 'application/json' : 'text/plain', Connection: 'close' });
+      res.end(json ? JSON.stringify(body) : body);
+    };
+    const path = (req.url ?? '').split('?')[0];
+    const transcribe = this.config.transcribeFile;
+    if (path !== '/transcribe' || !transcribe) return reply(426, 'Upgrade Required');
+    if (req.method !== 'POST') return reply(405, { error: 'method_not_allowed' });
+    const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
+    if (!bearer || !transcribe.authorize(bearer)) return reply(401, { error: 'unauthorized' });
+    const declared = Number(req.headers['content-length'] ?? 0);
+    if (declared > TRANSCRIBE_MAX_BYTES) return reply(413, { error: 'too_large' });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    try {
+      for await (const chunk of req) {
+        size += (chunk as Buffer).length;
+        if (size > TRANSCRIBE_MAX_BYTES) return reply(413, { error: 'too_large' });
+        chunks.push(chunk as Buffer);
+      }
+    } catch {
+      return reply(400, { error: 'bad_request' });
+    }
+    if (size === 0) return reply(400, { error: 'empty' });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TRANSCRIBE_TIMEOUT_MS);
+    res.on('close', () => controller.abort());
+    try {
+      const text = await this.sttLimit.run(() => transcribe.run(Buffer.concat(chunks), controller.signal), controller.signal);
+      reply(200, { text });
+    } catch (error) {
+      this.logger.warn('transcribe failed', { error: error instanceof Error ? error.message : String(error) });
+      reply(controller.signal.aborted ? 504 : 500, { error: 'transcribe_failed' });
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private handleConnection(ws: WebSocket): void {
@@ -288,7 +379,7 @@ export class VoiceServer {
       turnText: '',
       carryText: '',
       alive: true,
-      authTimer: setTimeout(() => {
+      authTimer: this.clock.setTimeout(() => {
         const entry = this.sessions.get(ws);
         if (entry && !entry.session.authenticated) {
           this.send(ws, { type: 'auth_error', reason: 'No se autenticó a tiempo' });
@@ -409,9 +500,10 @@ export class VoiceServer {
     }
 
     const { session } = entry;
-    clearTimeout(entry.authTimer);
+    this.clock.clearTimeout(entry.authTimer);
     entry.authTimer = undefined;
     session.authenticated = true;
+    entry.ownToken = registered !== undefined;
     session.client = dashboard ? 'dashboard' : 'device';
     session.deviceId = dashboard ? 'dashboard' : (registered?.id ?? String(msg.deviceId ?? '').slice(0, 64));
     session.protocol =
@@ -454,6 +546,28 @@ export class VoiceServer {
     }
   }
 
+  /**
+   * Desconecta a los dispositivos que se borraron en Ajustes: el token se revisa al
+   * conectarse, y sin esto un equipo borrado seguiría conversando hasta reiniciarse.
+   * Si el registro no se puede leer no se echa a nadie; se reintenta en la próxima vuelta.
+   */
+  async dropRevoked(): Promise<void> {
+    const { isDeviceActive } = this.config;
+    if (!isDeviceActive) return;
+    for (const entry of [...this.sessions.values()]) {
+      if (!entry.ownToken) continue;
+      try {
+        if (await isDeviceActive(entry.session.deviceId)) continue;
+      } catch (error) {
+        this.logger.error('device registry failed', { error });
+        return;
+      }
+      this.send(entry.ws, { type: 'auth_error', reason: 'El dispositivo se borró' });
+      this.endSession(entry.ws);
+      entry.ws.close(4001, 'auth_failed');
+    }
+  }
+
   /** Manda una orden al equipo y espera su `device_result`. */
   private deviceCommand(
     entry: SocketSession,
@@ -470,11 +584,11 @@ export class VoiceServer {
     const timeoutMs = this.config.deviceCommandTimeoutMs ?? 3000;
     return new Promise((resolve, reject) => {
       const done = (): void => {
-        clearTimeout(timer);
+        this.clock.clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);
         commands.delete(id);
       };
-      const timer = setTimeout(() => {
+      const timer = this.clock.setTimeout(() => {
         done();
         reject(new Error('El equipo no respondió a tiempo.'));
       }, timeoutMs);
@@ -528,7 +642,7 @@ export class VoiceServer {
       return;
     }
     const key = items.map((i) => `${i.id}|${i.text}`).join('\n');
-    const nowSeconds = Math.floor(Date.now() / 1000);
+    const nowSeconds = Math.floor((this.config.wallNow ?? Date.now)() / 1000);
     for (const entry of targets) {
       if (!this.sessions.has(entry.ws) || entry.remindersKey === key) continue;
       entry.remindersKey = key;
@@ -622,7 +736,7 @@ export class VoiceServer {
         entry,
         `pending:${action.id}`,
         approvalPrompt(action, snapshot.count),
-        () => heardKeys.add(spokenKey),
+        { onFinished: () => heardKeys.add(spokenKey) },
       ).then((heard) => {
         if (!heard) spoken.delete(spokenKey); // Se vuelve a decir en la próxima revisión.
       });
@@ -848,13 +962,17 @@ export class VoiceServer {
     let firstAudio: number | null = null;
     let sttChunks = 0;
     let speech: SpeechQueue | undefined;
+    let filler: WorkingFiller | undefined;
     this.setState(entry, 'thinking');
 
     try {
       let text = '';
+      /** Lo que dijo en esta frase, sin lo que quedó de la anterior. */
+      let heard = '';
       if (utterance) {
         const result = await utterance.transcriber.finish();
         text = result.text;
+        heard = text;
         sttChunks = result.chunks;
       }
       if (signal.aborted) return;
@@ -868,9 +986,22 @@ export class VoiceServer {
         this.send(ws, { type: 'transcription', text, confidence: 0.9 });
         if (!text) return; // Solo ruido: no hay nada que responder.
       }
+
+      // Atajo: una orden frecuente dicha con claridad se atiende sin el modelo.
+      // Solo en los equipos: el chat del dashboard sigue la conversación guardada y el atajo no queda en ella.
+      const quick = utterance && v1 && !input.confirmation && session.client === 'device' ? this.matchQuick(entry, heard, text) : undefined;
+      if (quick?.kind === 'stop') {
+        // "Para" o "cancela": lo que sonaba ya se cortó al empezar este turno; no hay nada que responder.
+        this.logQuick(entry, quick);
+        return;
+      }
       if (v1) this.send(ws, { type: 'conversation', id: session.conversationId });
 
-      if (!this.config.respond) throw new Error('El asistente no está configurado.');
+      const quickReply = quick ? await this.quickReply(entry, quick, signal) : undefined;
+      if (signal.aborted) return;
+      if (quick && quickReply !== undefined) this.logQuick(entry, quick);
+
+      if (quickReply === undefined && !this.config.respond) throw new Error('El asistente no está configurado.');
       speech = this.createSpeech(entry, signal, {
         // El protocolo 0 no transmite el texto: se habla la respuesta entera.
         whole: !v1,
@@ -878,8 +1009,23 @@ export class VoiceServer {
           firstAudio = this.clock.now();
         },
       });
+      const turnSpeech = speech;
+      const phrases = this.fillerPhrases;
+      if (turnSpeech && phrases && v1 && quickReply === undefined) {
+        filler = new WorkingFiller({
+          clock: this.clock,
+          delayMs: this.config.workingFiller?.delayMs ?? DEFAULT_FILLER_DELAY_MS,
+          started: () => signal.aborted || entry.turnSpoke || firstText !== null,
+          // Solo suena: no se manda como texto ni queda en la conversación.
+          say: () => turnSpeech.say(phrases.pick()),
+        });
+      }
 
-      const response = await this.config.respond(text, session, {
+      const respond = this.config.respond;
+      let asksConfirmation = false;
+      const response =
+        quickReply ??
+        (await (respond as NonNullable<typeof respond>)(text, session, {
         signal,
         ...(input.confirmation ? { confirmation: input.confirmation } : {}),
         ...(entry.deviceTools ? { tools: entry.deviceTools } : {}),
@@ -887,16 +1033,23 @@ export class VoiceServer {
           ? {
               onText: (delta: string) => {
                 if (signal.aborted || !delta) return;
+                filler?.cancel();
                 firstText ??= this.clock.now();
                 this.send(ws, { type: 'response_delta', text: delta });
                 speech?.push(delta);
               },
               onEvent: (event: TurnEvent) => {
-                if (!signal.aborted) this.forwardEvent(ws, event);
+                if (signal.aborted) return;
+                if (event.type === 'tool_call') filler?.toolStarted();
+                if (event.type === 'confirmation_required') asksConfirmation = true;
+                this.forwardEvent(ws, event);
               },
             }
           : {}),
-      });
+        }));
+      // Cada respuesta del modelo resuelve o descarta la confirmación anterior; si falla, sigue como estaba.
+      if (quickReply === undefined) entry.confirmationOpen = asksConfirmation;
+      filler?.cancel();
       if (signal.aborted) return;
       firstText ??= this.clock.now();
       this.send(ws, { type: 'response_text', text: response });
@@ -924,12 +1077,77 @@ export class VoiceServer {
       });
       await speech?.abandon();
     } finally {
+      filler?.cancel();
       await speech?.played();
       if (entry.turn === turn) {
         entry.turn = undefined;
         entry.turnSpoke = false;
         this.setState(entry, entry.vadMode ? 'listening' : 'idle');
       }
+    }
+  }
+
+  /**
+   * La orden de atajo de la frase, si el atajo está prendido. "Para" se busca
+   * solo en lo que se dijo ahora: si quedó una frase anterior sin responder, igual la cancela.
+   * Con una confirmación abierta no hay atajo: "cancela" tiene que rechazarla, no dejarla
+   * esperando un "sí" que se diga después por otra cosa.
+   */
+  private matchQuick(entry: SocketSession, heard: string, text: string): QuickIntent | undefined {
+    if (!this.config.quickIntents || entry.confirmationOpen) return undefined;
+    if (matchQuickIntent(heard)?.kind === 'stop') return { kind: 'stop' };
+    return matchQuickIntent(text);
+  }
+
+  /** Queda en el registro como un turno más, marcado como atajo (sin el texto de la persona). */
+  private logQuick(entry: SocketSession, intent: QuickIntent): void {
+    this.logger.info('turn quick intent', { intent: intent.kind, client: entry.session.client, deviceId: entry.session.deviceId });
+  }
+
+  /**
+   * La respuesta del atajo, o undefined para que responda el modelo (no hay
+   * equipo con volumen, o no se pudo leer el volumen actual). El volumen va
+   * por la misma herramienta del equipo que usa el modelo, con sus límites.
+   */
+  private async quickReply(entry: SocketSession, intent: QuickIntent, signal: AbortSignal): Promise<string | undefined> {
+    const timeZone = this.config.quickIntents?.timeZone;
+    const now = new Date((this.config.wallNow ?? Date.now)());
+    switch (intent.kind) {
+      case 'time':
+        return timeZone ? sayTime(now, timeZone) : undefined;
+      case 'date':
+        return timeZone ? sayDate(now, timeZone) : undefined;
+      case 'volume_set':
+      case 'volume_step': {
+        const tools = entry.deviceTools;
+        if (!tools) return undefined;
+        try {
+          if (!(await tools.listTools()).some((t) => t.name === 'device_set_volume')) return undefined;
+        } catch {
+          return undefined;
+        }
+        let level: number;
+        if (intent.kind === 'volume_set') {
+          level = intent.level;
+        } else {
+          const current = await tools
+            .callTool('device_status', {}, { signal })
+            .then((raw) => (JSON.parse(raw) as { volume?: unknown }).volume)
+            .catch(() => undefined);
+          if (typeof current !== 'number' || !Number.isFinite(current)) return undefined;
+          level = Math.max(0, Math.min(100, Math.round(current + intent.delta)));
+        }
+        try {
+          const raw = await tools.callTool('device_set_volume', { level }, { signal });
+          const applied = (JSON.parse(raw) as { volume?: unknown }).volume;
+          return sayVolume(typeof applied === 'number' && Number.isFinite(applied) ? applied : level);
+        } catch (error) {
+          if (signal.aborted) return undefined;
+          return `No pude cambiar el volumen: ${error instanceof Error ? error.message : String(error)}`;
+        }
+      }
+      default:
+        return undefined;
     }
   }
 
@@ -1015,7 +1233,7 @@ export class VoiceServer {
   private endSession(ws: WebSocket): void {
     const entry = this.sessions.get(ws);
     if (!entry) return;
-    clearTimeout(entry.authTimer);
+    this.clock.clearTimeout(entry.authTimer);
     this.cancelTurn(entry);
     this.dropUtterance(entry);
     this.sessions.delete(ws);
@@ -1059,20 +1277,21 @@ export class VoiceServer {
    * aviso dejó de sonar, así dos seguidos no se pisan. Devuelve en cuántos
    * dispositivos empezó a sonar.
    */
-  async announce(id: string, text: string): Promise<number> {
+  async announce(id: string, text: string, reminderId?: string): Promise<number> {
     const targets = this.idleDevices();
-    const heard = await Promise.all(targets.map((entry) => this.announceTo(entry, id, text)));
+    const heard = await Promise.all(targets.map((entry) => this.announceTo(entry, id, text, { reminderId })));
     return heard.filter(Boolean).length;
   }
 
-  /** Devuelve false si se cortó o falló antes de que sonara algo. `onFinished`: sonó completo. */
-  private async announceTo(entry: SocketSession, id: string, text: string, onFinished?: () => void): Promise<boolean> {
+  /** Devuelve false si se cortó o falló antes de que sonara algo. `onFinished`: sonó completo.
+   * `reminderId` le dice al equipo cuál de los recordatorios que guarda ya se dijo. */
+  private async announceTo(entry: SocketSession, id: string, text: string, options: { reminderId?: string | undefined; onFinished?: () => void } = {}): Promise<boolean> {
     this.interrupt(entry);
     const turn = new AbortController();
     entry.turn = turn;
     entry.turnSpoke = false;
     entry.turnText = '';
-    this.send(entry.ws, { type: 'announce', id, text });
+    this.send(entry.ws, { type: 'announce', id, text, ...(options.reminderId ? { reminderId: options.reminderId } : {}) });
     this.setState(entry, 'speaking');
     try {
       let started = false;
@@ -1084,7 +1303,7 @@ export class VoiceServer {
       });
       await speech?.finish(text);
       await speech?.played();
-      if (!failed && !turn.signal.aborted) onFinished?.();
+      if (!failed && !turn.signal.aborted) options.onFinished?.();
       return started || !(failed || turn.signal.aborted);
     } finally {
       if (entry.turn === turn) {
@@ -1111,7 +1330,7 @@ export class VoiceServer {
 
   async stop(): Promise<void> {
     if (!this.wss) return;
-    clearInterval(this.heartbeat);
+    this.clock.clearTimeout(this.heartbeat);
     this.heartbeat = undefined;
     for (const ws of [...this.sessions.keys()]) {
       this.endSession(ws);
@@ -1122,8 +1341,18 @@ export class VoiceServer {
       this.wss?.close(() => resolve());
     });
     this.wss = null;
+    await new Promise<void>((resolve) => {
+      if (!this.http) return resolve();
+      this.http.closeAllConnections?.();
+      this.http.close(() => resolve());
+    });
+    this.http = null;
   }
 }
+
+/** Nota de voz más grande que esto no se transcribe (unos 2 minutos de Opus). */
+export const TRANSCRIBE_MAX_BYTES = 2 * 1024 * 1024;
+const TRANSCRIBE_TIMEOUT_MS = 120_000;
 
 function parseCapabilities(value: unknown): DeviceCapability[] {
   if (!Array.isArray(value)) return [];
