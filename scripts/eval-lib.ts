@@ -172,16 +172,24 @@ export function scriptedLlm(steps: Scenario["fake"]): Pick<LlmClient, "chat" | "
   };
 }
 
+/**
+ * Reloj fijo de los escenarios: las fechas de los YAML ("mañana a las nueve") se
+ * escribieron para este momento. Con el reloj real, un recordatorio de ayer se
+ * rechaza por estar en el pasado y el escenario falla solo por el paso de los días.
+ */
+export const EVAL_NOW = "2026-12-26T12:00:00Z";
+const evalNow = (): Date => new Date(EVAL_NOW);
+
 export async function runScenario(scenario: Scenario, llm?: Pick<LlmClient, "chat" | "stream">): Promise<ScenarioResult> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), `sp-eval-${scenario.id}-`));
   const tools = createInProcessToolProvider({
     approvalsStore: createApprovalsStore(dir),
     auditLog: createAuditLog(dir),
-    planner: createPlanner({ storageDir: dir, timeZone: "America/Santiago" }),
+    planner: createPlanner({ storageDir: dir, timeZone: "America/Santiago", now: evalNow }),
     inbox: new InboxStore(dir),
   });
   try {
-    const planner = createPlanner({ storageDir: dir, timeZone: "America/Santiago" });
+    const planner = createPlanner({ storageDir: dir, timeZone: "America/Santiago", now: evalNow });
     for (const text of scenario.setup.memory) await tools.callTool("memory_save", { text });
     for (const title of scenario.setup.tasks) await tools.callTool("task_create", { title });
     if (scenario.setup.inbox.length) {
@@ -204,9 +212,9 @@ export async function runScenario(scenario: Scenario, llm?: Pick<LlmClient, "cha
     const stubbed: string[] = [];
     const stubs = new Map(scenario.setup.stubs.map((s) => [s.tool, s]));
     const events: TurnEvent[] = [];
-    const conversation = new Conversation({ id: `eval-${scenario.id}`, channel: scenario.channel, title: "", createdAt: "2026-12-26T12:00:00Z", updatedAt: "2026-12-26T12:00:00Z", messages: [] });
+    const conversation = new Conversation({ id: `eval-${scenario.id}`, channel: scenario.channel, title: "", createdAt: EVAL_NOW, updatedAt: EVAL_NOW, messages: [] });
     const memory = (await planner.memory.list()).map((m) => ({ text: m.text, inferred: m.status === "inferred" }));
-    const systemPrompt = buildSystemPrompt({ now: new Date("2026-12-26T12:00:00Z"), timeZone: "America/Santiago", channel: scenario.channel, memory });
+    const systemPrompt = buildSystemPrompt({ now: evalNow(), timeZone: "America/Santiago", channel: scenario.channel, memory });
     const reply = await runTurn({
       conversation,
       systemPrompt,
