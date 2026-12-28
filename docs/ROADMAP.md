@@ -146,6 +146,7 @@ Estado: **hecha en código, probada con APIs simuladas**. Falta probar cada red 
 | Instagram | Instagram Graph API | Imagen con texto (obligatoria) | Meta descarga la imagen desde un enlace firmado de 1 h: requiere `PUBLIC_URL` https. |
 | TikTok | Content Posting API (Direct Post) | Video de hasta 64 MB | Sin auditoría de TikTok solo publica privado: `TIKTOK_PRIVACY=SELF_ONLY`. Renueva el token solo. |
 | WhatsApp | WhatsApp Business Cloud API | Mensaje de texto a un número | Fuera de la ventana de 24 h WhatsApp exige plantillas aprobadas. Evolution API queda como experimental y no se usa. |
+| Bluesky | Protocolo AT | Texto (300 caracteres) o texto con imagen | Contraseña de aplicación; sin costo ni revisión de app. |
 | Telegram | Bot API | Texto o foto con texto en un canal; además aprueba y rechaza | Avisa las pendientes con botones; solo cuentan usuarios y chats permitidos. |
 
 Lo que quedó:

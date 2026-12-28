@@ -20,7 +20,7 @@ function expiryField(help: string): CredentialField {
   return { key: TOKEN_EXPIRY_FIELD, label: "Vence el token", secret: false, type: "date", placeholder: "2027-02-15", help };
 }
 
-export type NetworkId = "linkedin" | "facebook" | "instagram" | "whatsapp" | "tiktok" | "telegram";
+export type NetworkId = "linkedin" | "facebook" | "instagram" | "whatsapp" | "tiktok" | "telegram" | "bluesky";
 
 export type NetworkDefinition = {
   id: NetworkId;
@@ -110,6 +110,16 @@ export const NETWORKS: NetworkDefinition[] = [
     fields: [
       { key: "channelId", label: "Canal", secret: false, placeholder: "@micanal", help: "@nombre si es público, o el id que empieza con -100 si es privado" },
       { key: "botToken", label: "Token del bot", secret: true, help: "Lo da @BotFather. Vacío, usa TELEGRAM_BOT_TOKEN del servidor" },
+    ],
+  },
+  {
+    id: "bluesky",
+    label: "Bluesky",
+    supported: true,
+    api: "API abierta de Bluesky (protocolo AT). Gratis y sin revisión de app",
+    fields: [
+      { key: "handle", label: "Usuario", secret: false, placeholder: "ana.bsky.social" },
+      { key: "appPassword", label: "Contraseña de aplicación", secret: true, help: "Se crea en Bluesky, en los ajustes de privacidad y seguridad. No uses la contraseña de tu cuenta" },
     ],
   },
 ];

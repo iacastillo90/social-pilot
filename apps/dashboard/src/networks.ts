@@ -7,10 +7,11 @@ export const NETWORK_LABEL: Record<SocialNetwork, string> = {
   instagram: "Instagram",
   tiktok: "TikTok",
   telegram: "Telegram",
+  bluesky: "Bluesky",
   whatsapp: "WhatsApp",
 };
 
-export const POST_NETWORKS = ["linkedin", "facebook", "instagram", "tiktok", "telegram"] as const;
+export const POST_NETWORKS = ["linkedin", "facebook", "instagram", "tiktok", "telegram", "bluesky"] as const;
 export type PostNetwork = (typeof POST_NETWORKS)[number];
 
 /** Largo máximo del texto por red (el servidor aplica el mismo límite). */
@@ -20,6 +21,7 @@ export const TEXT_LIMIT: Record<SocialNetwork, number> = {
   instagram: 2200,
   tiktok: 2200,
   telegram: 4096,
+  bluesky: 300,
   whatsapp: 4096,
 };
 
@@ -78,5 +80,6 @@ export const QUOTA_LABEL: Record<string, string> = {
   instagram_post: "Publicaciones en Instagram",
   tiktok_post: "Videos en TikTok",
   telegram_post: "Publicaciones en Telegram",
+  bluesky_post: "Publicaciones en Bluesky",
   whatsapp_message: "Mensajes de WhatsApp",
 };

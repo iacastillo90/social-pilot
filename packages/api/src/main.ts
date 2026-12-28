@@ -70,7 +70,7 @@ const profileStore = createProfileStore();
 const personaStore = createPersonaStore();
 // `createApiHandler` envuelve el publisher para resolver las imágenes del almacén.
 const resolvePublisher = createPublisherResolver(credentials);
-// Facebook, Instagram, TikTok, Telegram y WhatsApp. Instagram descarga la imagen desde un
+// Facebook, Instagram, TikTok, Telegram, Bluesky y WhatsApp. Instagram descarga la imagen desde un
 // enlace firmado y temporal, así que solo funciona si PUBLIC_URL es https.
 const publicMediaSecret = await loadPublicMediaSecret(loadConfig().storageDir);
 const resolveNetworkPublisher = createNetworkPublisherResolver({

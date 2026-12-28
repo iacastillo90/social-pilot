@@ -1,13 +1,16 @@
 import { expiryFrom, type CredentialsStore, type MessagePayload, type NetworkPublisher, type PostVisibility, type SocialNetwork } from "@social-pilot/core";
 
+import { createBlueskyPublisher } from "./bluesky.js";
 import { createFacebookPublisher } from "./facebook.js";
 import { createInstagramPublisher } from "./instagram.js";
 import { createTelegramChannelPublisher } from "./telegram.js";
 import { createTikTokPublisher, TIKTOK_PRIVACY, type TikTokPrivacy } from "./tiktok.js";
 import { createWhatsAppPublisher } from "./whatsapp.js";
 
+export * from "./bluesky.js";
 export * from "./facebook.js";
 export * from "./http.js";
+export * from "./image-privacy.js";
 export * from "./instagram.js";
 export * from "./telegram.js";
 export * from "./tiktok.js";
@@ -30,7 +33,7 @@ export type NetworkResolverOptions = {
   media?: MediaAccess | undefined;
   fetchFn?: typeof fetch;
   /** Solo tests: URLs base de las APIs. */
-  baseUrls?: { graph?: string; tiktok?: string; telegram?: string };
+  baseUrls?: { graph?: string; tiktok?: string; telegram?: string; bluesky?: string };
   /** Solo tests: espera entre consultas de Instagram. */
   instagramPollMs?: number;
 };
@@ -155,6 +158,25 @@ export function createNetworkPublisherResolver(options: NetworkResolverOptions) 
           const post = payload as StoredPost;
           const image = await readImage(options.media, post.imageMediaId);
           return telegram.publish({ text: post.text, ...(image ? { image } : {}) });
+        },
+      };
+    }
+
+    if (network === "bluesky") {
+      const handle = pick(stored.handle, env.BLUESKY_HANDLE)?.replace(/^@/, "");
+      const appPassword = pick(stored.appPassword, env.BLUESKY_APP_PASSWORD);
+      if (!handle || !appPassword) return undefined;
+      const bluesky = createBlueskyPublisher({
+        handle,
+        appPassword,
+        fetchFn,
+        ...(options.baseUrls?.bluesky ? { baseUrl: options.baseUrls.bluesky } : {}),
+      });
+      return {
+        async publish(payload) {
+          const post = payload as StoredPost;
+          const image = await readImage(options.media, post.imageMediaId);
+          return bluesky.publish({ text: post.text, ...(image ? { image } : {}) });
         },
       };
     }

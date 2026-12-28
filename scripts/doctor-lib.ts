@@ -60,6 +60,10 @@ export function diagnose(env: Env): Finding[] {
   const linkedin = set(env, "LINKEDIN_ACCESS_TOKEN") || set(env, "ACCESS_TOKEN");
   out.push({ level: "ok", area: "LinkedIn", text: linkedin ? "Token definido (también puede venir del panel)." : "Sin token en el entorno (puede estar guardado desde el panel)." });
   if (set(env, "LINKEDIN_REFRESH_TOKEN")) together(env, out, "LinkedIn (renovación)", ["LINKEDIN_REFRESH_TOKEN", "LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET"]);
+  together(env, out, "Bluesky", ["BLUESKY_HANDLE", "BLUESKY_APP_PASSWORD"]);
+  if (set(env, "BLUESKY_APP_PASSWORD") && !/^[a-z0-9]{4}(-[a-z0-9]{4}){3}$/i.test(env.BLUESKY_APP_PASSWORD!.trim())) {
+    out.push({ level: "aviso", area: "Bluesky", text: "BLUESKY_APP_PASSWORD no parece una contraseña de aplicación (xxxx-xxxx-xxxx-xxxx). No uses la de tu cuenta." });
+  }
   together(env, out, "Facebook", ["FACEBOOK_PAGE_ID", "FACEBOOK_PAGE_ACCESS_TOKEN"]);
   if (together(env, out, "Instagram", ["INSTAGRAM_USER_ID", "INSTAGRAM_ACCESS_TOKEN"]) && !/^https:\/\//.test(env.PUBLIC_URL ?? "")) {
     out.push({ level: "error", area: "Instagram", text: "Instagram necesita PUBLIC_URL https alcanzable desde internet." });

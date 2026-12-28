@@ -58,7 +58,7 @@ describe("publicadores de otras redes", () => {
 
   it("sin credenciales la red no está conectada", async () => {
     const resolve = createNetworkPublisherResolver({ credentials, env: {} });
-    for (const network of ["facebook", "instagram", "tiktok", "telegram", "whatsapp"] as const) {
+    for (const network of ["facebook", "instagram", "tiktok", "telegram", "bluesky", "whatsapp"] as const) {
       expect(await resolve(network)).toBeUndefined();
     }
   });

@@ -82,7 +82,7 @@ describe("otras redes en la API", () => {
 
   it("dice qué redes están conectadas y redacta, aprueba y publica en Facebook", async () => {
     const config: any = await (await fetch(`${base}/api/config`, { headers: auth })).json();
-    expect(config.networks).toEqual({ facebook: true, instagram: false, tiktok: false, telegram: false, whatsapp: false });
+    expect(config.networks).toEqual({ facebook: true, instagram: false, tiktok: false, telegram: false, bluesky: false, whatsapp: false });
 
     const created = await post("/api/posts", { network: "facebook", text: "Hola Facebook", visibility: "PUBLIC" });
     expect(created.status).toBe(201);

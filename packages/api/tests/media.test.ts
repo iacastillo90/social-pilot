@@ -243,6 +243,24 @@ describe("Media & Profile API", () => {
     expect(Buffer.compare(Buffer.from(calls[0]!.image!.bytes), PNG_1X1)).toBe(0);
   });
 
+  it("avisa al crear el borrador si la imagen pesa más de lo que admite la red", async () => {
+    await start();
+    const form = new FormData();
+    form.set("kind", "post_image");
+    form.set("file", new File([PNG_1X1, new Uint8Array(2_000_000)], "grande.png", { type: "image/png" }));
+    const asset = (await json(fetch(`${base}/media`, { method: "POST", headers: CLIENT, body: form }))) as { id: string };
+    const draft = (network: string) =>
+      fetch(`${base}/posts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "Hola", visibility: "PUBLIC", network, imageMediaId: asset.id }),
+      });
+    const refused = await draft("bluesky");
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("2 MB");
+    expect((await draft("facebook")).status).toBe(201);
+  });
+
   it("rejects drafts whose image is missing, of the wrong kind, or not publishable", async () => {
     await start();
 
