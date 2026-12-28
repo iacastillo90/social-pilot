@@ -50,6 +50,8 @@ export type Action = {
   executeRequestedAt?: string;
   executedAt?: string;
   result?: { postUrn?: string; externalId?: string; url?: string; text?: string } | null;
+  /** TikTok procesa el video después de recibirlo; sin este dato, lo ejecutado está publicado. */
+  delivery?: { state: "processing" | "published" | "rejected" | "unknown" };
   error?: string;
   /** Falló sin saber si llegó a salir. */
   uncertain?: boolean;

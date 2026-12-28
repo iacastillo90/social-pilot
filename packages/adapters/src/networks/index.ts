@@ -123,6 +123,7 @@ export function createNetworkPublisherResolver(options: NetworkResolverOptions) 
         },
       });
       return {
+        checkDelivery: tiktok.checkDelivery,
         async publish(payload) {
           const post = payload as StoredPost;
           if (!post.videoMediaId) throw new Error("TikTok needs a video");

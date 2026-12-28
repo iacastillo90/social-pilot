@@ -3,6 +3,7 @@ import { ArrowUp, CircleAlert, CircleCheck, LoaderCircle, MessageSquarePlus, Mic
 
 import { api, ApiError, type Action, type ChatMessageView, type ChatRequest, type ChatToolView, type ConversationSummary } from "./api";
 import { applyChatEvent, applyVoiceMessage, EMPTY_CHAT, fromConversation, startTurn, toolLabel, type ChatState } from "./chat-state";
+import { deliveryLabel } from "./networks";
 import { ErrorNote, Pill, useLoad, type ToastFn } from "./ui";
 import { VoiceClient, type VoiceStatus } from "./voice";
 
@@ -417,7 +418,7 @@ const STATUS_LABEL: Partial<Record<Action["status"], [string, "ok" | "warn" | "b
 function ActionCard({ action, toast, onChanged }: { action: Action | undefined; toast: ToastFn; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   if (!action) return null;
-  const [label, tone] = action.uncertain ? (["Resultado incierto", "warn"] as const) : (STATUS_LABEL[action.status] ?? [action.status, "mute"]);
+  const [label, tone] = action.uncertain ? (["Resultado incierto", "warn"] as const) : (deliveryLabel(action) ?? STATUS_LABEL[action.status] ?? [action.status, "mute"]);
   const isMessage = action.type === "send_message";
   const approval: [() => Promise<unknown>, string] = isMessage
     ? [() => api.approve(action), "Publicación aprobada"]

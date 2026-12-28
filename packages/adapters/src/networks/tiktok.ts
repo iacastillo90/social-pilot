@@ -1,3 +1,5 @@
+import type { DeliveryCheck } from "@social-pilot/core";
+
 import { errorDetail, NetworkApiError, sendFinal } from "./http.js";
 
 export const TIKTOK_BASE_URL = "https://open.tiktokapis.com";
@@ -19,6 +21,20 @@ export type TikTokConfig = {
 
 /** Hasta 64 MB TikTok acepta el video en un solo trozo. */
 const SINGLE_CHUNK_MAX = 64 * 1024 * 1024;
+
+/** Por qué TikTok no publicó un video que ya había recibido, y qué se puede hacer. */
+const FAIL_REASONS: Record<string, string> = {
+  file_format_check_failed: "TikTok no acepta el formato del video",
+  duration_check_failed: "El video no tiene la duración que permite TikTok",
+  frame_rate_check_failed: "TikTok no acepta los cuadros por segundo del video",
+  picture_size_check_failed: "TikTok no acepta el tamaño de imagen del video",
+  internal: "TikTok tuvo un problema propio al procesar el video. Se puede volver a pedir más tarde",
+  auth_removed: "Se quitó el permiso de la app en TikTok. Hay que conectarla de nuevo en Ajustes",
+  spam_risk_too_many_posts: "TikTok no permite más publicaciones por hoy desde una app. Se puede publicar desde TikTok",
+  spam_risk_user_banned_from_posting: "TikTok tiene bloqueada la cuenta para publicar",
+  spam_risk_text: "TikTok marcó el texto como spam. Hay que cambiarlo antes de volver a pedirlo",
+  spam_risk: "TikTok marcó la publicación como riesgosa",
+};
 
 /**
  * Sube un video con la Content Posting API (Direct Post). Una app que TikTok
@@ -71,7 +87,28 @@ export function createTikTokPublisher(config: TikTokConfig) {
     return { publish_id: json.data.publish_id, upload_url: json.data.upload_url };
   }
 
+  /** Consulta el estado de un video ya subido (`/v2/post/publish/status/fetch/`). */
+  async function status(publishId: string, retried = false): Promise<DeliveryCheck> {
+    const res = await fetchFn(`${base}/v2/post/publish/status/fetch/`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json; charset=UTF-8" },
+      body: JSON.stringify({ publish_id: publishId }),
+    });
+    if (res.status === 401 && !retried && (await refresh())) return status(publishId, true);
+    if (!res.ok) throw new NetworkApiError("TikTok", res.status, await errorDetail(res));
+    const json = (await res.json()) as { data?: { status?: string; fail_reason?: string }; error?: { code?: string; message?: string } };
+    if (json.error?.code && json.error.code !== "ok") throw new NetworkApiError("TikTok", 400, json.error.message || json.error.code);
+    if (json.data?.status === "PUBLISH_COMPLETE") return { state: "published" };
+    if (json.data?.status === "FAILED") {
+      const code = json.data.fail_reason ?? "";
+      return { state: "rejected", reason: FAIL_REASONS[code] ?? `TikTok rechazó el video${/^\w{1,60}$/.test(code) ? ` (${code})` : ""}` };
+    }
+    return { state: "processing" };
+  }
+
   return {
+    checkDelivery: (publishId: string) => status(publishId),
+
     async publish(input: {
       text: string;
       privacy: TikTokPrivacy;

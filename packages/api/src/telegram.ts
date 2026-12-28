@@ -315,8 +315,10 @@ export function createTelegramBot(deps: TelegramDeps) {
     let count = 0;
     for (const { action, outcome } of unreportedOutcomes(await deps.approvalsStore.list(), "telegram", now())) {
       const chatId = action.requestedFrom?.ref;
-      if (!chatId || !allowedChats.has(chatId) || reporting.has(action.id)) continue;
-      reporting.add(action.id);
+      // Con el estado: TikTok puede rechazar después un video que ya se contó como subido.
+      const key = `${action.id}:${action.status}`;
+      if (!chatId || !allowedChats.has(chatId) || reporting.has(key)) continue;
+      reporting.add(key);
       try {
         const url = (action.result as { url?: unknown } | null | undefined)?.url;
         const link = outcome.status === "executed" && typeof url === "string" ? `\n${url}` : "";
@@ -325,7 +327,7 @@ export function createTelegramBot(deps: TelegramDeps) {
         await send(chatId, `${outcome.text}${link}\n\n${about}`);
       } catch (error) {
         // Se vuelve a intentar en la próxima vuelta, sin frenar los demás resultados.
-        reporting.delete(action.id);
+        reporting.delete(key);
         log(`resultado sin avisar: ${error instanceof Error ? error.message : String(error)}`);
         continue;
       }

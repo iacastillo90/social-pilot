@@ -506,7 +506,11 @@ aprobado espera.
     `FINISHED` y `media_publish`. Meta limita a 50 publicaciones por día por cuenta.
   - TikTok: Direct Post (`/v2/post/publish/video/init/` y subida en un bloque de hasta 64 MB). Renueva el
     token con el refresh token ante un 401 y guarda el nuevo. Mientras TikTok no audite la app solo puede
-    publicar privado: `TIKTOK_PRIVACY=SELF_ONLY`.
+    publicar privado: `TIKTOK_PRIVACY=SELF_ONLY`. TikTok procesa el video después de recibirlo: la acción queda
+    `executed` con `delivery.state: "processing"` y la API consulta `/v2/post/publish/status/fetch/` cada vez más
+    espaciado. `PUBLISH_COMPLETE` la confirma; `FAILED` la deja `failed` con el motivo, un aviso en el panel y la voz, y
+    un mensaje en Telegram si se aprobó ahí. No se reintenta ni devuelve el cupo. A las 24 h sin respuesta queda
+    `unknown`. Que TikTok quite un video después de publicarlo no se detecta.
   - Telegram: Bot API `sendMessage` o `sendPhoto` (bytes de la imagen) en un canal, `@nombre` o `-100…`, donde el
     bot sea administrador. Texto plano, sin `parse_mode`. `TELEGRAM_CHANNEL_ID` y el token de Conexiones o
     `TELEGRAM_BOT_TOKEN`; sin canal, el bot no publica. No acepta ids de personas.

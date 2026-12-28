@@ -63,7 +63,8 @@ fallida cortaba otra del mismo conector) y 3 leves. Los graves y medios están c
 Riesgos y decisiones:
 - Un error 5xx o un corte al publicar ahora es "resultado incierto" y gasta cupo: puede no haber salido. Se prefirió eso a
   arriesgar un envío doble.
-- TikTok solo confirma que recibió el video; el estado final no se consulta y el mensaje lo dice.
+- TikTok solo confirma que recibió el video; el mensaje lo dice. Desde el 28-12-2026 se consulta después el estado final
+  y un rechazo se avisa (ver `docs/SPEC.md`).
 - Si la red publica y justo falla el guardado, la acción queda "publicándose" hasta 15 minutos y después incierta.
 - La CLI (`approve`) solo aprueba, como antes.
 - Un pedido que no empezó en 15 minutos se retira; la acción sigue aprobada para ejecutarla a mano.

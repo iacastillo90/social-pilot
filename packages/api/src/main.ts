@@ -37,6 +37,7 @@ import {
 
 import { ConnectorHub, ConversationRepository } from "@social-pilot/assistant";
 
+import { createDeliveryCheck } from "./delivery-check.js";
 import { createTokenExpiryCheck } from "./token-expiry.js";
 import { describeDashboardAuth, resolveDashboardAuth } from "./auth.js";
 import {
@@ -189,6 +190,7 @@ const recoverInterrupted = async () => {
   for (const action of recovered) logger.warn("publication interrupted, marked as failed", { actionId: action.id });
 };
 
+const checkDeliveries = createDeliveryCheck({ service: scheduler, notify: planner.notifications.notify, logger });
 const checkTokenExpiry = createTokenExpiryCheck({ credentials, notify: planner.notifications.notify });
 
 const SCHEDULER_MS = Number(process.env.SOCIAL_PILOT_SCHEDULER_MS ?? 30000);
@@ -213,6 +215,8 @@ const periodic = startPeriodic(
       },
     },
     { name: "interrupted-posts", run: recoverInterrupted },
+    // Videos que TikTok recibió y seguía procesando: puede rechazarlos después.
+    { name: "deliveries", run: checkDeliveries },
     ...(emailConfig
       ? [
           {

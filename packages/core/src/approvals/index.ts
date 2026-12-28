@@ -21,6 +21,12 @@ export function runsOnApproval(action: { type: ActionType }): boolean {
   return action.type === "publish_post" || action.type === "connector_call";
 }
 
+/**
+ * Qué pasó después de que la red aceptó el envío, en las que procesan aparte (TikTok):
+ * sigue procesando, lo publicó, lo rechazó o nunca lo confirmó.
+ */
+export type DeliveryState = "processing" | "published" | "rejected" | "unknown";
+
 export type PendingAction = {
   id: string;
   type: ActionType;
@@ -53,6 +59,8 @@ export type PendingAction = {
   outcomeReportedAt?: string;
   executedAt?: string;
   result?: unknown;
+  /** Solo en redes que procesan el envío aparte; sin este dato, lo ejecutado está publicado. */
+  delivery?: { state: DeliveryState; checkedAt?: string };
   error?: string;
   /** Falló sin saber si llegó a salir. Hay que revisar antes de pedirla de nuevo. */
   uncertain?: boolean;
@@ -115,7 +123,12 @@ export interface ApprovalsStore {
    */
   claimForExecution(id: string, owner?: string): Promise<PendingAction>;
   /** Cierra una acción "executing" como ejecutada con el resultado real. */
-  completeExecution(id: string, result: unknown): Promise<PendingAction>;
+  completeExecution(id: string, result: unknown, options?: { processing?: boolean }): Promise<PendingAction>;
+  /**
+   * Anota lo que contestó la red sobre un envío que seguía procesando. Un rechazo
+   * deja la acción como fallida, con el motivo.
+   */
+  recordDelivery(id: string, state: DeliveryState, reason?: string): Promise<PendingAction>;
   /** Cierra una acción "executing" como fallida con el error visible. */
   failExecution(id: string, error: string, options?: { uncertain?: boolean }): Promise<PendingAction>;
   /**
@@ -316,13 +329,26 @@ class FileApprovalsStore implements ApprovalsStore {
     });
   }
 
-  async completeExecution(id: string, result: unknown): Promise<PendingAction> {
+  async completeExecution(id: string, result: unknown, options: { processing?: boolean } = {}): Promise<PendingAction> {
     return this.mutate(id, (action, now) => {
       if (action.status !== "executing") {
         throw new ActionStateError(`Cannot complete action: action is in "${action.status}" status`);
       }
       const { executingSince: _started, executingBy: _owner, ...rest } = action;
-      return { ...rest, status: "executed", executedAt: now.toISOString(), result };
+      return { ...rest, status: "executed", executedAt: now.toISOString(), result, ...(options.processing ? { delivery: { state: "processing" } } : {}) };
+    });
+  }
+
+  async recordDelivery(id: string, state: DeliveryState, reason?: string): Promise<PendingAction> {
+    return this.mutate(id, (action, now) => {
+      if (action.status !== "executed" || action.delivery?.state !== "processing") {
+        throw new ActionStateError(`Cannot record delivery: action is not being processed by the network`);
+      }
+      const updated: PendingAction = { ...action, delivery: { state, checkedAt: now.toISOString() } };
+      if (state !== "rejected") return updated;
+      // En Telegram ya se contó que se había subido: se cuenta de nuevo. La voz lo dice por los avisos.
+      if (action.requestedFrom?.channel === "telegram") delete updated.outcomeReportedAt;
+      return { ...updated, status: "failed", ...(reason ? { error: reason } : {}) };
     });
   }
 

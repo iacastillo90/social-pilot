@@ -16,7 +16,7 @@ import {
   type ToastFn,
   type Tone,
 } from "./ui";
-import { QUOTA_LABEL, actionText, isConnectorCall, networkOf, networkReady, targetLabel } from "./networks";
+import { QUOTA_LABEL, actionText, deliveryLabel, isConnectorCall, networkOf, networkReady, targetLabel } from "./networks";
 
 export const STATUS: Record<ActionStatus, { label: string; tone: Tone }> = {
   pending: { label: "Esperando revisión", tone: "person" },
@@ -67,15 +67,17 @@ export function linkedinUrl(urn: string | undefined): string | undefined {
 
 function statusLabel(a: Action): string {
   if (a.uncertain) return "Resultado incierto";
+  const delivery = deliveryLabel(a);
+  if (delivery) return delivery[0];
   return isConnectorCall(a) && a.status === "executed" ? "Ejecutada" : STATUS[a.status].label;
 }
 
-/** Enlace a lo publicado: LinkedIn por URN; Facebook por la URL que devolvió su API. */
+/** Enlace a lo publicado: LinkedIn por URN; Facebook y Telegram por la URL que devolvió su API. */
 export function publishedUrl(a: Action): string | undefined {
   if (isConnectorCall(a)) return undefined;
   if (networkOf(a) === "linkedin") return linkedinUrl(a.result?.postUrn);
   const url = a.result?.url;
-  return url && /^https:\/\/(www\.)?facebook\.com\/[\w./?=&-]+$/.test(url) ? url : undefined;
+  return url && /^https:\/\/((www\.)?facebook\.com|t\.me)\/[\w./?=&-]+$/.test(url) ? url : undefined;
 }
 
 /* ================= Calendario (historial) ================= */
@@ -212,7 +214,7 @@ export function CalendarView({ config, toast }: { config: AppConfig | null; toas
               return (
                 <li key={a.id}>
                   <div className="h-head">
-                    <Pill tone={a.uncertain ? "warn" : STATUS[a.status].tone}>{statusLabel(a)}</Pill>
+                    <Pill tone={a.uncertain ? "warn" : (deliveryLabel(a)?.[1] ?? STATUS[a.status].tone)}>{statusLabel(a)}</Pill>
                     <Pill tone="mute">{targetLabel(a)}</Pill>
                     <small className="muted">{formatDate(a.executedAt ?? a.rejectedAt ?? a.createdAt)}</small>
                     {a.status === "executed" && !isConnectorCall(a) && (
