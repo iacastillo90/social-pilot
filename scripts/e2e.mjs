@@ -24,7 +24,7 @@ const TOKEN = "e2e-dashboard-token-0123456789abcdef";
 const CLIENT = { "x-social-pilot-client": "e2e" };
 
 /** Variables que podrían dar credenciales reales: fuera del entorno de la prueba. */
-const SECRET_PREFIXES = ["LINKEDIN_", "FACEBOOK_", "INSTAGRAM_", "TIKTOK_", "WHATSAPP_", "TELEGRAM_", "EVOLUTION_", "OPENAI_", "ANTHROPIC_"];
+const SECRET_PREFIXES = ["LINKEDIN_", "FACEBOOK_", "INSTAGRAM_", "TIKTOK_", "WHATSAPP_", "TELEGRAM_", "BLUESKY_", "EVOLUTION_", "OPENAI_", "ANTHROPIC_"];
 
 const children = [];
 let failures = 0;

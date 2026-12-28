@@ -1,9 +1,8 @@
+import { TELEGRAM_MAX_PHOTO_BYTES } from "@social-pilot/core";
+
 import { NetworkApiError, readFinal, sendFinal } from "./http.js";
 
 export const TELEGRAM_API_URL = "https://api.telegram.org";
-
-/** La Bot API no recibe fotos más grandes; el panel deja subir hasta 20 MB. */
-export const TELEGRAM_MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 
 export type TelegramChannelConfig = {
   botToken: string;

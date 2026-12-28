@@ -25,6 +25,8 @@ describe("pnpm doctor", () => {
   it("marca las variables que van juntas y los formatos", () => {
     expect(levels({ FACEBOOK_PAGE_ID: "1" })).toContain("error Facebook");
     expect(levels({ TELEGRAM_BOT_TOKEN: `123456:${"A".repeat(35)}`, TELEGRAM_ALLOWED_CHAT_IDS: "1,2" })).toContain("error Telegram");
+    expect(levels({ BLUESKY_HANDLE: "ana.bsky.social" })).toContain("error Bluesky");
+    expect(levels({ BLUESKY_HANDLE: "ana.bsky.social", BLUESKY_APP_PASSWORD: "miclave" })).toContain("aviso Bluesky");
     expect(levels({ TELEGRAM_BOT_TOKEN: "no-es-un-token" })).toContain("error Telegram");
     expect(levels({ TELEGRAM_BOT_TOKEN: `123456:${"A".repeat(35)}`, TELEGRAM_CHANNEL_ID: "12345" })).toContain("error Telegram");
     expect(levels({ TELEGRAM_BOT_TOKEN: `123456:${"A".repeat(35)}`, TELEGRAM_CHANNEL_ID: "@micanal" })).not.toContain("error Telegram");

@@ -95,7 +95,7 @@ describe("contrato dashboard ↔ API", () => {
   it("lee la configuración con los campos que usa la portada", async () => {
     const config = await api.config();
     expect(config).toMatchObject({ publishingEnabled: true, authRequired: true, mediaMode: "file" });
-    expect(config.networks).toEqual({ facebook: false, instagram: false, tiktok: false, telegram: false, whatsapp: false });
+    expect(config.networks).toEqual({ facebook: false, instagram: false, tiktok: false, telegram: false, bluesky: false, whatsapp: false });
   });
 
   it("borrador → aprobar con el hash → publicar, y el registro lo cuenta", async () => {

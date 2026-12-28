@@ -1,6 +1,6 @@
 # social-pilot — SPEC
 
-Estado: fase A completa; fases 1 a 6 del roadmap hechas en código (ver `docs/ROADMAP.md`). Además de LinkedIn, la cola publica en Facebook, Instagram, TikTok y un canal de Telegram, y envía mensajes de WhatsApp, siempre con aprobación humana (sección 5).
+Estado: fase A completa; fases 1 a 6 del roadmap hechas en código (ver `docs/ROADMAP.md`). Además de LinkedIn, la cola publica en Facebook, Instagram, TikTok, Bluesky y un canal de Telegram, y envía mensajes de WhatsApp, siempre con aprobación humana (sección 5).
 
 ## Estado de Tareas (Fase A)
 
@@ -54,7 +54,7 @@ El servidor MCP se expone por stdio (`dist/main.js`) y por Streamable HTTP en mo
 | `linkedin_get_quota_status` | `{}` | fecha, zona, límites, usados, restantes | Ninguno; solo lectura |
 | `linkedin_get_persona` | `{}` | `brief` (texto), `insights` (tipo, texto, fuentes), `plan` editorial | Ninguno; solo lectura del perfil formal |
 | `linkedin_draft_post` | `text` (1–3000), `visibility` (`PUBLIC` o `CONNECTIONS`) | `actionId`, `preview`, `payloadHash`, `expiresAt`, `status: "pending"` | Crea acción pendiente |
-| `social_draft_post` | `network` (`linkedin`, `facebook`, `instagram`, `tiktok`, `telegram`), `text` (1–5000, el servicio aplica el largo de cada red), `visibility` (default `PUBLIC`), `imageMediaId`, `videoMediaId` | lo mismo más `network` | Crea acción pendiente; Instagram exige imagen y TikTok video |
+| `social_draft_post` | `network` (`linkedin`, `facebook`, `instagram`, `tiktok`, `telegram`, `bluesky`), `text` (1–5000, el servicio aplica el largo de cada red), `visibility` (default `PUBLIC`), `imageMediaId`, `videoMediaId` | lo mismo más `network` | Crea acción pendiente; Instagram exige imagen y TikTok video |
 | `whatsapp_draft_message` | `to` (número internacional) y `text` (1–4096) o `template` (`name`, `language`, `params`) | `actionId`, `to` normalizado, `preview`, `payloadHash`, `expiresAt`, `status: "pending"` | Crea acción pendiente de tipo `send_message` |
 | `linkedin_draft_message_reply` | `threadId`, `message`, `tone` opcional | `draft`, aviso de aplicación manual | Ninguno; devuelve texto |
 | `linkedin_draft_profile_update` | `section`, `proposedText`, `rationale` opcional | `draft`, aviso de aplicación manual | Ninguno; devuelve texto |
@@ -495,9 +495,9 @@ aprobado espera.
   `videoMediaId` si hay video. Los mensajes son acciones `send_message` con `{ network: "whatsapp", to, text }`
   y el número normalizado a 8–15 dígitos.
 - **Reglas** (`packages/core/src/service`): texto hasta 3000 (LinkedIn), 5000 (Facebook), 2200 (Instagram
-  y TikTok) o 4096 (Telegram, 1024 con imagen); Instagram exige imagen; TikTok exige video y no lleva imagen; las demás no llevan video. Un error
+  y TikTok), 4096 (Telegram, 1024 con imagen) o 300 (Bluesky, contados como se ven); Instagram exige imagen; TikTok exige video y no lleva imagen; las demás no llevan video. Un error
   de regla es `PostRuleError` (400 en la API).
-- **Cupos**: `publish_post` (LinkedIn), `facebook_post`, `instagram_post`, `tiktok_post`, `telegram_post` y
+- **Cupos**: `publish_post` (LinkedIn), `facebook_post`, `instagram_post`, `tiktok_post`, `telegram_post`, `bluesky_post` y
   `whatsapp_message`, configurables con `SOCIAL_PILOT_QUOTA_*`. El borrador comprueba el cupo y la
   ejecución lo consume; si la red falla, se devuelve.
 - **Publicadores** (`packages/adapters/src/networks`):
@@ -511,6 +511,10 @@ aprobado espera.
     espaciado. `PUBLISH_COMPLETE` la confirma; `FAILED` la deja `failed` con el motivo, un aviso en el panel y la voz, y
     un mensaje en Telegram si se aprobó ahí. No se reintenta ni devuelve el cupo. A las 24 h sin respuesta queda
     `unknown`. Que TikTok quite un video después de publicarlo no se detecta.
+  - Bluesky: `com.atproto.server.createSession` con la contraseña de aplicación en cada publicación (no se guarda la
+    sesión), `uploadBlob` y `createRecord` de `app.bsky.feed.post`. Marca enlaces y hashtags; las menciones quedan como
+    texto. Bluesky sirve la imagen original, así que antes se le quitan EXIF, XMP y comentarios (queda la orientación).
+    Una imagen de más de 2 MB se rechaza al crear el borrador en el panel; por MCP, al publicar.
   - Telegram: Bot API `sendMessage` o `sendPhoto` (bytes de la imagen) en un canal, `@nombre` o `-100…`, donde el
     bot sea administrador. Texto plano, sin `parse_mode`. `TELEGRAM_CHANNEL_ID` y el token de Conexiones o
     `TELEGRAM_BOT_TOKEN`; sin canal, el bot no publica. No acepta ids de personas.

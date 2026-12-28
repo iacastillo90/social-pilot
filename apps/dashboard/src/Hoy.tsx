@@ -78,7 +78,7 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
     profile: items.filter((i) => i.kind === "profile").length,
   };
   // Redes presentes en la bandeja, en el orden de siempre, para filtrar por red.
-  const networks = (["linkedin", "facebook", "instagram", "tiktok", "telegram", "whatsapp"] as SocialNetwork[])
+  const networks = (["linkedin", "facebook", "instagram", "tiktok", "telegram", "bluesky", "whatsapp"] as SocialNetwork[])
     .map((n) => ({ n, count: items.filter((i) => i.kind === "post" && networkOf(i.action) === n).length }))
     .filter((x) => x.count > 0);
   const shown = items.filter(

@@ -76,7 +76,25 @@ export const POST_TEXT_LIMITS: Record<PostNetwork, number> = {
   instagram: 2200,
   tiktok: 2200,
   telegram: 4096,
+  bluesky: 3000, // además, 300 caracteres visibles: BLUESKY_MAX_GRAPHEMES
 };
+
+/** Bluesky cuenta lo que se ve: un emoji compuesto es un carácter. Aparte, 3000 bytes. */
+export const BLUESKY_MAX_GRAPHEMES = 300;
+
+/** Topes de cada red para una imagen, menores que los 20 MB del panel. */
+export const BLUESKY_MAX_IMAGE_BYTES = 2_000_000;
+export const TELEGRAM_MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+
+/** Error si la red no recibe una imagen de ese peso. Se avisa al crear el borrador, no al publicar. */
+export function assertImageSize(network: PostNetwork, bytes: number): void {
+  if (network === "bluesky" && bytes > BLUESKY_MAX_IMAGE_BYTES) throw new PostRuleError("Bluesky admite imágenes de hasta 2 MB: usa una más liviana");
+  if (network === "telegram" && bytes > TELEGRAM_MAX_PHOTO_BYTES) throw new PostRuleError("Telegram admite fotos de hasta 10 MB: usa una más liviana");
+}
+
+function graphemes(text: string): number {
+  return [...new Intl.Segmenter("es", { granularity: "grapheme" }).segment(text)].length;
+}
 
 /** Telegram admite menos texto cuando acompaña una foto. */
 export const TELEGRAM_CAPTION_LIMIT = 1024;
@@ -101,6 +119,9 @@ function storedPostPayload(payload: PostPayload): StoredPostPayload {
   if (network === "instagram" && !imageMediaId) throw new PostRuleError("Instagram necesita una imagen");
   if (network === "telegram" && imageMediaId && payload.text.length > TELEGRAM_CAPTION_LIMIT) {
     throw new PostRuleError(`El texto de una foto en Telegram admite hasta ${TELEGRAM_CAPTION_LIMIT} caracteres`);
+  }
+  if (network === "bluesky" && (graphemes(payload.text) > BLUESKY_MAX_GRAPHEMES || Buffer.byteLength(payload.text) > limit)) {
+    throw new PostRuleError(`El texto para Bluesky admite hasta ${BLUESKY_MAX_GRAPHEMES} caracteres`);
   }
   if (network === "tiktok" && !videoMediaId) throw new PostRuleError("TikTok necesita un video");
   if (network === "tiktok" && imageMediaId) throw new PostRuleError("TikTok publica video, no imágenes");
@@ -130,7 +151,7 @@ export interface PostPublisher {
 }
 
 /**
- * Publicador de otra red (Facebook, Instagram, TikTok, Telegram, WhatsApp). Recibe el
+ * Publicador de otra red (Facebook, Instagram, TikTok, Telegram, Bluesky, WhatsApp). Recibe el
  * payload tal como quedó aprobado; quien lo arma resuelve los medios.
  */
 export interface NetworkPublisher {

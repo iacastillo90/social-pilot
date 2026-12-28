@@ -11,6 +11,7 @@ import {
   createAuditLog,
   FileQuotaStore,
   networkOf,
+  assertImageSize,
   PostRuleError,
   QuotaExceededError,
   type MessagePayload,
@@ -98,6 +99,17 @@ describe("otras redes en la cola de aprobación", () => {
       service.editPost(photo.id, { text: "a".repeat(1025), visibility: "PUBLIC", imageMediaId: "i" }, { by: "Andres", expectedHash: photo.payloadHash }),
     ).rejects.toThrow("1024");
     await expect(service.draftPost({ text: "x", visibility: "PUBLIC", network: "telegram", videoMediaId: "v" })).rejects.toThrow(PostRuleError);
+  });
+
+  it("Bluesky cuenta 300 caracteres como se ven, y las imágenes pesadas se avisan antes", async () => {
+    const { service } = makeService();
+    const draft = (text: string) => service.draftPost({ text, visibility: "PUBLIC", network: "bluesky" });
+    expect(networkOf(await draft("ñ".repeat(299) + "👨‍👩‍👧"))).toBe("bluesky");
+    await expect(draft("a".repeat(301))).rejects.toThrow("300");
+    await expect(draft("👨‍👩‍👧".repeat(200))).rejects.toThrow(PostRuleError); // 3600 bytes
+    expect(() => assertImageSize("bluesky", 2_000_001)).toThrow("2 MB");
+    expect(() => assertImageSize("telegram", 10 * 1024 * 1024 + 1)).toThrow("10 MB");
+    expect(() => assertImageSize("linkedin", 20_000_000)).not.toThrow();
   });
 
   it("cada red tiene su propio cupo diario", async () => {

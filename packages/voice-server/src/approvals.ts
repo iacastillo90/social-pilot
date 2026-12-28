@@ -50,6 +50,7 @@ const NETWORK_NAMES: Record<string, string> = {
   instagram: 'Instagram',
   tiktok: 'TikTok',
   telegram: 'Telegram',
+  bluesky: 'Bluesky',
 };
 
 function clip(text: string): string {

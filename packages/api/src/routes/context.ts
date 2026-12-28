@@ -34,6 +34,8 @@ import {
   type SocialNetwork,
   type EmailReplyInput,
   type InboxStore,
+  assertImageSize,
+  type PostNetwork,
 } from "@social-pilot/core";
 import type { ExternalCalendarSource } from "@social-pilot/adapters";
 import { createInProcessToolProvider } from "@social-pilot/mcp-server";
@@ -70,7 +72,7 @@ export type ApiDependencies = {
   publisher?: PostPublisher | undefined;
   /** Arma el adapter en cada ejecución (credenciales guardadas o variables de entorno). */
   resolvePublisher?: (() => Promise<PostPublisher | undefined>) | undefined;
-  /** Publicadores de Facebook, Instagram, TikTok, Telegram y WhatsApp (credenciales guardadas o variables de entorno). */
+  /** Publicadores de Facebook, Instagram, TikTok, Telegram, Bluesky y WhatsApp (credenciales guardadas o variables de entorno). */
   resolveNetworkPublisher?: ((network: Exclude<SocialNetwork, "linkedin">) => Promise<NetworkPublisher | undefined>) | undefined;
   /** Clave que firma los enlaces temporales de imágenes para Instagram. Sin ella, /api/public-media responde 404. */
   publicMediaSecret?: Buffer | undefined;
@@ -333,7 +335,7 @@ export function createApiContext(deps: ApiDependencies) {
   }
 
   /** Una publicación solo puede referenciar un `post_image` ya subido y de tipo publicable. */
-  async function assertPostImage(imageMediaId: string | null | undefined): Promise<void> {
+  async function assertPostImage(imageMediaId: string | null | undefined, network: PostNetwork = "linkedin"): Promise<void> {
     if (typeof imageMediaId !== "string") return;
     if (!deps.mediaStore) throw new HttpError(501, "Media store not configured");
     const asset = await deps.mediaStore.get(imageMediaId);
@@ -342,6 +344,7 @@ export function createApiContext(deps: ApiDependencies) {
     if (!PUBLISHABLE_IMAGE_TYPES.includes(asset.contentType)) {
       throw new HttpError(415, "LinkedIn only publishes JPEG or PNG images");
     }
+    assertImageSize(network, asset.size);
   }
 
   /** Un video de publicación tiene que ser un `post_video` ya subido. */
@@ -357,14 +360,15 @@ export function createApiContext(deps: ApiDependencies) {
   async function connectedNetworks(): Promise<Record<Exclude<SocialNetwork, "linkedin">, boolean>> {
     const check = async (network: Exclude<SocialNetwork, "linkedin">) =>
       Boolean(await deps.resolveNetworkPublisher?.(network).catch(() => undefined));
-    const [facebook, instagram, tiktok, telegram, whatsapp] = await Promise.all([
+    const [facebook, instagram, tiktok, telegram, bluesky, whatsapp] = await Promise.all([
       check("facebook"),
       check("instagram"),
       check("tiktok"),
       check("telegram"),
+      check("bluesky"),
       check("whatsapp"),
     ]);
-    return { facebook, instagram, tiktok, telegram, whatsapp };
+    return { facebook, instagram, tiktok, telegram, bluesky, whatsapp };
   }
 
   const publishingEnabled = async () => Boolean(await service.getPublisher().catch(() => undefined));

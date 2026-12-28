@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { linkedinDraftPostInputSchema, PENDING_ACTION_STATUSES, POST_NETWORKS, runsOnApproval, whatsappDraftMessageInputSchema } from "@social-pilot/core";
+import { linkedinDraftPostInputSchema, networkOf, PENDING_ACTION_STATUSES, POST_NETWORKS, runsOnApproval, type PostNetwork, whatsappDraftMessageInputSchema } from "@social-pilot/core";
 
 import { HttpError, readJson, send, type Route } from "../http.js";
 import { presentAction } from "../present.js";
@@ -84,7 +84,7 @@ export function actionRoutes(ctx: ApiContext): Route {
   return async ({ req, res, url, method, parts, path }) => {
     if (method === "POST" && path === "posts") {
       const body = postSchema.parse(await readJson(req));
-      await ctx.assertPostImage(body.imageMediaId);
+      await ctx.assertPostImage(body.imageMediaId, body.network);
       await ctx.assertPostVideo(body.videoMediaId);
       const action = await service.draftPost({
         text: body.text,
@@ -155,7 +155,7 @@ export function actionRoutes(ctx: ApiContext): Route {
       const existing = await deps.approvalsStore.get(id);
       const currentImage = (existing?.payload as { imageMediaId?: string } | undefined)?.imageMediaId;
       const imageMediaId = body.imageMediaId === undefined ? currentImage : body.imageMediaId;
-      await ctx.assertPostImage(imageMediaId);
+      await ctx.assertPostImage(imageMediaId, existing ? (networkOf(existing) as PostNetwork) : undefined);
       const by = `${body.reviewer ?? "sin nombre"} (dashboard)`;
       const action = await service.editPost(
         id,

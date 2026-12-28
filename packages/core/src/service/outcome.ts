@@ -7,6 +7,7 @@ const NETWORK_NAMES: Record<SocialNetwork, string> = {
   instagram: "Instagram",
   tiktok: "TikTok",
   telegram: "Telegram",
+  bluesky: "Bluesky",
   whatsapp: "WhatsApp",
 };
 

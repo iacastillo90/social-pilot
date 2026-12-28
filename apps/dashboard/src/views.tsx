@@ -72,12 +72,12 @@ function statusLabel(a: Action): string {
   return isConnectorCall(a) && a.status === "executed" ? "Ejecutada" : STATUS[a.status].label;
 }
 
-/** Enlace a lo publicado: LinkedIn por URN; Facebook y Telegram por la URL que devolvió su API. */
+/** Enlace a lo publicado: LinkedIn por URN; Facebook, Telegram y Bluesky por la URL que devolvió su API. */
 export function publishedUrl(a: Action): string | undefined {
   if (isConnectorCall(a)) return undefined;
   if (networkOf(a) === "linkedin") return linkedinUrl(a.result?.postUrn);
   const url = a.result?.url;
-  return url && /^https:\/\/((www\.)?facebook\.com|t\.me)\/[\w./?=&-]+$/.test(url) ? url : undefined;
+  return url && /^https:\/\/((www\.)?facebook\.com|t\.me|bsky\.app)\/[\w./?=&:-]+$/.test(url) ? url : undefined;
 }
 
 /* ================= Calendario (historial) ================= */
