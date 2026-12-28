@@ -118,6 +118,11 @@ describe("qué cuenta como sensible en la casa", () => {
     expect(sensitiveHomeTarget({ domain: "alarm_control_panel" })).toBeTruthy();
     expect(sensitiveHomeTarget({ entity_id: ["light.a", "cover.porton"] })).toBe("cover.porton");
     expect(sensitiveHomeTarget({ name: "Portón del garaje" })).toBeTruthy();
+    expect(sensitiveHomeTarget({ domain: "homeassistant", service: "turn_on", target: { entity_id: "lock.puerta" } })).toBe("lock.puerta");
+    expect(sensitiveHomeTarget({ entity_id: "light.a, lock.puerta" })).toBe("lock.puerta");
+    expect(sensitiveHomeTarget({ service: "lock.unlock", data: {} })).toBe("lock.unlock");
+    expect(sensitiveHomeTarget({ actions: [{ action: "light.turn_on" }, { action: "cover.open_cover" }] })).toBe("cover.open_cover");
+    expect(sensitiveHomeTarget({ service: "light.turn_on", target: { entity_id: ["light.a", "light.b"] }, data: { brightness: 50 } })).toBeUndefined();
     expect(sensitiveHomeTarget({ area: "Puerta de atrás" })).toBeTruthy();
     expect(sensitiveHomeTarget({ name: "Luz de la cocina", domain: "light" })).toBeUndefined();
     expect(sensitiveHomeTarget({})).toBeUndefined();

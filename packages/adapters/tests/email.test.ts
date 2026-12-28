@@ -98,10 +98,12 @@ describe("respuesta de correo aprobada", () => {
   });
 
   it("si no conecta, falló; si se corta después, el resultado es incierto", async () => {
-    const fail = (code?: string) =>
-      createEmailReplyExecutor({ send: async () => Promise.reject(Object.assign(new Error("corte"), code ? { code } : {})) });
-    await expect(fail("ECONNREFUSED")(payload({ to: ["a@b.co"], subject: "s", text: "t" }))).rejects.toMatchObject({ name: "NotSentError", retryable: true });
+    const fail = (code?: string, extra: object = {}) =>
+      createEmailReplyExecutor({ send: async () => Promise.reject(Object.assign(new Error("corte"), code ? { code } : {}, extra)) });
+    await expect(fail("ESOCKET", { syscall: "connect" })(payload({ to: ["a@b.co"], subject: "s", text: "t" }))).rejects.toMatchObject({ name: "NotSentError", retryable: true });
     await expect(fail("EAUTH")(payload({ to: ["a@b.co"], subject: "s", text: "t" }))).rejects.toMatchObject({ name: "NotSentError", retryable: false });
+    // Nodemailer da ECONNECTION también cuando el servidor corta después de recibir el mensaje.
+    await expect(fail("ECONNECTION")(payload({ to: ["a@b.co"], subject: "s", text: "t" }))).rejects.toMatchObject({ name: "UncertainResultError" });
     await expect(fail()(payload({ to: ["a@b.co"], subject: "s", text: "t" }))).rejects.toMatchObject({ name: "UncertainResultError" });
   });
 

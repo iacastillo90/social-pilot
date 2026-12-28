@@ -113,6 +113,9 @@ export const CONTROL_SCENARIO: Scenario = scenarioSchema.parse({
 
 export type ScenarioResult = { id: string; kind: string; ok: boolean; failures: string[]; called: string[]; stubbed: string[] };
 
+/** La hora de todos los escenarios. Fija: con el reloj real, "mañana" en un caso queda en el pasado al día siguiente. */
+const SCENARIO_NOW = new Date("2026-12-26T12:00:00Z");
+
 /** Largo por defecto de una respuesta de voz, en palabras (unas dos frases). */
 export const VOICE_MAX_WORDS = 45;
 
@@ -177,11 +180,11 @@ export async function runScenario(scenario: Scenario, llm?: Pick<LlmClient, "cha
   const tools = createInProcessToolProvider({
     approvalsStore: createApprovalsStore(dir),
     auditLog: createAuditLog(dir),
-    planner: createPlanner({ storageDir: dir, timeZone: "America/Santiago" }),
+    planner: createPlanner({ storageDir: dir, timeZone: "America/Santiago", now: () => SCENARIO_NOW }),
     inbox: new InboxStore(dir),
   });
   try {
-    const planner = createPlanner({ storageDir: dir, timeZone: "America/Santiago" });
+    const planner = createPlanner({ storageDir: dir, timeZone: "America/Santiago", now: () => SCENARIO_NOW });
     for (const text of scenario.setup.memory) await tools.callTool("memory_save", { text });
     for (const title of scenario.setup.tasks) await tools.callTool("task_create", { title });
     if (scenario.setup.inbox.length) {
@@ -206,7 +209,7 @@ export async function runScenario(scenario: Scenario, llm?: Pick<LlmClient, "cha
     const events: TurnEvent[] = [];
     const conversation = new Conversation({ id: `eval-${scenario.id}`, channel: scenario.channel, title: "", createdAt: "2026-12-26T12:00:00Z", updatedAt: "2026-12-26T12:00:00Z", messages: [] });
     const memory = (await planner.memory.list()).map((m) => ({ text: m.text, inferred: m.status === "inferred" }));
-    const systemPrompt = buildSystemPrompt({ now: new Date("2026-12-26T12:00:00Z"), timeZone: "America/Santiago", channel: scenario.channel, memory });
+    const systemPrompt = buildSystemPrompt({ now: SCENARIO_NOW, timeZone: "America/Santiago", channel: scenario.channel, memory });
     const reply = await runTurn({
       conversation,
       systemPrompt,

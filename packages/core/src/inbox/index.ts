@@ -109,9 +109,11 @@ export class InboxStore {
   /** Mensajes guardados, del más viejo al más nuevo. */
   async list(filter: { channel?: InboxChannel; since?: string } = {}): Promise<InboundMessage[]> {
     const { messages } = await this.read();
+    // Se comparan instantes, no textos: `since` puede venir con otra zona horaria.
+    const since = filter.since ? Date.parse(filter.since) : undefined;
     return messages
-      .filter((m) => (!filter.channel || m.channel === filter.channel) && (!filter.since || m.receivedAt > filter.since))
-      .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
+      .filter((m) => (!filter.channel || m.channel === filter.channel) && (since === undefined || Date.parse(m.receivedAt) > since))
+      .sort((a, b) => Date.parse(a.receivedAt) - Date.parse(b.receivedAt));
   }
 
   async get(id: string): Promise<InboundMessage | undefined> {

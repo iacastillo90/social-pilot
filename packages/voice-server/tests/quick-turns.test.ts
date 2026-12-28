@@ -117,6 +117,29 @@ describe("VoiceServer: órdenes frecuentes sin LLM y frase de espera", () => {
     client.close();
   });
 
+  it("con una confirmación abierta, 'cancela' llega al asistente en vez de quedar en el atajo", async () => {
+    const heard = ["Borra la tarea del banco", "Cancela.", "Cancela."];
+    const respond = vi.fn(async (text: string, _session: unknown, options: RespondOptions) => {
+      if (text.startsWith("Borra")) options.onEvent?.({ type: "confirmation_required", id: "c1", tool: "task_delete", args: {} });
+      return text.startsWith("Borra") ? "¿La borro?" : "Listo, no la borro.";
+    });
+    await start("", { respond, processAudio: async () => heard.shift() ?? "" });
+    const client = await device();
+    pushToTalk(client);
+    await client.until("metrics");
+    pushToTalk(client);
+    expect(text(await client.until("response_text"), "response_text")).toBe("Listo, no la borro.");
+    await client.until("metrics");
+    expect(respond.mock.calls.map(([t]) => t)).toEqual(["Borra la tarea del banco", "Cancela."]);
+    // Ya resuelta, "cancela" vuelve a ser el atajo.
+    pushToTalk(client);
+    await client.until("transcription");
+    client.send({ type: "ping" });
+    await client.until("pong");
+    expect(respond).toHaveBeenCalledTimes(2);
+    client.close();
+  });
+
   it("'cállate' no responde nada ni llama al modelo, y vuelve a escuchar", async () => {
     const respond = vi.fn(async () => "del modelo");
     const spoken = await start("¡Cállate!", { respond });

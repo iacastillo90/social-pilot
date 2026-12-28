@@ -69,6 +69,8 @@ describe("bandeja de entrada", () => {
     const store = new InboxStore(tmp());
     await store.ingest([mail("<a@x>", "2026-12-20T10:00:00.000Z"), mail("<b@x>", "2026-12-21T10:00:00.000Z")], new Date("2026-12-22T00:00:00.000Z"));
     expect((await store.list({ since: "2026-12-20T12:00:00.000Z" })).map((m) => m.externalId)).toEqual(["<b@x>"]);
+    // 08:00 en Santiago son las 11:00 UTC: el de las 10:00 UTC es anterior.
+    expect((await store.list({ since: "2026-12-20T08:00:00-03:00" })).map((m) => m.externalId)).toEqual(["<b@x>"]);
     expect(await store.list({ channel: "telegram" })).toHaveLength(0);
   });
 

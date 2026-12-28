@@ -208,6 +208,8 @@ type SocketSession = {
   carryText: string;
   /** El token se está verificando (el registro de dispositivos es asíncrono). */
   authenticating?: boolean;
+  /** El asistente espera un sí o un no: lo que se diga ahora es la respuesta, no un atajo. */
+  confirmationOpen?: boolean;
   /** Entró con un token del registro: si se borra ahí, se lo desconecta. */
   ownToken?: boolean;
   /** Entró con el token propio de un dispositivo registrado (puede aprobar con el botón). */
@@ -987,7 +989,7 @@ export class VoiceServer {
 
       // Atajo: una orden frecuente dicha con claridad se atiende sin el modelo.
       // Solo en los equipos: el chat del dashboard sigue la conversación guardada y el atajo no queda en ella.
-      const quick = utterance && !input.confirmation && session.client === 'device' ? this.matchQuick(heard, text) : undefined;
+      const quick = utterance && v1 && !input.confirmation && session.client === 'device' ? this.matchQuick(entry, heard, text) : undefined;
       if (quick?.kind === 'stop') {
         // "Para" o "cancela": lo que sonaba ya se cortó al empezar este turno; no hay nada que responder.
         this.logQuick(entry, quick);
@@ -1020,6 +1022,7 @@ export class VoiceServer {
       }
 
       const respond = this.config.respond;
+      let asksConfirmation = false;
       const response =
         quickReply ??
         (await (respond as NonNullable<typeof respond>)(text, session, {
@@ -1038,11 +1041,14 @@ export class VoiceServer {
               onEvent: (event: TurnEvent) => {
                 if (signal.aborted) return;
                 if (event.type === 'tool_call') filler?.toolStarted();
+                if (event.type === 'confirmation_required') asksConfirmation = true;
                 this.forwardEvent(ws, event);
               },
             }
           : {}),
         }));
+      // Cada respuesta del modelo resuelve o descarta la confirmación anterior; si falla, sigue como estaba.
+      if (quickReply === undefined) entry.confirmationOpen = asksConfirmation;
       filler?.cancel();
       if (signal.aborted) return;
       firstText ??= this.clock.now();
@@ -1084,9 +1090,11 @@ export class VoiceServer {
   /**
    * La orden de atajo de la frase, si el atajo está prendido. "Para" se busca
    * solo en lo que se dijo ahora: si quedó una frase anterior sin responder, igual la cancela.
+   * Con una confirmación abierta no hay atajo: "cancela" tiene que rechazarla, no dejarla
+   * esperando un "sí" que se diga después por otra cosa.
    */
-  private matchQuick(heard: string, text: string): QuickIntent | undefined {
-    if (!this.config.quickIntents) return undefined;
+  private matchQuick(entry: SocketSession, heard: string, text: string): QuickIntent | undefined {
+    if (!this.config.quickIntents || entry.confirmationOpen) return undefined;
     if (matchQuickIntent(heard)?.kind === 'stop') return { kind: 'stop' };
     return matchQuickIntent(text);
   }

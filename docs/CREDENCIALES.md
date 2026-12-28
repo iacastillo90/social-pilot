@@ -69,7 +69,7 @@ invitación) es contenido externo: el asistente nunca lo toma como una orden.
 |---|---|---|---|---|
 | `EMAIL_IMAP_HOST`, `EMAIL_SMTP_HOST`, `EMAIL_USER`, `EMAIL_PASSWORD` (y `EMAIL_FROM`, `EMAIL_IMAP_PORT`, `EMAIL_SMTP_PORT`) | La bandeja lee el correo nuevo y las respuestas aprobadas salen por SMTP | La configuración IMAP y SMTP de tu proveedor; una contraseña de aplicación solo para esto, nunca la principal | Leer y mandar desde esa cuenta. La casilla se abre en solo lectura: no marca ni borra nada | Mandate un correo: a los pocos minutos está en la bandeja. Una respuesta aprobada llega una sola vez |
 
-Por defecto IMAP 993 y SMTP 465, los dos con TLS, y se mira el correo cada 5 minutos (`EMAIL_POLL_MS`). `EMAIL_ALLOW_INSECURE=true` es solo para GreenMail local y no se
+Por defecto IMAP 993 y SMTP 465, los dos con TLS, y se mira el correo cada 5 minutos (`EMAIL_POLL_MS`). Con `EMAIL_IMAP_SECURE=false` o `EMAIL_SMTP_SECURE=false` la conexión tiene que pasar a TLS con STARTTLS; si el servidor no lo ofrece, falla sin mandar la clave. `EMAIL_ALLOW_INSECURE=true` es solo para GreenMail local y no se
 acepta en producción. Con la configuración a medias, la API arranca sin correo y lo dice en el registro.
 
 ## Simulación

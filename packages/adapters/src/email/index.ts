@@ -61,6 +61,8 @@ export interface EmailSender {
 }
 
 const MAX_BYTES = 5 * 1024 * 1024;
+/** Largo máximo de un id de mensaje en la bandeja. */
+const MAX_ID = 998;
 
 type ParsedAddress = { name: string; address?: string | undefined; group?: Array<{ name: string; address: string }> | undefined };
 
@@ -78,14 +80,17 @@ export async function parseRawEmail(raw: Buffer, fallbackId: string, receivedAt?
   if (!from) return undefined;
   const text = (mail.text && mail.text.trim()) || (mail.html ? emailHtmlToText(mail.html) : "");
   const references = (mail.references ?? "").split(/\s+/).filter(Boolean);
-  const messageId = mail.messageId ?? fallbackId;
+  const messageId = mail.messageId && mail.messageId.length <= MAX_ID ? mail.messageId : fallbackId;
   const sent = mail.date && Number.isFinite(Date.parse(mail.date)) ? new Date(mail.date) : undefined;
+  // La bandeja rechaza lo que pasa sus topes: se recorta aquí para no perder el correo entero.
+  const name = from.name?.slice(0, 200);
+  const threadId = references[0] ?? mail.inReplyTo ?? messageId;
   return {
     channel: "email",
     externalId: messageId,
-    from,
-    to: addresses(mail.to).map((a) => a.address),
-    threadId: references[0] ?? mail.inReplyTo ?? messageId,
+    from: { address: from.address, ...(name ? { name } : {}) },
+    to: addresses(mail.to).map((a) => a.address).filter((a) => a.length <= 320).slice(0, 100),
+    threadId: threadId.length <= MAX_ID ? threadId : messageId,
     ...(mail.subject ? { subject: mail.subject.slice(0, 998) } : {}),
     text: text.slice(0, 20_000),
     attachments: mail.attachments.slice(0, 50).map((a) => ({
@@ -93,7 +98,8 @@ export async function parseRawEmail(raw: Buffer, fallbackId: string, receivedAt?
       mimeType: a.mimeType.slice(0, 127),
       size: typeof a.content === "string" ? Buffer.byteLength(a.content) : a.content.byteLength,
     })),
-    receivedAt: (sent ?? receivedAt ?? new Date()).toISOString(),
+    // Manda la fecha de llegada al servidor: `Date` la escribe quien envía, y con una vieja la retención borraría el correo.
+    receivedAt: (receivedAt ?? sent ?? new Date()).toISOString(),
   };
 }
 
@@ -106,7 +112,8 @@ export function createImapSource(config: EmailAccountConfig): EmailSource {
         secure: config.imap.secure,
         auth: { user: config.imap.user, pass: config.imap.pass },
         logger: false,
-        ...(config.allowInsecure ? { doSTARTTLS: false } : {}),
+        // Sin TLS directo, STARTTLS es obligatorio: si el servidor no lo ofrece, no se manda la clave.
+        ...(config.allowInsecure ? { doSTARTTLS: false } : config.imap.secure ? {} : { doSTARTTLS: true }),
       });
       await client.connect();
       try {
@@ -132,7 +139,8 @@ export function createImapSource(config: EmailAccountConfig): EmailSource {
             last = Math.max(last, msg.uid);
             if (!msg.source || (msg.size ?? 0) > MAX_BYTES) continue;
             const internal = msg.internalDate instanceof Date ? msg.internalDate : undefined;
-            const parsed = await parseRawEmail(msg.source, `uid-${validity}-${msg.uid}@imap`, internal);
+            // Un correo que no se puede leer (por ejemplo, con partes anidadas sin fin) se saltea: no traba a los demás.
+            const parsed = await parseRawEmail(msg.source, `uid-${validity}-${msg.uid}@imap`, internal).catch(() => undefined);
             if (parsed) messages.push(parsed);
             if (messages.length >= (config.batch ?? 50)) break;
           }
@@ -168,10 +176,21 @@ export function createSmtpSender(config: EmailAccountConfig): EmailSender {
   };
 }
 
-/** Errores de conexión que garantizan que el correo no salió. */
-const NOT_SENT = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EAUTH", "EENVELOPE", "ECONNECTION"]);
-/** De esos, los pasajeros: vale la pena reintentar (las credenciales o un destinatario malo, no). */
-const TRANSIENT = new Set(["ECONNREFUSED", "EAI_AGAIN", "ECONNECTION"]);
+/**
+ * Errores que garantizan que el correo no salió: ocurren antes de mandar el mensaje.
+ * `ECONNECTION` no está: nodemailer también lo usa si el servidor corta después de recibirlo.
+ */
+const NOT_SENT = new Set(["EDNS", "EAUTH", "EENVELOPE", "ETLS", "EREQUIRETLS"]);
+
+/** Si seguro no salió y, en ese caso, si la falla es pasajera. Undefined: no se sabe. */
+function notSent(error: unknown): { retryable: boolean } | undefined {
+  const { code, originalCode, syscall } = error as { code?: unknown; originalCode?: unknown; syscall?: unknown };
+  // No se llegó a abrir la conexión. Nodemailer pone ESOCKET o EDNS y deja el del sistema en `originalCode`.
+  if (syscall === "connect") return { retryable: true };
+  if (typeof code !== "string" || !NOT_SENT.has(code)) return undefined;
+  // Un DNS que no responde se arregla solo; un nombre que no existe, no.
+  return { retryable: originalCode === "EAI_AGAIN" };
+}
 
 /**
  * Ejecuta la acción aprobada "Correo · responder" (`queueEmailReply` en core). Si el
@@ -195,9 +214,9 @@ export function createEmailReplyExecutor(sender: EmailSender): (payload: Connect
       });
       return { text: `Enviado a ${(to as string[]).join(", ")} (${sent.messageId}).` };
     } catch (error) {
-      const code = (error as { code?: unknown }).code;
       const message = error instanceof Error ? error.message : String(error);
-      if (typeof code === "string" && NOT_SENT.has(code)) throw new NotSentError(`No se envió el correo: ${message}`, TRANSIENT.has(code));
+      const known = notSent(error);
+      if (known) throw new NotSentError(`No se envió el correo: ${message}`, known.retryable);
       throw new UncertainResultError(`No sé si salió el correo: ${message}`);
     }
   };

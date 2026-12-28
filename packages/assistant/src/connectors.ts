@@ -391,23 +391,34 @@ export function withConnectors(base: ToolProvider, hub: ConnectorHub): ToolProvi
 export const SENSITIVE_HOME_DOMAINS = ["lock", "alarm_control_panel", "cover", "valve", "siren"] as const;
 const SENSITIVE_WORDS = /\b(cerradura|cerrojo|puerta|port[oó]n|garaje|garage|alarma|lock|door|gate|alarm)s?\b/i;
 
+/** Hasta dónde se busca dentro de los argumentos (`target`, `service_data`…). Más hondo cuenta como sensible. */
+const HOME_ARGS_DEPTH = 6;
+
+function isSensitiveDomain(value: string): boolean {
+  return (SENSITIVE_HOME_DOMAINS as readonly string[]).includes(value.split(".")[0]?.trim().toLowerCase() ?? "");
+}
+
 /**
  * Si una llamada apunta a algo sensible de la casa: un dominio de la lista, una
- * entidad de esos dominios (`lock.puerta`) o un nombre que suena a cerradura,
- * puerta, portón o alarma. Ante la duda, cuenta como sensible.
+ * entidad o un servicio de esos dominios (`lock.puerta`, `lock.unlock`) o un nombre
+ * que suena a cerradura, puerta, portón o alarma. Busca también dentro de objetos
+ * (`target: { entity_id }`) y en listas separadas por comas, que Home Assistant
+ * acepta. Ante la duda, cuenta como sensible.
  */
-export function sensitiveHomeTarget(args: Record<string, unknown>): string | undefined {
-  const values = (key: string): string[] => {
-    const value = args[key];
-    if (typeof value === "string") return [value];
-    if (Array.isArray(value)) return value.filter((v): v is string => typeof v === "string");
-    return [];
-  };
-  for (const domain of values("domain")) if ((SENSITIVE_HOME_DOMAINS as readonly string[]).includes(domain.trim().toLowerCase())) return domain;
-  for (const entity of values("entity_id")) {
-    const domain = entity.split(".")[0]?.trim().toLowerCase() ?? "";
-    if ((SENSITIVE_HOME_DOMAINS as readonly string[]).includes(domain)) return entity;
+export function sensitiveHomeTarget(args: Record<string, unknown>, depth = 0): string | undefined {
+  for (const [key, value] of Object.entries(args)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item && typeof item === "object") {
+        const found = depth >= HOME_ARGS_DEPTH ? key : sensitiveHomeTarget(item as Record<string, unknown>, depth + 1);
+        if (found) return found;
+      } else if (typeof item === "string") {
+        if (["domain", "entity_id", "service", "action"].includes(key)) {
+          const hit = item.split(",").find(isSensitiveDomain);
+          if (hit) return hit.trim();
+        }
+        if (["name", "area", "device_class"].includes(key) && SENSITIVE_WORDS.test(item)) return item;
+      }
+    }
   }
-  for (const key of ["name", "area", "device_class"]) for (const text of values(key)) if (SENSITIVE_WORDS.test(text)) return text;
   return undefined;
 }
