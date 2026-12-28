@@ -2,12 +2,14 @@ import { expiryFrom, type CredentialsStore, type MessagePayload, type NetworkPub
 
 import { createFacebookPublisher } from "./facebook.js";
 import { createInstagramPublisher } from "./instagram.js";
+import { createTelegramChannelPublisher } from "./telegram.js";
 import { createTikTokPublisher, TIKTOK_PRIVACY, type TikTokPrivacy } from "./tiktok.js";
 import { createWhatsAppPublisher } from "./whatsapp.js";
 
 export * from "./facebook.js";
 export * from "./http.js";
 export * from "./instagram.js";
+export * from "./telegram.js";
 export * from "./tiktok.js";
 export * from "./whatsapp.js";
 
@@ -28,7 +30,7 @@ export type NetworkResolverOptions = {
   media?: MediaAccess | undefined;
   fetchFn?: typeof fetch;
   /** Solo tests: URLs base de las APIs. */
-  baseUrls?: { graph?: string; tiktok?: string };
+  baseUrls?: { graph?: string; tiktok?: string; telegram?: string };
   /** Solo tests: espera entre consultas de Instagram. */
   instagramPollMs?: number;
 };
@@ -132,6 +134,26 @@ export function createNetworkPublisherResolver(options: NetworkResolverOptions) 
           const forced = TIKTOK_PRIVACY.find((p) => p === env.TIKTOK_PRIVACY);
           const privacy: TikTokPrivacy = forced ?? (post.visibility === "PUBLIC" ? "PUBLIC_TO_EVERYONE" : "MUTUAL_FOLLOW_FRIENDS");
           return tiktok.publish({ text: post.text, privacy, video: { bytes: file.bytes, contentType: file.contentType } });
+        },
+      };
+    }
+
+    if (network === "telegram") {
+      // El canal es obligatorio: con el token solo, el bot conversa y aprueba, pero no publica.
+      const channelId = pick(stored.channelId, env.TELEGRAM_CHANNEL_ID);
+      const botToken = pick(stored.botToken, env.TELEGRAM_BOT_TOKEN);
+      if (!channelId || !botToken) return undefined;
+      const telegram = createTelegramChannelPublisher({
+        channelId,
+        botToken,
+        fetchFn,
+        ...(options.baseUrls?.telegram ? { baseUrl: options.baseUrls.telegram } : {}),
+      });
+      return {
+        async publish(payload) {
+          const post = payload as StoredPost;
+          const image = await readImage(options.media, post.imageMediaId);
+          return telegram.publish({ text: post.text, ...(image ? { image } : {}) });
         },
       };
     }

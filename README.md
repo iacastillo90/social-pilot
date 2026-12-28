@@ -1,6 +1,6 @@
 # social-pilot
 
-**Estado**: Fases 1 a 6 del [roadmap](docs/ROADMAP.md) implementadas. Publicación en LinkedIn, Facebook, Instagram y TikTok, y mensajes de WhatsApp, con servidor MCP (stdio y HTTP), API HTTP, dashboard web y Docker, con cupos, auditoría, cola de aprobación humana (dashboard, CLI, botón del dispositivo o Telegram) y adapters oficiales. Asistente general (chat de texto, Telegram y voz) con organizador de tareas, recordatorios, agenda, notas y memoria, y búsqueda web. La voz corre en Docker (perfil `voice`: WebSocket, whisper.cpp, LLM con herramientas MCP y Piper). El firmware del ESP32-S3 vive en [`firmware/esp32`](firmware/esp32/README.md) (cara en pantalla OLED opcional, volumen y brillo por voz, recordatorios sin red): compila en CI y falta probarlo en el equipo.
+**Estado**: Fases 1 a 6 del [roadmap](docs/ROADMAP.md) implementadas. Publicación en LinkedIn, Facebook, Instagram, TikTok y un canal de Telegram, y mensajes de WhatsApp, con servidor MCP (stdio y HTTP), API HTTP, dashboard web y Docker, con cupos, auditoría, cola de aprobación humana (dashboard, CLI, botón del dispositivo o Telegram) y adapters oficiales. Asistente general (chat de texto, Telegram y voz) con organizador de tareas, recordatorios, agenda, notas y memoria, y búsqueda web. La voz corre en Docker (perfil `voice`: WebSocket, whisper.cpp, LLM con herramientas MCP y Piper). El firmware del ESP32-S3 vive en [`firmware/esp32`](firmware/esp32/README.md) (cara en pantalla OLED opcional, volumen y brillo por voz, recordatorios sin red): compila en CI y falta probarlo en el equipo.
 
 ## Qué es
 
@@ -19,7 +19,7 @@
 ```
 packages/
 ├── core/          # Configuración, cupos, auditoría, cola, borradores y ActionService (reglas del flujo)
-├── adapters/      # Publicadores por API oficial (LinkedIn, Facebook, Instagram, TikTok, WhatsApp) y FakeAdapter para tests
+├── adapters/      # Publicadores por API oficial (LinkedIn, Facebook, Instagram, TikTok, Telegram, WhatsApp) y FakeAdapter para tests
 ├── mcp-server/    # Servidor MCP por stdio y por Streamable HTTP (dist/main.js, dist/http-main.js)
 ├── api/           # API HTTP del dashboard (node:http, sin framework); cada área en src/routes
 ├── assistant/     # Núcleo del asistente: cliente LLM único (OpenAI y Anthropic, herramientas, streaming), conversaciones guardadas y política de acciones
@@ -117,7 +117,7 @@ En **Ajustes** puedes cargar:
 
 - **Asistente** (modelo de lenguaje): proveedor (FreeLLMAPI local, OpenAI, Anthropic, Gemini, OpenRouter u otro compatible con OpenAI), URL base, modelo y API key, con un botón para probar la conexión. FreeLLMAPI pide su API key unificada (`freellmapi-…`, se copia de su propio dashboard). La misma configuración la usan el dashboard y el backend de voz.
 - **LinkedIn** (pestaña Conexiones): Client ID y Client Secret de tu app en **Configuración avanzada**, y el botón **Conectar LinkedIn** (OAuth). Registra en tu app la URL de redirección que muestra la vista (`<PUBLIC_URL>/api/oauth/linkedin/callback`). El token obtenido se usa para publicar y, si se renueva, se guarda solo, junto con la fecha en que vence.
-- **Facebook, Instagram, WhatsApp y TikTok** (desplegable **Otras redes**): los campos de sus APIs oficiales, más un campo opcional **Vence el token**.
+- **Facebook, Instagram, WhatsApp, TikTok y Telegram (canal)** (desplegable **Otras redes**): los campos de sus APIs oficiales, más un campo opcional **Vence el token** (el de Telegram no vence).
 - **Vencimiento de tokens**: con una fecha guardada (LinkedIn y TikTok la completan solos al renovar), la API revisa cada hora y deja un aviso en el panel y en la voz 7 días antes, el último día y al vencer. La vista de Conexiones marca la red y dice cómo renovarla.
 
 ## Cómo se usa el dashboard
@@ -159,7 +159,7 @@ corepack pnpm start:mcp:http   # servidor MCP por Streamable HTTP en http://127.
 | Instagram | ✅ Graph API | Cuenta profesional, imagen obligatoria. Meta descarga la imagen de un enlace firmado de 1 h: requiere `PUBLIC_URL` https. |
 | TikTok | ✅ Content Posting API | Video hasta 64 MB. Sin auditoría de TikTok solo publica privado (`TIKTOK_PRIVACY=SELF_ONLY`). |
 | WhatsApp | ✅ Cloud API oficial | Mensajes de texto o con plantilla aprobada, siempre con aprobación. Fuera de 24 h exige plantilla (en Hoy, **Usar una plantilla aprobada**) y cobra por conversación. El adapter de Evolution API (Baileys, no oficial) queda **experimental** y no se usa. |
-| Telegram | ✅ Bot API | No publica: conversás con el asistente en privado (cuentas nuevas entran con un código que aprobás en el panel) y, con usuarios y chats permitidos, aprobás o rechazás lo pendiente con botones. |
+| Telegram | ✅ Bot API | Publica texto (4096 caracteres) o foto con texto (1024) en un canal donde tu bot sea administrador: canal y token en Ajustes > Conexiones, o `TELEGRAM_CHANNEL_ID`. Además conversás con el asistente en privado (cuentas nuevas entran con un código que aprobás en el panel) y, con usuarios y chats permitidos, aprobás o rechazás lo pendiente con botones. |
 
 Las redes nuevas se probaron con APIs simuladas; la primera prueba real necesita credenciales propias (ver `docs/SPEC.md`, sección 5).
 
@@ -221,7 +221,7 @@ corepack pnpm run approve reject <actionId>
 | `linkedin_get_quota_status` | Consulta cupos de publicación |
 | `linkedin_get_persona` | Lee el perfil formal y el plan editorial (solo lectura) |
 | `linkedin_draft_post` | Crea borrador de publicación (no publica) |
-| `social_draft_post` | Borrador para LinkedIn, Facebook, Instagram o TikTok (no publica) |
+| `social_draft_post` | Borrador para LinkedIn, Facebook, Instagram, TikTok o un canal de Telegram (no publica) |
 | `whatsapp_draft_message` | Borrador de mensaje de WhatsApp (no envía) |
 | `linkedin_draft_message_reply` | Borrador de respuesta a mensaje |
 | `linkedin_draft_profile_update` | Borrador de actualización de perfil |

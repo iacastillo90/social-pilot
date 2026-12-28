@@ -50,7 +50,7 @@ export type ServerDependencies = {
   adapter?: Adapter | undefined;
   /** Arma el adapter en cada ejecución (credenciales guardadas desde el dashboard). */
   resolvePublisher?: (() => Promise<Adapter | undefined>) | undefined;
-  /** Publicadores de Facebook, Instagram, TikTok y WhatsApp; sin esto, esas acciones no se ejecutan. */
+  /** Publicadores de Facebook, Instagram, TikTok, Telegram y WhatsApp; sin esto, esas acciones no se ejecutan. */
   resolveNetworkPublisher?: ((network: Exclude<SocialNetwork, "linkedin">) => Promise<NetworkPublisher | undefined>) | undefined;
   /** Tareas, notas, recordatorios, agenda y memoria. Por defecto, el del almacenamiento. */
   planner?: Planner | undefined;
@@ -224,7 +224,7 @@ const TOOL_DESCRIPTIONS: Record<keyof ToolHandlers, string> = {
     "Read the user's formal profile (summary, experience, skills, topics, tone and editorial plan) curated in the dashboard. Use it to write drafts in the user's voice. Read-only.",
   linkedin_draft_post: "Draft a LinkedIn post (creates a pending action; a human must approve it)",
   social_draft_post:
-    "Draft a post for linkedin, facebook, instagram or tiktok (creates a pending action; a human must approve it). Instagram needs imageMediaId; TikTok needs videoMediaId and takes no image. Media ids come from the dashboard materials.",
+    "Draft a post for linkedin, facebook, instagram, tiktok or telegram (the person's channel) (creates a pending action; a human must approve it). Instagram needs imageMediaId; TikTok needs videoMediaId and takes no image; Telegram takes up to 4096 characters, or 1024 with an image. Media ids come from the dashboard materials.",
   whatsapp_draft_message:
     "Draft a WhatsApp message to a phone number in international format, e.g. 56912345678 (creates a pending action; a human must approve it before it is sent)",
   linkedin_draft_message_reply:

@@ -26,6 +26,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     facebook_post: 5,
     instagram_post: 3,
     tiktok_post: 2,
+    telegram_post: 5,
     whatsapp_message: 20,
   },
 };
@@ -37,6 +38,7 @@ const QUOTA_ENV: Record<QuotaAction, string> = {
   facebook_post: "SOCIAL_PILOT_QUOTA_FACEBOOK_POST",
   instagram_post: "SOCIAL_PILOT_QUOTA_INSTAGRAM_POST",
   tiktok_post: "SOCIAL_PILOT_QUOTA_TIKTOK_POST",
+  telegram_post: "SOCIAL_PILOT_QUOTA_TELEGRAM_POST",
   whatsapp_message: "SOCIAL_PILOT_QUOTA_WHATSAPP_MESSAGE",
 };
 

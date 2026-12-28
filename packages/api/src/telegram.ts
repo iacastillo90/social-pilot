@@ -49,6 +49,7 @@ const NETWORK_LABEL: Record<string, string> = {
   facebook: "Facebook",
   instagram: "Instagram",
   tiktok: "TikTok",
+  telegram: "Telegram",
   whatsapp: "WhatsApp",
 };
 

@@ -75,7 +75,11 @@ export const POST_TEXT_LIMITS: Record<PostNetwork, number> = {
   facebook: 5000,
   instagram: 2200,
   tiktok: 2200,
+  telegram: 4096,
 };
+
+/** Telegram admite menos texto cuando acompaña una foto. */
+export const TELEGRAM_CAPTION_LIMIT = 1024;
 
 function clean(id: string | null | undefined): string | undefined {
   return typeof id === "string" && id.trim() !== "" ? id.trim() : undefined;
@@ -95,6 +99,9 @@ function storedPostPayload(payload: PostPayload): StoredPostPayload {
   const limit = POST_TEXT_LIMITS[network];
   if (payload.text.length > limit) throw new PostRuleError(`El texto para ${network} admite hasta ${limit} caracteres`);
   if (network === "instagram" && !imageMediaId) throw new PostRuleError("Instagram necesita una imagen");
+  if (network === "telegram" && imageMediaId && payload.text.length > TELEGRAM_CAPTION_LIMIT) {
+    throw new PostRuleError(`El texto de una foto en Telegram admite hasta ${TELEGRAM_CAPTION_LIMIT} caracteres`);
+  }
   if (network === "tiktok" && !videoMediaId) throw new PostRuleError("TikTok necesita un video");
   if (network === "tiktok" && imageMediaId) throw new PostRuleError("TikTok publica video, no imágenes");
   if (network !== "tiktok" && videoMediaId) throw new PostRuleError(`${network} no publica video desde Social Pilot`);
@@ -123,7 +130,7 @@ export interface PostPublisher {
 }
 
 /**
- * Publicador de otra red (Facebook, Instagram, TikTok, WhatsApp). Recibe el
+ * Publicador de otra red (Facebook, Instagram, TikTok, Telegram, WhatsApp). Recibe el
  * payload tal como quedó aprobado; quien lo arma resuelve los medios.
  */
 export interface NetworkPublisher {

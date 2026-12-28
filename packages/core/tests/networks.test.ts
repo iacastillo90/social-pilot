@@ -84,6 +84,22 @@ describe("otras redes en la cola de aprobación", () => {
     });
   });
 
+  it("Telegram admite 4096 caracteres, o 1024 si acompañan una foto", async () => {
+    const { service } = makeService();
+    const draft = (length: number, imageMediaId?: string) =>
+      service.draftPost({ text: "a".repeat(length), visibility: "PUBLIC", network: "telegram", ...(imageMediaId ? { imageMediaId } : {}) });
+    const action = await draft(4096);
+    expect(networkOf(action)).toBe("telegram");
+    await expect(draft(4097)).rejects.toThrow("4096");
+    const photo = await draft(1024, "i");
+    await expect(draft(1025, "i")).rejects.toThrow("1024");
+    // La regla vale también al editar.
+    await expect(
+      service.editPost(photo.id, { text: "a".repeat(1025), visibility: "PUBLIC", imageMediaId: "i" }, { by: "Andres", expectedHash: photo.payloadHash }),
+    ).rejects.toThrow("1024");
+    await expect(service.draftPost({ text: "x", visibility: "PUBLIC", network: "telegram", videoMediaId: "v" })).rejects.toThrow(PostRuleError);
+  });
+
   it("cada red tiene su propio cupo diario", async () => {
     const { service, auditLog } = makeService({ facebook_post: 1 });
     networks.facebook = new FakeNetwork();

@@ -2,7 +2,7 @@ import { readSseStream, type SseEvent } from "./sse";
 
 export type ActionStatus = "pending" | "approved" | "rejected" | "executing" | "executed" | "failed" | "expired";
 export type ActionType = "publish_post" | "send_message" | "message_reply" | "profile_update" | "connector_call";
-export type SocialNetwork = "linkedin" | "facebook" | "instagram" | "tiktok" | "whatsapp";
+export type SocialNetwork = "linkedin" | "facebook" | "instagram" | "tiktok" | "telegram" | "whatsapp";
 
 export type PostPayload = {
   text: string;

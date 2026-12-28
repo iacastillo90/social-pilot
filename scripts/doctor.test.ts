@@ -26,6 +26,8 @@ describe("pnpm doctor", () => {
     expect(levels({ FACEBOOK_PAGE_ID: "1" })).toContain("error Facebook");
     expect(levels({ TELEGRAM_BOT_TOKEN: `123456:${"A".repeat(35)}`, TELEGRAM_ALLOWED_CHAT_IDS: "1,2" })).toContain("error Telegram");
     expect(levels({ TELEGRAM_BOT_TOKEN: "no-es-un-token" })).toContain("error Telegram");
+    expect(levels({ TELEGRAM_BOT_TOKEN: `123456:${"A".repeat(35)}`, TELEGRAM_CHANNEL_ID: "12345" })).toContain("error Telegram");
+    expect(levels({ TELEGRAM_BOT_TOKEN: `123456:${"A".repeat(35)}`, TELEGRAM_CHANNEL_ID: "@micanal" })).not.toContain("error Telegram");
     expect(levels({ INSTAGRAM_USER_ID: "1", INSTAGRAM_ACCESS_TOKEN: "t", PUBLIC_URL: "http://x" })).toContain("error Instagram");
     expect(levels({ VOICE_BIND: "0.0.0.0" })).toContain("error Voz");
     expect(levels({ TIKTOK_ACCESS_TOKEN: "t", TIKTOK_PRIVACY: "TODOS" })).toContain("error TikTok");

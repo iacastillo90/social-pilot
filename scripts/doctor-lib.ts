@@ -4,6 +4,8 @@
  * parte. Dice qué falta, qué está mal formado y qué es débil.
  */
 
+import { isTelegramChannelId } from "../packages/adapters/src/networks/telegram.js";
+
 export type Level = "ok" | "aviso" | "error";
 export type Finding = { level: Level; area: string; text: string };
 
@@ -79,6 +81,10 @@ export function diagnose(env: Env): Finding[] {
     }
   } else if (set(env, "TELEGRAM_ALLOWED_CHAT_IDS") || set(env, "TELEGRAM_ALLOWED_USER_IDS")) {
     out.push({ level: "error", area: "Telegram", text: "Hay listas de Telegram pero falta TELEGRAM_BOT_TOKEN." });
+  }
+  if (set(env, "TELEGRAM_CHANNEL_ID")) {
+    if (!isTelegramChannelId(env.TELEGRAM_CHANNEL_ID!.trim())) out.push({ level: "error", area: "Telegram", text: "TELEGRAM_CHANNEL_ID va como @nombre o como id -100…" });
+    else if (!set(env, "TELEGRAM_BOT_TOKEN")) out.push({ level: "aviso", area: "Telegram", text: "Hay un canal pero no TELEGRAM_BOT_TOKEN: solo publica si el token está guardado en el panel." });
   }
 
   if (set(env, "WEB_SEARCH_URL") && !/^https?:\/\//.test(env.WEB_SEARCH_URL!)) out.push({ level: "error", area: "Búsqueda web", text: "WEB_SEARCH_URL no es una URL." });
