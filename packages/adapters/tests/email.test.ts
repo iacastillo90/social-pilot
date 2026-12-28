@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { createServer, type Server, type Socket } from "node:net";
+
+import { afterEach, describe, expect, it } from "vitest";
 
 import { createEmailReplyExecutor, createImapSource, createSmtpSender, emailAccountFromEnv, parseRawEmail, type EmailAccountConfig } from "../src/email/index.js";
 
@@ -105,10 +107,102 @@ describe("respuesta de correo aprobada", () => {
     await expect(fail()(payload({ to: ["a@b.co"], subject: "s", text: "t" }))).rejects.toMatchObject({ name: "UncertainResultError" });
   });
 
+  it("un corte de conexión solo es \"no salió\" si se sabe que fue antes de enviar", async () => {
+    const fail = (code: string, smtpStage?: string) =>
+      createEmailReplyExecutor({ send: async () => Promise.reject(Object.assign(new Error("corte"), { code }, smtpStage ? { smtpStage } : {})) });
+    const reply = payload({ to: ["a@b.co"], subject: "s", text: "t" });
+    // Cortada después del DATA: el servidor puede tenerlo; reintentar lo mandaría otra vez.
+    await expect(fail("ECONNECTION", "send")(reply)).rejects.toMatchObject({ name: "UncertainResultError" });
+    await expect(fail("ECONNECTION")(reply)).rejects.toMatchObject({ name: "UncertainResultError" });
+    await expect(fail("ETIMEDOUT", "send")(reply)).rejects.toMatchObject({ name: "UncertainResultError" });
+    await expect(fail("ECONNREFUSED", "send")(reply)).rejects.toMatchObject({ name: "UncertainResultError" });
+    // Al conectar, o con el destinatario rechazado, seguro que no salió.
+    await expect(fail("ECONNECTION", "connect")(reply)).rejects.toMatchObject({ name: "NotSentError", retryable: true });
+    await expect(fail("EENVELOPE", "send")(reply)).rejects.toMatchObject({ name: "NotSentError", retryable: false });
+  });
+
   it("no ejecuta otra herramienta ni una respuesta incompleta", async () => {
     const run = createEmailReplyExecutor({ send: async () => ({ messageId: "x" }) });
     await expect(run({ ...payload({}), tool: "otra" })).rejects.toThrow();
     await expect(run(payload({ to: "a@b.co", subject: "s", text: "t" }))).rejects.toThrow(/incompleta/);
+  });
+});
+
+describe("envío por SMTP contra un servidor falso que se corta", () => {
+  type Mode = "ok" | "cut-after-data" | "cut-before-greeting";
+  let server: Server | undefined;
+  afterEach(() => new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve())));
+
+  /** Servidor SMTP mínimo en 127.0.0.1 (sin red real). Cuenta los mensajes que recibió enteros. */
+  async function fakeSmtp(mode: Mode): Promise<{ port: number; received: () => number }> {
+    let received = 0;
+    server = createServer((socket: Socket) => {
+      if (mode === "cut-before-greeting") return void socket.destroy();
+      let inData = false;
+      let buffer = "";
+      socket.write("220 falso ESMTP\r\n");
+      socket.on("data", (chunk) => {
+        buffer += chunk.toString("latin1");
+        for (;;) {
+          if (inData) {
+            const end = buffer.indexOf("\r\n.\r\n");
+            if (end === -1) return;
+            buffer = buffer.slice(end + 5);
+            inData = false;
+            received += 1;
+            if (mode === "cut-after-data") return void socket.destroy(); // lo tiene, pero no contesta
+            socket.write("250 2.0.0 en cola\r\n");
+            continue;
+          }
+          const nl = buffer.indexOf("\r\n");
+          if (nl === -1) return;
+          const line = buffer.slice(0, nl);
+          buffer = buffer.slice(nl + 2);
+          const verb = line.split(" ")[0]!.toUpperCase();
+          if (verb === "EHLO") socket.write("250-falso\r\n250 AUTH PLAIN\r\n");
+          else if (verb === "AUTH") socket.write("235 2.7.0 ok\r\n");
+          else if (verb === "DATA") {
+            inData = true;
+            socket.write("354 dale\r\n");
+          } else if (verb === "QUIT") {
+            socket.end("221 chau\r\n");
+          } else socket.write("250 ok\r\n");
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("sin puerto");
+    return { port: address.port, received: () => received };
+  }
+
+  const account = (port: number) => ({
+    imap: { host: "127.0.0.1", port: 1, secure: false, user: "u", pass: "p" },
+    smtp: { host: "127.0.0.1", port, secure: false, user: "u", pass: "p" },
+    from: "yo@example.com",
+    allowInsecure: true,
+  });
+  const reply = { connector: "email", connectorName: "Correo", tool: "email_send", args: { to: ["ana@example.com"], subject: "Re: hola", text: "Gracias" }, summary: "" };
+
+  it("con el 250 del servidor, salió una vez", async () => {
+    const smtp = await fakeSmtp("ok");
+    const run = createEmailReplyExecutor(createSmtpSender(account(smtp.port)));
+    await expect(run(reply)).resolves.toMatchObject({ text: expect.stringContaining("ana@example.com") });
+    expect(smtp.received()).toBe(1);
+  });
+
+  it("si se corta después de recibir el mensaje, es incierto y no se reintenta", async () => {
+    const smtp = await fakeSmtp("cut-after-data");
+    const run = createEmailReplyExecutor(createSmtpSender(account(smtp.port)));
+    await expect(run(reply)).rejects.toMatchObject({ name: "UncertainResultError" });
+    expect(smtp.received()).toBe(1);
+  });
+
+  it("si se corta antes del saludo, no salió y se puede reintentar", async () => {
+    const smtp = await fakeSmtp("cut-before-greeting");
+    const run = createEmailReplyExecutor(createSmtpSender(account(smtp.port)));
+    await expect(run(reply)).rejects.toMatchObject({ name: "NotSentError", retryable: true });
+    expect(smtp.received()).toBe(0);
   });
 });
 

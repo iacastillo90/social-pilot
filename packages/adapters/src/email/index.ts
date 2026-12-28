@@ -1,5 +1,6 @@
 import { ImapFlow } from "imapflow";
-import nodemailer from "nodemailer";
+import MailComposer from "nodemailer/lib/mail-composer";
+import SMTPConnection from "nodemailer/lib/smtp-connection";
 import PostalMime from "postal-mime";
 
 import {
@@ -145,25 +146,65 @@ export function createImapSource(config: EmailAccountConfig): EmailSource {
   };
 }
 
+/**
+ * En qué paso de la conversación SMTP estaba el envío cuando falló. Antes de
+ * `send`, el mensaje no salió; desde `send`, el servidor puede haberlo recibido
+ * aunque no haya llegado su "250" (por ejemplo, si corta la conexión justo
+ * después del punto final del DATA, nodemailer da el mismo `ECONNECTION` que si
+ * no hubiera podido conectar).
+ */
+export type SmtpStage = "connect" | "send";
+
+/** El paso en que falló un envío, si el error lo trae (lo pone `createSmtpSender`). */
+export function smtpStageOf(error: unknown): SmtpStage | undefined {
+  const stage = (error as { smtpStage?: unknown } | null)?.smtpStage;
+  return stage === "connect" || stage === "send" ? stage : undefined;
+}
+
 export function createSmtpSender(config: EmailAccountConfig): EmailSender {
-  const transport = nodemailer.createTransport({
-    host: config.smtp.host,
-    port: config.smtp.port,
-    secure: config.smtp.secure,
-    auth: { user: config.smtp.user, pass: config.smtp.pass },
-    ...(config.allowInsecure ? { ignoreTLS: true } : { requireTLS: !config.smtp.secure }),
-  });
   return {
     async send(mail) {
-      const info = await transport.sendMail({
+      const message = new MailComposer({
         from: config.from,
         to: mail.to,
         subject: mail.subject,
         text: mail.text,
         ...(mail.inReplyTo ? { inReplyTo: mail.inReplyTo } : {}),
         ...(mail.references?.length ? { references: mail.references } : {}),
+      }).compile();
+      const envelope = message.getEnvelope();
+      const messageId = message.messageId();
+      const connection = new SMTPConnection({
+        host: config.smtp.host,
+        port: config.smtp.port,
+        secure: config.smtp.secure,
+        ...(config.allowInsecure ? { ignoreTLS: true } : { requireTLS: !config.smtp.secure }),
       });
-      return { messageId: info.messageId };
+      // Un solo oyente de "error" para toda la conexión: rechaza el paso en curso.
+      let failStep: ((error: Error) => void) | undefined;
+      connection.on("error", (error: Error) => failStep?.(error));
+      const step = (run: (done: (error?: Error | null) => void) => void) =>
+        new Promise<void>((resolve, reject) => {
+          failStep = reject;
+          run((error) => (error ? reject(error) : resolve()));
+        });
+      let stage: SmtpStage = "connect";
+      try {
+        await step((done) => connection.connect(done));
+        if ((connection as unknown as { allowsAuth?: boolean }).allowsAuth) {
+          await step((done) => connection.login({ user: config.smtp.user, pass: config.smtp.pass }, done));
+        }
+        stage = "send";
+        await step((done) => connection.send(envelope, message.createReadStream(), (error) => done(error)));
+        return { messageId };
+      } catch (error) {
+        if (error && typeof error === "object") Object.assign(error, { smtpStage: stage });
+        throw error;
+      } finally {
+        failStep = undefined;
+        if (stage === "send") connection.quit();
+        connection.close();
+      }
     },
   };
 }
@@ -172,6 +213,18 @@ export function createSmtpSender(config: EmailAccountConfig): EmailSender {
 const NOT_SENT = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EAUTH", "EENVELOPE", "ECONNECTION"]);
 /** De esos, los pasajeros: vale la pena reintentar (las credenciales o un destinatario malo, no). */
 const TRANSIENT = new Set(["ECONNREFUSED", "EAI_AGAIN", "ECONNECTION"]);
+
+/**
+ * Si el error garantiza que el correo no salió. Una vez empezado el envío, solo
+ * un destinatario rechazado lo garantiza. `ECONNECTION` (conexión cortada) solo
+ * cuenta como "no salió" si se sabe que fue al conectar: sin saber el paso, puede
+ * haber salido y reintentarlo lo mandaría dos veces.
+ */
+function notSent(code: string, stage: SmtpStage | undefined): boolean {
+  if (stage === "send") return code === "EENVELOPE";
+  if (code === "ECONNECTION") return stage === "connect";
+  return NOT_SENT.has(code);
+}
 
 /**
  * Ejecuta la acción aprobada "Correo · responder" (`queueEmailReply` en core). Si el
@@ -197,7 +250,7 @@ export function createEmailReplyExecutor(sender: EmailSender): (payload: Connect
     } catch (error) {
       const code = (error as { code?: unknown }).code;
       const message = error instanceof Error ? error.message : String(error);
-      if (typeof code === "string" && NOT_SENT.has(code)) throw new NotSentError(`No se envió el correo: ${message}`, TRANSIENT.has(code));
+      if (typeof code === "string" && notSent(code, smtpStageOf(error))) throw new NotSentError(`No se envió el correo: ${message}`, TRANSIENT.has(code));
       throw new UncertainResultError(`No sé si salió el correo: ${message}`);
     }
   };
