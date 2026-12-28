@@ -20,7 +20,7 @@ function expiryField(help: string): CredentialField {
   return { key: TOKEN_EXPIRY_FIELD, label: "Vence el token", secret: false, type: "date", placeholder: "2027-02-15", help };
 }
 
-export type NetworkId = "linkedin" | "facebook" | "instagram" | "whatsapp" | "tiktok";
+export type NetworkId = "linkedin" | "facebook" | "instagram" | "whatsapp" | "tiktok" | "telegram";
 
 export type NetworkDefinition = {
   id: NetworkId;
@@ -100,6 +100,16 @@ export const NETWORKS: NetworkDefinition[] = [
       { key: "accessToken", label: "Access token", secret: true },
       { key: "refreshToken", label: "Refresh token", secret: true },
       expiryField("Opcional. Fecha en que vence el refresh token (TikTok lo da al autorizar, unos 365 días)"),
+    ],
+  },
+  {
+    id: "telegram",
+    label: "Telegram (canal)",
+    supported: true,
+    api: "Bot API de Telegram. El bot tiene que ser administrador del canal con permiso para publicar mensajes",
+    fields: [
+      { key: "channelId", label: "Canal", secret: false, placeholder: "@micanal", help: "@nombre si es público, o el id que empieza con -100 si es privado" },
+      { key: "botToken", label: "Token del bot", secret: true, help: "Lo da @BotFather. Vacío, usa TELEGRAM_BOT_TOKEN del servidor" },
     ],
   },
 ];

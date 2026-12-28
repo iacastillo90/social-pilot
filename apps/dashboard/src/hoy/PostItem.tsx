@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CalendarClock, Check, PenLine, Send, X } from "lucide-react";
 import { api, type Action, type AppConfig, type PostPayload } from "../api";
-import { NETWORK_LABEL, TEXT_LIMIT, networkOf, networkReady } from "../networks";
+import { NETWORK_LABEL, networkOf, networkReady, textLimit } from "../networks";
 import { Pill, isExpiringSoon, scheduleSuggestions, timeLeft, toLocalInput, type ToastFn } from "../ui";
 import { type Decision, PREVIEW_CHARS, REJECT_REASONS, initials } from "./common";
 
@@ -32,7 +32,7 @@ function PostPreview({ action, name, editing, onSave, onCancel }: {
 
   const network = networkOf(action);
   const isMessage = action.type === "send_message";
-  const limit = TEXT_LIMIT[network];
+  const limit = textLimit(network, Boolean(imageMediaId));
   const long = action.payload.text.length > PREVIEW_CHARS;
   const shown = open || !long ? action.payload.text : `${action.payload.text.slice(0, PREVIEW_CHARS).trimEnd()}…`;
   const changed =

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type AppConfig, type MediaAsset } from "../api";
-import { NETWORK_LABEL, POST_NETWORKS, TEXT_LIMIT, mediaHint, networkReady, type PostNetwork } from "../networks";
+import { NETWORK_LABEL, POST_NETWORKS, textLimit, mediaHint, networkReady, type PostNetwork } from "../networks";
 import type { ToastFn } from "../ui";
 
 /* ================= nuevo borrador ================= */
@@ -42,7 +42,7 @@ export function NewDraft({ config, onCreated, onClose, toast }: { config: AppCon
       .catch(() => setVideos([]));
   }, []);
 
-  const limit = TEXT_LIMIT[target];
+  const limit = textLimit(target, Boolean(imageMediaId));
   const isMessage = target === "whatsapp";
   const hint = isMessage ? undefined : mediaHint(target);
   const missingMedia = (target === "instagram" && !imageMediaId) || (target === "tiktok" && !videoMediaId);
@@ -181,7 +181,7 @@ export function NewDraft({ config, onCreated, onClose, toast }: { config: AppCon
         )}
         <span className="grow" />
         <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
-        <button className="btn primary" disabled={busy || missingContent || missingMedia || (isMessage && !to.trim())}>
+        <button className="btn primary" disabled={busy || missingContent || missingMedia || (!asTemplate && text.length > limit) || (isMessage && !to.trim())}>
           {busy ? "Agregando…" : "Agregar a la bandeja"}
         </button>
       </div>

@@ -6,10 +6,11 @@ export const NETWORK_LABEL: Record<SocialNetwork, string> = {
   facebook: "Facebook",
   instagram: "Instagram",
   tiktok: "TikTok",
+  telegram: "Telegram",
   whatsapp: "WhatsApp",
 };
 
-export const POST_NETWORKS = ["linkedin", "facebook", "instagram", "tiktok"] as const;
+export const POST_NETWORKS = ["linkedin", "facebook", "instagram", "tiktok", "telegram"] as const;
 export type PostNetwork = (typeof POST_NETWORKS)[number];
 
 /** Largo máximo del texto por red (el servidor aplica el mismo límite). */
@@ -18,8 +19,14 @@ export const TEXT_LIMIT: Record<SocialNetwork, number> = {
   facebook: 5000,
   instagram: 2200,
   tiktok: 2200,
+  telegram: 4096,
   whatsapp: 4096,
 };
+
+/** Largo máximo de lo que se está escribiendo: Telegram admite menos con una foto. */
+export function textLimit(network: SocialNetwork, hasImage: boolean): number {
+  return network === "telegram" && hasImage ? 1024 : TEXT_LIMIT[network];
+}
 
 /** Red de una acción; las acciones anteriores a la Fase 6 son de LinkedIn. */
 export function networkOf(action: Pick<Action, "network">): SocialNetwork {
@@ -62,5 +69,6 @@ export const QUOTA_LABEL: Record<string, string> = {
   facebook_post: "Publicaciones en Facebook",
   instagram_post: "Publicaciones en Instagram",
   tiktok_post: "Videos en TikTok",
+  telegram_post: "Publicaciones en Telegram",
   whatsapp_message: "Mensajes de WhatsApp",
 };

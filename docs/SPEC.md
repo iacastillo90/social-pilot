@@ -1,6 +1,6 @@
 # social-pilot — SPEC
 
-Estado: fase A completa; fases 1 a 6 del roadmap hechas en código (ver `docs/ROADMAP.md`). Además de LinkedIn, la cola publica en Facebook, Instagram y TikTok y envía mensajes de WhatsApp, siempre con aprobación humana (sección 5).
+Estado: fase A completa; fases 1 a 6 del roadmap hechas en código (ver `docs/ROADMAP.md`). Además de LinkedIn, la cola publica en Facebook, Instagram, TikTok y un canal de Telegram, y envía mensajes de WhatsApp, siempre con aprobación humana (sección 5).
 
 ## Estado de Tareas (Fase A)
 
@@ -54,7 +54,7 @@ El servidor MCP se expone por stdio (`dist/main.js`) y por Streamable HTTP en mo
 | `linkedin_get_quota_status` | `{}` | fecha, zona, límites, usados, restantes | Ninguno; solo lectura |
 | `linkedin_get_persona` | `{}` | `brief` (texto), `insights` (tipo, texto, fuentes), `plan` editorial | Ninguno; solo lectura del perfil formal |
 | `linkedin_draft_post` | `text` (1–3000), `visibility` (`PUBLIC` o `CONNECTIONS`) | `actionId`, `preview`, `payloadHash`, `expiresAt`, `status: "pending"` | Crea acción pendiente |
-| `social_draft_post` | `network` (`linkedin`, `facebook`, `instagram`, `tiktok`), `text` (1–5000, el servicio aplica el largo de cada red), `visibility` (default `PUBLIC`), `imageMediaId`, `videoMediaId` | lo mismo más `network` | Crea acción pendiente; Instagram exige imagen y TikTok video |
+| `social_draft_post` | `network` (`linkedin`, `facebook`, `instagram`, `tiktok`, `telegram`), `text` (1–5000, el servicio aplica el largo de cada red), `visibility` (default `PUBLIC`), `imageMediaId`, `videoMediaId` | lo mismo más `network` | Crea acción pendiente; Instagram exige imagen y TikTok video |
 | `whatsapp_draft_message` | `to` (número internacional) y `text` (1–4096) o `template` (`name`, `language`, `params`) | `actionId`, `to` normalizado, `preview`, `payloadHash`, `expiresAt`, `status: "pending"` | Crea acción pendiente de tipo `send_message` |
 | `linkedin_draft_message_reply` | `threadId`, `message`, `tone` opcional | `draft`, aviso de aplicación manual | Ninguno; devuelve texto |
 | `linkedin_draft_profile_update` | `section`, `proposedText`, `rationale` opcional | `draft`, aviso de aplicación manual | Ninguno; devuelve texto |
@@ -494,10 +494,10 @@ aprobado espera.
 - **Payload**: las publicaciones guardan `network` (salvo LinkedIn, para que sus hashes no cambien) y
   `videoMediaId` si hay video. Los mensajes son acciones `send_message` con `{ network: "whatsapp", to, text }`
   y el número normalizado a 8–15 dígitos.
-- **Reglas** (`packages/core/src/service`): texto hasta 3000 (LinkedIn), 5000 (Facebook) o 2200 (Instagram
-  y TikTok); Instagram exige imagen; TikTok exige video y no lleva imagen; las demás no llevan video. Un error
+- **Reglas** (`packages/core/src/service`): texto hasta 3000 (LinkedIn), 5000 (Facebook), 2200 (Instagram
+  y TikTok) o 4096 (Telegram, 1024 con imagen); Instagram exige imagen; TikTok exige video y no lleva imagen; las demás no llevan video. Un error
   de regla es `PostRuleError` (400 en la API).
-- **Cupos**: `publish_post` (LinkedIn), `facebook_post`, `instagram_post`, `tiktok_post` y
+- **Cupos**: `publish_post` (LinkedIn), `facebook_post`, `instagram_post`, `tiktok_post`, `telegram_post` y
   `whatsapp_message`, configurables con `SOCIAL_PILOT_QUOTA_*`. El borrador comprueba el cupo y la
   ejecución lo consume; si la red falla, se devuelve.
 - **Publicadores** (`packages/adapters/src/networks`):
@@ -507,6 +507,9 @@ aprobado espera.
   - TikTok: Direct Post (`/v2/post/publish/video/init/` y subida en un bloque de hasta 64 MB). Renueva el
     token con el refresh token ante un 401 y guarda el nuevo. Mientras TikTok no audite la app solo puede
     publicar privado: `TIKTOK_PRIVACY=SELF_ONLY`.
+  - Telegram: Bot API `sendMessage` o `sendPhoto` (bytes de la imagen) en un canal, `@nombre` o `-100…`, donde el
+    bot sea administrador. Texto plano, sin `parse_mode`. `TELEGRAM_CHANNEL_ID` y el token de Conexiones o
+    `TELEGRAM_BOT_TOKEN`; sin canal, el bot no publica. No acepta ids de personas.
   - WhatsApp: Cloud API `/{phone-number-id}/messages`, tipo `text` o `template`. Fuera de la ventana de
     24 h desde el último mensaje de la persona, WhatsApp exige plantillas aprobadas y cobra por conversación.
     El payload puede llevar `template: { name, language, params }`; entonces `text` es la vista previa
@@ -515,7 +518,7 @@ aprobado espera.
     bajos; el idioma como `es` o `es_AR`; cada valor sin saltos de línea. Si el texto libre falla por la
     ventana (código 131047) o la plantilla no existe en ese idioma (códigos 132xxx), el error dice qué hacer.
     No se usa el protocolo de WhatsApp Web (va contra sus términos).
-- **Telegram** (`packages/api/src/telegram.ts`): no es una red donde publicar. Hace dos cosas con `TELEGRAM_BOT_TOKEN`:
+- **Telegram** (`packages/api/src/telegram.ts`): el bot. Publicar en un canal es aparte (arriba). Hace dos cosas con `TELEGRAM_BOT_TOKEN`:
   - **Aprobaciones**: con `TELEGRAM_ALLOWED_CHAT_IDS` y `TELEGRAM_ALLOWED_USER_IDS` (van juntas: una sola es
     un error de configuración) el bot avisa cada acción pendiente en texto plano con botones Aprobar y publicar
     (Aprobar y ejecutar en un conector; Aprobar a secas en WhatsApp, que no se envía) y Rechazar. Una pulsación cuenta solo si viene de un usuario permitido en un chat permitido y si el prefijo

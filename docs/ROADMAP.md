@@ -146,14 +146,14 @@ Estado: **hecha en código, probada con APIs simuladas**. Falta probar cada red 
 | Instagram | Instagram Graph API | Imagen con texto (obligatoria) | Meta descarga la imagen desde un enlace firmado de 1 h: requiere `PUBLIC_URL` https. |
 | TikTok | Content Posting API (Direct Post) | Video de hasta 64 MB | Sin auditoría de TikTok solo publica privado: `TIKTOK_PRIVACY=SELF_ONLY`. Renueva el token solo. |
 | WhatsApp | WhatsApp Business Cloud API | Mensaje de texto a un número | Fuera de la ventana de 24 h WhatsApp exige plantillas aprobadas. Evolution API queda como experimental y no se usa. |
-| Telegram | Bot API | No publica: aprueba y rechaza | Avisa las pendientes con botones; solo cuentan usuarios y chats permitidos. |
+| Telegram | Bot API | Texto o foto con texto en un canal; además aprueba y rechaza | Avisa las pendientes con botones; solo cuentan usuarios y chats permitidos. |
 
 Lo que quedó:
 
 - Mismo patrón para todas: borrador → cola → aprobación humana con hash → ejecución con cupo. El cupo es
   por red y por acción (`facebook_post`, `instagram_post`, `tiktok_post`, `whatsapp_message`, además de
   los de LinkedIn) y se configura con `SOCIAL_PILOT_QUOTA_*`.
-- Reglas por red en el servicio (largo del texto, imagen obligatoria en Instagram, video solo en TikTok),
+- Reglas por red en el servicio (largo del texto, menor en Telegram con foto; imagen obligatoria en Instagram; video solo en TikTok),
   así valen igual desde el MCP, la API y el dashboard. El hash de las publicaciones de LinkedIn no cambió.
 - Herramientas MCP `social_draft_post` y `whatsapp_draft_message`; la lista de pendientes muestra la red.
 - Dashboard: red en cada tarjeta, filtro por red en Hoy, redactor con red, imagen o video y número de

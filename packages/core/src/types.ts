@@ -9,6 +9,7 @@ export const QUOTA_ACTIONS = [
   "facebook_post",
   "instagram_post",
   "tiktok_post",
+  "telegram_post",
   "whatsapp_message",
 ] as const;
 
@@ -31,7 +32,7 @@ export const PENDING_ACTION_STATUSES = [
 export type PendingActionStatus = (typeof PENDING_ACTION_STATUSES)[number];
 
 /** Redes donde se publica: cada una con su API oficial. */
-export const POST_NETWORKS = ["linkedin", "facebook", "instagram", "tiktok"] as const;
+export const POST_NETWORKS = ["linkedin", "facebook", "instagram", "tiktok", "telegram"] as const;
 export type PostNetwork = (typeof POST_NETWORKS)[number];
 
 /** Redes de mensajería (mensajes salientes a una persona). */
@@ -45,6 +46,7 @@ const POST_QUOTA: Record<PostNetwork, QuotaAction> = {
   facebook: "facebook_post",
   instagram: "instagram_post",
   tiktok: "tiktok_post",
+  telegram: "telegram_post",
 };
 
 /** Cupo que consume publicar en una red. */

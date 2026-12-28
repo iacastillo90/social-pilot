@@ -70,7 +70,7 @@ export type ApiDependencies = {
   publisher?: PostPublisher | undefined;
   /** Arma el adapter en cada ejecución (credenciales guardadas o variables de entorno). */
   resolvePublisher?: (() => Promise<PostPublisher | undefined>) | undefined;
-  /** Publicadores de Facebook, Instagram, TikTok y WhatsApp (credenciales guardadas o variables de entorno). */
+  /** Publicadores de Facebook, Instagram, TikTok, Telegram y WhatsApp (credenciales guardadas o variables de entorno). */
   resolveNetworkPublisher?: ((network: Exclude<SocialNetwork, "linkedin">) => Promise<NetworkPublisher | undefined>) | undefined;
   /** Clave que firma los enlaces temporales de imágenes para Instagram. Sin ella, /api/public-media responde 404. */
   publicMediaSecret?: Buffer | undefined;
@@ -357,13 +357,14 @@ export function createApiContext(deps: ApiDependencies) {
   async function connectedNetworks(): Promise<Record<Exclude<SocialNetwork, "linkedin">, boolean>> {
     const check = async (network: Exclude<SocialNetwork, "linkedin">) =>
       Boolean(await deps.resolveNetworkPublisher?.(network).catch(() => undefined));
-    const [facebook, instagram, tiktok, whatsapp] = await Promise.all([
+    const [facebook, instagram, tiktok, telegram, whatsapp] = await Promise.all([
       check("facebook"),
       check("instagram"),
       check("tiktok"),
+      check("telegram"),
       check("whatsapp"),
     ]);
-    return { facebook, instagram, tiktok, whatsapp };
+    return { facebook, instagram, tiktok, telegram, whatsapp };
   }
 
   const publishingEnabled = async () => Boolean(await service.getPublisher().catch(() => undefined));

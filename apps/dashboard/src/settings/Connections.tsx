@@ -327,6 +327,7 @@ export function ConnectionsTab({ settings, update, toast, oauthResult }: {
     facebook: ["pageId", "pageAccessToken"],
     instagram: ["igUserId", "accessToken"],
     tiktok: ["accessToken"],
+    telegram: ["channelId", "botToken"],
     whatsapp: ["phoneNumberId", "accessToken"],
   };
   const tokenFor = (id: string) => (settings.tokens ?? []).find((t) => t.network === id);

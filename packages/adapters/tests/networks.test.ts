@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { createNetworkPublisherResolver, type MediaAccess } from "@social-pilot/adapters";
+import { createNetworkPublisherResolver, createTelegramChannelPublisher, type MediaAccess } from "@social-pilot/adapters";
 import { createCredentialsStore, type CredentialsStore } from "@social-pilot/core";
 
 type Call = { url: string; method: string; headers: Record<string, string>; body: unknown };
@@ -58,7 +58,7 @@ describe("publicadores de otras redes", () => {
 
   it("sin credenciales la red no está conectada", async () => {
     const resolve = createNetworkPublisherResolver({ credentials, env: {} });
-    for (const network of ["facebook", "instagram", "tiktok", "whatsapp"] as const) {
+    for (const network of ["facebook", "instagram", "tiktok", "telegram", "whatsapp"] as const) {
       expect(await resolve(network)).toBeUndefined();
     }
   });
@@ -89,6 +89,70 @@ describe("publicadores de otras redes", () => {
     const form = calls[1]?.body as FormData;
     expect(form.get("caption")).toBe("Con foto");
     expect(form.get("source")).toBeInstanceOf(Blob);
+  });
+
+  describe("canal de Telegram", () => {
+    const env = { TELEGRAM_BOT_TOKEN: "123:clave-secreta", TELEGRAM_CHANNEL_ID: "@micanal" };
+    const files = { img: { kind: "post_image", contentType: "image/png" } };
+    const resolver = (fn: typeof fetch, over: NodeJS.ProcessEnv = {}) =>
+      createNetworkPublisherResolver({ credentials, env: { ...env, ...over }, fetchFn: fn, baseUrls: { telegram: "https://tg.test" }, media: media(files) });
+
+    it("publica texto plano y fotos, con el enlace al mensaje", async () => {
+      const { fn, calls } = fakeFetch([
+        [/sendMessage$/, () => json({ ok: true, result: { message_id: 7, chat: { id: -1001234567890, username: "micanal" } } })],
+        [/sendPhoto$/, () => json({ ok: true, result: { message_id: 8, chat: { id: -1001234567890 } } })],
+      ]);
+      const tg = await resolver(fn)("telegram");
+      await expect(tg?.publish({ text: "Hola *tal cual*", visibility: "PUBLIC" })).resolves.toEqual({ externalId: "7", url: "https://t.me/micanal/7" });
+      expect(calls[0]?.url).toBe("https://tg.test/bot123:clave-secreta/sendMessage");
+      expect(Object.fromEntries(calls[0]?.body as FormData)).toEqual({ chat_id: "@micanal", text: "Hola *tal cual*" });
+
+      await expect(tg?.publish({ text: "Con foto", visibility: "PUBLIC", imageMediaId: "img" })).resolves.toEqual({ externalId: "8", url: "https://t.me/c/1234567890/8" });
+      const form = calls[1]?.body as FormData;
+      expect(form.get("caption")).toBe("Con foto");
+      expect(form.get("photo")).toBeInstanceOf(Blob);
+    });
+
+    it("con el token del bot pero sin canal no está conectada; lo guardado en el panel gana", async () => {
+      const { fn, calls } = fakeFetch([[/sendMessage$/, () => json({ ok: true, result: { message_id: 1 } })]]);
+      expect(await resolver(fn, { TELEGRAM_CHANNEL_ID: "" })("telegram")).toBeUndefined();
+      await credentials.updateNetwork("telegram", { channelId: "-1009876543210" });
+      await (await resolver(fn)("telegram"))?.publish({ text: "x", visibility: "PUBLIC" });
+      expect((calls[0]?.body as FormData).get("chat_id")).toBe("-1009876543210");
+    });
+
+    it("explica los rechazos y nunca muestra el token", async () => {
+      const reject = async (status: number, description: string) => {
+        const { fn } = fakeFetch([[/sendMessage$/, () => json({ ok: false, error_code: status, description }, status)]]);
+        return String(await (await resolver(fn)("telegram"))!.publish({ text: "x", visibility: "PUBLIC" }).catch((e: unknown) => e));
+      };
+      expect(await reject(403, "Forbidden: bot is not a member of the channel chat")).toContain("administrador del canal");
+      expect(await reject(400, "Bad Request: chat not found")).toContain("Revisa el canal");
+      const unauthorized = await reject(401, "Unauthorized");
+      expect(unauthorized).toContain("token del bot");
+      expect(unauthorized).not.toContain("clave-secreta");
+      const { fn, calls } = fakeFetch([]);
+      const bad = String(await (await resolver(fn, { TELEGRAM_BOT_TOKEN: "clave secreta" })("telegram"))!.publish({ text: "x", visibility: "PUBLIC" }).catch((e: unknown) => e));
+      expect(bad).not.toContain("clave secreta");
+      // Un id de persona no es un canal: no se le escribe.
+      await expect((await resolver(fn, { TELEGRAM_CHANNEL_ID: "12345" })("telegram"))!.publish({ text: "x", visibility: "PUBLIC" })).rejects.toThrow("@nombre");
+      expect(calls).toHaveLength(0);
+    });
+
+    it("una foto de más de 10 MB no se manda", async () => {
+      const { fn, calls } = fakeFetch([]);
+      const tg = createTelegramChannelPublisher({ botToken: "123:abc", channelId: "@micanal", fetchFn: fn });
+      const image = { bytes: new Uint8Array(10 * 1024 * 1024 + 1), contentType: "image/jpeg" };
+      await expect(tg.publish({ text: "x", image })).rejects.toThrow("10 MB");
+      expect(calls).toHaveLength(0);
+    });
+
+    it("si se corta o Telegram da un error interno, el resultado es incierto", async () => {
+      for (const route of [() => json({ ok: false, error_code: 502, description: "Bad Gateway" }, 502), () => Promise.reject(new Error("fetch failed"))]) {
+        const { fn } = fakeFetch([[/sendMessage$/, route]]);
+        await expect((await resolver(fn)("telegram"))!.publish({ text: "x", visibility: "PUBLIC" })).rejects.toMatchObject({ name: "UncertainResultError" });
+      }
+    });
   });
 
   it("Instagram crea el contenedor con la URL pública, espera y publica", async () => {
