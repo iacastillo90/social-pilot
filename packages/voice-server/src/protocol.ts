@@ -18,11 +18,21 @@ export const PROTOCOL_VERSION = 1;
 export const PROTOCOL_FEATURES = ['vad', 'stream_tts', 'confirm', 'metrics', 'announce', 'approvals', 'device', 'reminders'] as const;
 
 /** Lo que un equipo puede declarar que sabe hacer. Lo demás se ignora. */
-export const DEVICE_CAPABILITIES = ['volume', 'brightness', 'display', 'offline_reminders'] as const;
+export const DEVICE_CAPABILITIES = ['volume', 'brightness', 'display', 'offline_reminders', 'camera'] as const;
 export type DeviceCapability = (typeof DEVICE_CAPABILITIES)[number];
 
 /** Órdenes que el servidor le manda a un equipo (las herramientas del equipo). */
-export type DeviceCommandName = 'set_volume' | 'set_brightness' | 'status';
+export type DeviceCommandName =
+  | 'set_volume'
+  | 'set_brightness'
+  | 'status'
+  /** Con `camera`: sacar una foto. Solo sale después de que la persona lo pida hablando. */
+  | 'take_photo'
+  /** Con `camera`: encender o apagar el saludo por cara. Ídem. */
+  | 'set_face_greeting';
+
+/** Tope de la foto de un `take_photo`: en base64 entra en un mensaje de 256 KB. */
+export const MAX_VOICE_PHOTO_BYTES = 160 * 1024;
 
 /** Una vez que va a sonar un recordatorio, como la guarda el equipo. */
 export type DeviceReminder = {

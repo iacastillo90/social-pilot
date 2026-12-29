@@ -122,7 +122,7 @@ Lo que quedó:
 - LEDs WS2812, tres botones y una OLED opcional con la cara (fase 10).
 - Herramientas del equipo para el asistente (volumen, brillo, estado) y recordatorios que suenan sin red,
   con aviso al reconectar (fase 10).
-- **Pendiente:** la cámara, y una pantalla TFT redonda para expresiones más ricas.
+- **Pendiente:** la cámara del equipo (la del computador ya funciona desde el panel, ver `docs/CAMARA.md`), y una pantalla TFT redonda para expresiones más ricas.
 
 Objetivo original: un dispositivo de escritorio que escucha, habla, ve y gesticula.
 

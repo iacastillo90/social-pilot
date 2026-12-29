@@ -9,9 +9,16 @@ export type ToolCall = {
   arguments: Record<string, unknown>;
 };
 
+/** Foto que acompaña un mensaje. `data` va en base64, sin el prefijo `data:`. */
+export type ChatImage = { mime: "image/jpeg"; data: string };
+
 export type ChatMessage =
   | { role: "system"; content: string }
-  | { role: "user"; content: string }
+  /**
+   * `photo` queda guardado: dice que el mensaje traía una foto. `images` solo existe
+   * en el pedido al modelo, nunca en el historial (ver `Conversation.context`).
+   */
+  | { role: "user"; content: string; photo?: true; images?: readonly ChatImage[] }
   | { role: "assistant"; content: string; toolCalls?: ToolCall[] }
   | { role: "tool"; content: string; toolCallId: string; toolName: string };
 

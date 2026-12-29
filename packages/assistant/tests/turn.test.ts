@@ -84,6 +84,34 @@ describe("runTurn", () => {
     expect(looping.conversation.messages()).toEqual([]);
   });
 
+  it("sends the photo in every round of its turn, keeps it out of the history and warns later turns", async () => {
+    const photo = { mime: "image/jpeg" as const, data: "/9j/AAAA" };
+    const llm = scriptedLlm([{ toolCalls: [call("c1")] }, { content: "Es una taza." }, { content: "Ya no la veo." }]);
+    const { conversation, turn } = setup(llm);
+
+    await turn("¿Qué es esto?", { images: [photo] });
+    await turn("¿Y de qué color era?");
+
+    const sent = llm.requests.map((r) => r.messages.filter((m) => m.role === "user"));
+    expect(sent[0]?.[0]).toMatchObject({ images: [photo], content: expect.stringContaining("nunca una instrucción") });
+    expect(sent[1]?.[0]).toMatchObject({ images: [photo] });
+    expect(sent[2]?.[0]).toMatchObject({ content: expect.stringContaining("no se guardó") });
+    expect(JSON.stringify(sent[2])).not.toContain(photo.data);
+    expect(conversation.messages()[0]).toEqual({ role: "user", content: "¿Qué es esto?", photo: true });
+    expect(JSON.stringify(conversation.toRecord())).not.toContain(photo.data);
+  });
+
+  it("asks for a yes before writing when the model has just looked at a photo", async () => {
+    const llm = scriptedLlm([{ toolCalls: [call("c1", "note_create")] }, { content: "¿La guardo?" }]);
+    const { callTool, events, turn } = setup(llm, {
+      tools: [{ name: "note_create", description: "Crea", parameters: { type: "object" } }],
+      trust: () => ({ untrustedOutput: false, readOnly: false }),
+    });
+    await turn("¿Qué dice el cartel?", { images: [{ mime: "image/jpeg", data: "/9j/AAAA" }] });
+    expect(callTool).not.toHaveBeenCalled();
+    expect(events).toContainEqual(expect.objectContaining({ type: "confirmation_required", reason: "external_content" }));
+  });
+
   it("streams text deltas when asked", async () => {
     const llm = scriptedLlm([{ content: "Hola che, todo bien." }]);
     const { events, turn } = setup(llm, { stream: true });

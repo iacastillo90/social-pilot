@@ -61,7 +61,7 @@ const MAX_BODY_BYTES = 64 * 1024;
  */
 export const CLIENT_HEADER = "x-social-pilot-client";
 
-export async function readJson(req: http.IncomingMessage): Promise<unknown> {
+export async function readJson(req: http.IncomingMessage, maxBytes: number = MAX_BODY_BYTES): Promise<unknown> {
   const type = req.headers["content-type"] ?? "";
   if (!type.startsWith("application/json")) {
     throw new HttpError(415, "Content-Type must be application/json");
@@ -70,7 +70,7 @@ export async function readJson(req: http.IncomingMessage): Promise<unknown> {
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY_BYTES) {
+    if (size > maxBytes) {
       throw new HttpError(413, "Request body too large");
     }
     chunks.push(chunk as Buffer);

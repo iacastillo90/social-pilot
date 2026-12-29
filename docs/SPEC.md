@@ -211,7 +211,7 @@ deja afuera: si estaba conectado, recibe `auth_error` y se cierra en 10 s o meno
 
 | Cliente → servidor | Uso |
 |---|---|
-| `auth {token, deviceId, firmware?, protocol?, conversationId?, capabilities?, fired?}` | `token` es el del dispositivo o un pase del dashboard. Solo un pase (o la voz sin auth) puede fijar `conversationId` para seguir una conversación del chat. Un equipo declara en `capabilities` lo que sabe hacer (`volume`, `brightness`, `display`, `offline_reminders`; lo demás se ignora) y en `fired` los recordatorios que sonaron sin conexión (hasta 16 ids, tal como llegaron en `reminders`) |
+| `auth {token, deviceId, firmware?, protocol?, conversationId?, capabilities?, fired?}` | `token` es el del dispositivo o un pase del dashboard. Solo un pase (o la voz sin auth) puede fijar `conversationId` para seguir una conversación del chat. Un equipo declara en `capabilities` lo que sabe hacer (`volume`, `brightness`, `display`, `offline_reminders`, `camera`; lo demás se ignora, y del dashboard solo cuenta `camera`) y en `fired` los recordatorios que sonaron sin conexión (hasta 16 ids, tal como llegaron en `reminders`) |
 | `audio_start {sampleRate, format: "pcm16", vad?}` | Con `vad: true` el cliente manda audio continuo y el servidor decide dónde termina cada frase; sin `vad`, la frase va de `audio_start` a `audio_end` |
 | binario | PCM16 little-endian mono |
 | `audio_end`, `wake_word_detected`, `ping` | Igual que en v0 |
@@ -233,7 +233,7 @@ deja afuera: si estaba conectado, recibe `auth_error` y se cierra en 10 s o meno
 | `announce {id, text, reminderId?}` | El asistente habla por su cuenta (un recordatorio que venció, o qué espera aprobación); sigue `state: speaking` y el audio. Solo a dispositivos libres; se corta con `cancel` o hablando encima |
 | `pending {count, action: {id, type, summary, payloadHash} \| null}` | Solo con token propio: cuántas acciones esperan y la más vieja. Llega al entrar y cuando cambia (revisa cada 10 s); la primera vez que el equipo está libre, la dice en voz alta |
 | `pending_result {id, status}` | La decisión del botón quedó registrada (`approved` o `rejected`). Si se aprobó para ejecutar, llega otra vez con cómo terminó (`executed`, `failed`, `uncertain` o `not_started`) y el equipo lo dice con `announce` |
-| `device_command {id, name, args}` | Orden de una herramienta del equipo: `set_volume {level}`, `set_brightness {level}` (0 a 100) o `status {}`. Sin `device_result` en 3 s, la herramienta falla |
+| `device_command {id, name, args}` | Orden de una herramienta del equipo: `set_volume {level}`, `set_brightness {level}` (0 a 100) o `status {}`. Sin `device_result` en 3 s, la herramienta falla. Con `camera`, y solo si la persona lo pidió hablando: `take_photo {}` (15 s; responde `{photo}`) y `set_face_greeting {on}` |
 | `reminders {now, items: [{id, at, text}]}` | Solo a equipos con `offline_reminders`: los próximos recordatorios (48 h, hasta 16; `at` y `now` en segundos desde 1970, texto de 60 caracteres). Llega al entrar y cuando cambia (revisa cada 30 s) y reemplaza la lista anterior; `now` pone en hora el reloj del equipo |
 
 Ritmo del audio (`playback.ts`), igual en v0 y v1: el servidor manda la voz a la velocidad en que suena, con
@@ -342,7 +342,7 @@ voz. Nunca ve el token de los dispositivos.
 
 | Ruta | Uso |
 |---|---|
-| `POST /api/chat` | `{ message, conversationId?, confirmation? }` (`message` hasta 8000 caracteres; `confirmation` es `approve` o `reject` para la acción que espera permiso). Responde `text/event-stream` |
+| `POST /api/chat` | `{ message, conversationId?, confirmation?, photo? }` (`message` hasta 8000 caracteres; `photo` es un JPEG en base64 de hasta 1 MB que se usa en ese turno y no se guarda (ver `docs/CAMARA.md`), y no va junto con `confirmation`; `confirmation` es `approve` o `reject` para la acción que espera permiso). Responde `text/event-stream` |
 | `GET /api/conversations?channel=chat\|voice\|telegram\|routine&limit=50` | Lista (más reciente primero; sin `channel`, todas menos las de rutinas) |
 | `POST /api/voice/session` | Pase corto para el WebSocket de voz (ver *Protocolo de voz v1*); 501 sin voz configurada |
 | `GET /api/conversations/:id`, `DELETE /api/conversations/:id` | Historial para mostrar y borrado |

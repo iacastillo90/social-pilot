@@ -112,8 +112,8 @@ async function main(): Promise<void> {
       return result.text;
     },
     // Una conversación por conexión (el dashboard puede seguir la del chat abierto).
-    respond: async (text, session, { signal, onText, onEvent, confirmation, tools }) =>
-      backend.respond(text, { conversationId: session.conversationId, signal, onText, onEvent, confirmation, tools }),
+    respond: async (text, session, { signal, onText, onEvent, confirmation, tools, images }) =>
+      backend.respond(text, { conversationId: session.conversationId, signal, onText, onEvent, confirmation, tools, images }),
     // El equipo guarda los próximos recordatorios y, sin conexión, suena una campana a la hora.
     reminders: () => planner.reminders.upcoming({ withinMs: REMINDERS_AHEAD_MS, max: 16 }),
     onRemindersFired: async (fired) => {

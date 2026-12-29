@@ -294,3 +294,10 @@ fonemas.
 - **Conclusión:** Kokoro fp32 sirve como opción si se acepta 1,5 a 2 s más de espera antes de la primera frase;
   Piper sigue siendo el default para respuestas rápidas. Las muestras WAV quedaron fuera del repo.
 
+
+## Cámara: saludo por cara (29-12-2026)
+
+**`@vladmandic/face-api` 1.7.15 (MIT), en uso.** Detecta y compara caras en el navegador con TensorFlow.js, sin
+servidor. Se eligió porque trae los modelos en el paquete (unos 7 MB los tres que se usan) y no baja nada de otro sitio.
+Se carga solo al registrar una cara o con el saludo encendido. Riesgos: la última versión es de febrero de 2025, y se
+engaña con una foto (por eso solo saluda). No se verificó por separado con qué datos se entrenaron los pesos.

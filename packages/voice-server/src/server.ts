@@ -2,13 +2,15 @@ import http from 'node:http';
 
 import { WebSocketServer, WebSocket } from 'ws';
 import type { RawData } from 'ws';
-import { isValidConversationId, type ToolProvider, type TurnEvent } from '@social-pilot/assistant';
+import { isJpegBase64, isValidConversationId, type ChatImage, type ToolProvider, type TurnEvent } from '@social-pilot/assistant';
 import { createLogger, isOriginAllowed, runsOnApproval, safeTokenEqual, type ActionType, type Logger } from '@social-pilot/core';
 
+import { matchCameraIntent, type CameraIntent } from './camera-intents.js';
 import { createDeviceTools } from './device-tools.js';
 import { systemClock, type Clock } from './playback.js';
 import {
   DEVICE_CAPABILITIES,
+  MAX_VOICE_PHOTO_BYTES,
   PROTOCOL_FEATURES,
   PROTOCOL_VERSION,
   type ClientMessage,
@@ -33,6 +35,8 @@ import { Semaphore } from './limit.js';
 const SUPPORTED_FORMATS = ['pcm16'] as const;
 const MIN_SAMPLE_RATE = 8000;
 const MAX_SAMPLE_RATE = 48000;
+/** Sacar una foto incluye abrir la cámara y, la primera vez, dar el permiso. */
+const CAMERA_TIMEOUT_MS = 15_000;
 /** Recordatorios que un equipo guarda y que puede informar como sonados sin conexión. */
 const MAX_DEVICE_REMINDERS = 16;
 /** Largo del texto de un recordatorio en el equipo (lo usa para registrarlo; sin conexión suena una campana). */
@@ -55,6 +59,8 @@ export type RespondOptions = TurnOptions & {
   confirmation?: 'approve' | 'reject';
   /** Herramientas del equipo conectado (volumen, brillo, estado), solo en sus turnos. */
   tools?: ToolProvider;
+  /** La foto que la persona pidió sacar en esta frase. No se guarda. */
+  images?: readonly ChatImage[];
 };
 
 /** Una vez que va a sonar un recordatorio (como la da el planificador). */
@@ -515,7 +521,9 @@ export class VoiceServer {
     if ((dashboard || !this.config.authToken) && typeof msg.conversationId === 'string' && isValidConversationId(msg.conversationId)) {
       session.conversationId = msg.conversationId;
     }
-    session.capabilities = !dashboard && session.protocol >= 1 ? parseCapabilities(msg.capabilities) : [];
+    // Del dashboard solo interesa la cámara: el volumen y lo demás son del equipo.
+    const declared = session.protocol >= 1 ? parseCapabilities(msg.capabilities) : [];
+    session.capabilities = dashboard ? declared.filter((c) => c === 'camera') : declared;
     entry.deviceTools = createDeviceTools(session.capabilities, (name, args, signal) => this.deviceCommand(entry, name, args, signal));
 
     // Antes de abrir la sesión: lo que sonó sin conexión queda entregado y el aviso normal no lo repite.
@@ -574,6 +582,7 @@ export class VoiceServer {
     name: DeviceCommandName,
     args: Record<string, unknown>,
     signal?: AbortSignal,
+    timeoutMs: number = this.config.deviceCommandTimeoutMs ?? 3000,
   ): Promise<Record<string, unknown>> {
     if (!this.sessions.has(entry.ws) || entry.ws.readyState !== WebSocket.OPEN) {
       return Promise.reject(new Error('El equipo no está conectado.'));
@@ -581,7 +590,6 @@ export class VoiceServer {
     if (signal?.aborted) return Promise.reject(new Error('Cancelado.'));
     const id = crypto.randomUUID();
     const commands = (entry.commands ??= new Map());
-    const timeoutMs = this.config.deviceCommandTimeoutMs ?? 3000;
     return new Promise((resolve, reject) => {
       const done = (): void => {
         this.clock.clearTimeout(timer);
@@ -995,9 +1003,15 @@ export class VoiceServer {
         this.logQuick(entry, quick);
         return;
       }
-      if (v1) this.send(ws, { type: 'conversation', id: session.conversationId });
+      // La cámara, solo por lo que dijo la persona. Con una confirmación abierta, lo que diga es la respuesta.
+      const camera =
+        utterance && !input.confirmation && !entry.confirmationOpen && session.capabilities.includes('camera') ? matchCameraIntent(text) : undefined;
+      const seen = camera ? await this.useCamera(entry, camera, signal) : undefined;
+      if (signal.aborted) return;
+      // Una orden de cámara sin foto no pasa por el asistente: no crea ni sigue una conversación guardada.
+      if (v1 && seen?.reply === undefined) this.send(ws, { type: 'conversation', id: session.conversationId });
 
-      const quickReply = quick ? await this.quickReply(entry, quick, signal) : undefined;
+      const quickReply = seen?.reply ?? (quick ? await this.quickReply(entry, quick, signal) : undefined);
       if (signal.aborted) return;
       if (quick && quickReply !== undefined) this.logQuick(entry, quick);
 
@@ -1029,6 +1043,7 @@ export class VoiceServer {
         signal,
         ...(input.confirmation ? { confirmation: input.confirmation } : {}),
         ...(entry.deviceTools ? { tools: entry.deviceTools } : {}),
+        ...(seen?.images ? { images: seen.images } : {}),
         ...(v1
           ? {
               onText: (delta: string) => {
@@ -1097,6 +1112,30 @@ export class VoiceServer {
     if (!this.config.quickIntents || entry.confirmationOpen) return undefined;
     if (matchQuickIntent(heard)?.kind === 'stop') return { kind: 'stop' };
     return matchQuickIntent(text);
+  }
+
+  /**
+   * Cumple un pedido de cámara. Con la foto, sigue el asistente; encender o
+   * apagar el saludo, o que la cámara falle, se contesta aquí mismo.
+   */
+  private async useCamera(entry: SocketSession, intent: CameraIntent, signal: AbortSignal): Promise<{ images?: ChatImage[]; reply?: string }> {
+    this.logger.info('turn camera intent', { intent, client: entry.session.client, deviceId: entry.session.deviceId });
+    try {
+      if (intent === 'look') {
+        const { photo } = await this.deviceCommand(entry, 'take_photo', {}, signal, CAMERA_TIMEOUT_MS);
+        if (!isJpegBase64(photo, MAX_VOICE_PHOTO_BYTES)) throw new Error('La foto no llegó bien.');
+        return { images: [{ mime: 'image/jpeg', data: photo }] };
+      }
+      const on = intent === 'greeting_on';
+      await this.deviceCommand(entry, 'set_face_greeting', { on }, signal);
+      return {
+        reply: on
+          ? 'Listo, te voy a saludar cuando te vea. La cámara queda encendida mientras el panel esté a la vista.'
+          : 'Listo, apagué la cámara y ya no te voy a saludar.',
+      };
+    } catch (error) {
+      return { reply: `No pude usar la cámara. ${error instanceof Error ? error.message : String(error)}` };
+    }
   }
 
   /** Queda en el registro como un turno más, marcado como atajo (sin el texto de la persona). */

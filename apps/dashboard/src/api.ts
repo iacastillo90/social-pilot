@@ -654,7 +654,7 @@ export type ChatToolView = {
   /** Acción pendiente en la cola de aprobación que creó la herramienta. */
   actionId?: string;
 };
-export type ChatMessageView = { role: "user" | "assistant"; content: string; tools?: ChatToolView[] };
+export type ChatMessageView = { role: "user" | "assistant"; content: string; /** Llevaba una foto, que no se guardó. */ photo?: true; tools?: ChatToolView[] };
 export type PendingConfirmation = { tool: string; args: Record<string, unknown>; requestedAt: string };
 
 export type ConversationSummary = {
@@ -777,7 +777,13 @@ export type SkillsState = { skills: Skill[]; errors: { file: string; error: stri
 
 export type VoiceDevice = { id: string; name: string; tokenHint: string; createdAt: string; lastSeenAt?: string; firmware?: string };
 
-export type ChatRequest = { message?: string; conversationId?: string; confirmation?: "approve" | "reject" };
+export type ChatRequest = {
+  message?: string;
+  conversationId?: string;
+  confirmation?: "approve" | "reject";
+  /** JPEG en base64. Se usa en ese turno y no se guarda. */
+  photo?: string;
+};
 
 export type ChatEvent =
   | { type: "conversation"; id: string }
@@ -864,5 +870,6 @@ export type VoiceServerMessage =
   | { type: "audio_end" }
   | { type: "audio_stop" }
   | ({ type: "metrics" } & VoiceMetrics)
+  | { type: "device_command"; id: string; name: string; args: Record<string, unknown> }
   | { type: "pong" }
   | { type: "error"; code: string; message: string };
