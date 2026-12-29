@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Social Pilot para WhatsApp Web",
+  "version": "1.0.0",
+  "description": "Envía por tu WhatsApp Web los mensajes que apruebas en Social Pilot, de a uno.",
+  "minimum_chrome_version": "116",
+  "permissions": ["storage"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*", "http://172.17.0.1/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{ "matches": ["https://web.whatsapp.com/*"], "js": ["page.js", "content.js"], "run_at": "document_idle" }],
+  "options_ui": { "page": "options.html", "open_in_tab": true }
+}

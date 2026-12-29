@@ -62,6 +62,12 @@ export type ConnectorCallPayload = {
   summary: string;
 };
 
+/** Marca `_meta` de un error en el que la herramienta pudo haber tenido efecto. */
+export const UNCERTAIN_META = "social-pilot/uncertain";
+
+/** Envía por la sesión de WhatsApp Web de la persona: siempre espera su aprobación. */
+export const WHATSAPP_WEB_SEND_TOOL = "whatsapp_web_send";
+
 export class ConnectorInputError extends Error {
   override name = "ConnectorInputError";
 }

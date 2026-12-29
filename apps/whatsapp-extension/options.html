@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Social Pilot para WhatsApp Web</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1rem }
+      label { display: block; margin-top: 1rem; font-weight: 600 }
+      input { width: 100%; box-sizing: border-box; padding: .5rem; font: inherit }
+      button { margin-top: 1rem; padding: .5rem 1rem; font: inherit }
+    </style>
+  </head>
+  <body>
+    <h1>Social Pilot para WhatsApp Web</h1>
+    <p>Envía por esta sesión solo los mensajes que apruebas en Social Pilot, de a uno. No lee tus chats.</p>
+    <p><b>WhatsApp no permite automatizar cuentas personales y puede bloquear tu número.</b></p>
+    <form id="form">
+      <label for="address">Dirección del servidor</label>
+      <input id="address" required />
+      <label for="token">Contraseña (<code>corepack pnpm start:whatsapp --show-token</code>)</label>
+      <input id="token" type="password" autocomplete="off" required />
+      <button>Guardar y probar</button>
+    </form>
+    <p id="result" role="status"></p>
+    <script src="options.js"></script>
+  </body>
+</html>

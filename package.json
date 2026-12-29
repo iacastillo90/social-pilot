@@ -26,7 +26,8 @@
     "dev:web": "pnpm --filter @social-pilot/dashboard dev",
     "start:mcp": "pnpm build && node packages/mcp-server/dist/main.js",
     "start:mcp:http": "pnpm build && node packages/mcp-server/dist/http-main.js",
-    "start:files": "tsc -b packages/mcp-server && node packages/mcp-server/dist/files-main.js"
+    "start:files": "tsc -b packages/mcp-server && node packages/mcp-server/dist/files-main.js",
+    "start:whatsapp": "tsc -b packages/mcp-server && node packages/mcp-server/dist/whatsapp-main.js"
   },
   "devDependencies": {
     "@eslint/js": "^9.20.0",

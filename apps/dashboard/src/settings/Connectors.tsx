@@ -36,7 +36,7 @@ export function ConnectorsTab({ toast }: { toast: (t: string) => void }) {
         </p>
         <p className="muted">
           Para que use archivos de tu computador, ejecuta ahí <code>corepack pnpm start:files</code> con la carpeta que elijas y agrégalo acá. Los pasos
-          están en docs/ARCHIVOS.md.
+          están en docs/ARCHIVOS.md. Para enviar desde tu WhatsApp Web, la guía y sus riesgos están en docs/WHATSAPP_WEB.md.
         </p>
       </div>
       <ErrorNote error={error} onRetry={reload} />

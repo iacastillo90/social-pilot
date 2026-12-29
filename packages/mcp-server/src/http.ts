@@ -20,6 +20,8 @@ export type StartMcpHttpServerOptions = {
   logger?: Logger | undefined;
   /** Arma el servidor de cada request; por defecto, el de Social Pilot con `deps`. */
   createServer?: (() => McpServer) | undefined;
+  /** Rutas propias aparte del MCP, con su propio control de origen y contraseña. Devuelve si atendió el pedido. */
+  routes?: ((request: IncomingMessage, response: ServerResponse, pathname: string) => Promise<boolean>) | undefined;
 };
 
 /** Ruta sin autenticación para el healthcheck del contenedor. */
@@ -70,6 +72,7 @@ export async function startMcpHttpServer(
     if (!isHostAllowed(request.headers.host, options.allowedHosts ?? [])) {
       return sendError(response, 403, "Host not allowed");
     }
+    if (await options.routes?.(request, response, url.pathname)) return;
     if (!isOriginAllowed(request.headers.origin, options.allowedOrigins ?? [])) {
       return sendError(response, 403, "Origin not allowed");
     }
