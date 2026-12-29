@@ -201,7 +201,9 @@ WhatsApp) se retiró en la fase 3 de limpieza.
 - T7.11: ✓ cupo diario configurable.
 - T7.12: ✓ advertencia de costos y ventana de 24 h en la documentación.
 - T7.13: ✓ WhatsApp personal con el enlace oficial `wa.me`: el asistente deja el texto listo y la persona lo envía.
-- Límite legal: SOLO Cloud API oficial de Meta; prohibido uso de whatsapp-web.js, Baileys, etc.
+- T7.14: ✓ envío desde la sesión abierta de WhatsApp Web (`docs/WHATSAPP_WEB.md`), probado con una página imitada; falta probarlo con WhatsApp real.
+- Límite: Cloud API oficial, enlace `wa.me` o la extensión opcional de T7.14, que va contra los términos de WhatsApp y
+  puede costar el número. Prohibido uso de whatsapp-web.js, Baileys, etc.
 
 ### A5 — Aprobaciones por Telegram — hecho en código, probado con API simulada
 

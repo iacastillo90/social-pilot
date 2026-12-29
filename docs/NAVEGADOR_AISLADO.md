@@ -1,7 +1,8 @@
 # Navegador aislado: diseño y riesgos (fase 6, punto 8)
 
 Estado: **solo este documento**. No hay código. El plan pide el análisis de amenazas antes de construir nada, y
-`AGENTS.md` sigue prohibiendo automatizar redes sociales por navegador: eso no cambia.
+`AGENTS.md` sigue prohibiendo automatizar redes sociales por navegador, salvo la extensión de WhatsApp Web
+(`WHATSAPP_WEB.md`), que no usa este navegador.
 
 ## Para qué
 

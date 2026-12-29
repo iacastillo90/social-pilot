@@ -46,6 +46,13 @@ export function targetLabel(action: Pick<Action, "type" | "network" | "payload">
 }
 
 /** Lo que se aprueba, en texto: la publicación o el mensaje, o la herramienta y sus argumentos. */
+/** Mensaje que espera un sí para salir por la sesión de WhatsApp Web de la persona. */
+export function whatsAppWebCall(action: Pick<Action, "type" | "payload">): { to: string; contactName?: string; text: string } | undefined {
+  const args = action.payload.args as { to?: unknown; contactName?: unknown; text?: unknown } | undefined;
+  if (!isConnectorCall(action) || action.payload.tool !== "whatsapp_web_send" || typeof args?.to !== "string" || typeof args.text !== "string") return undefined;
+  return { to: args.to, text: args.text, ...(typeof args.contactName === "string" ? { contactName: args.contactName } : {}) };
+}
+
 export function actionText(action: Pick<Action, "type" | "payload">): string {
   return isConnectorCall(action) ? (action.payload.summary ?? "") : action.payload.text;
 }

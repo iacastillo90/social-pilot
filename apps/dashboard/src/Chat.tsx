@@ -6,7 +6,7 @@ import { snapPhoto, type Photo } from "./camera/camera";
 import { setGreetingByVoice } from "./camera/faces";
 import { PhotoCapture } from "./camera/PhotoCapture";
 import { applyChatEvent, applyVoiceMessage, EMPTY_CHAT, fromConversation, startTurn, toolLabel, type ChatState } from "./chat-state";
-import { deliveryLabel } from "./networks";
+import { deliveryLabel, whatsAppWebCall } from "./networks";
 import { ErrorNote, Pill, useLoad, type ToastFn } from "./ui";
 import { VoiceClient, type VoiceStatus } from "./voice";
 import { whatsappLink, whatsappRecipient } from "./whatsapp";
@@ -519,11 +519,21 @@ const STATUS_LABEL: Partial<Record<Action["status"], [string, "ok" | "warn" | "b
   executing: ["Publicando", "info"],
 };
 
+const WEB_STATUS_LABEL: typeof STATUS_LABEL = {
+  pending: ["Espera tu sí", "warn"],
+  executed: ["Enviado", "ok"],
+  failed: ["No se envió", "bad"],
+  executing: ["Enviando", "info"],
+};
+
 /** Borrador creado en el chat: se aprueba o rechaza aquí mismo, contra la cola real. */
-function ActionCard({ action, toast, onChanged }: { action: Action | undefined; toast: ToastFn; onChanged: () => void }) {
+export function ActionCard({ action, toast, onChanged }: { action: Action | undefined; toast: ToastFn; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   if (!action) return null;
-  const [label, tone] = action.uncertain ? (["Resultado incierto", "warn"] as const) : (deliveryLabel(action) ?? STATUS_LABEL[action.status] ?? [action.status, "mute"]);
+  const viaWeb = whatsAppWebCall(action);
+  // Las demás llamadas a conectores se deciden en Hoy, con todos sus argumentos a la vista.
+  if (action.type === "connector_call" && !viaWeb) return null;
+  const [label, tone] = action.uncertain ? (["Resultado incierto", "warn"] as const) : (deliveryLabel(action) ?? (viaWeb ? WEB_STATUS_LABEL[action.status] : undefined) ?? STATUS_LABEL[action.status] ?? [action.status, "mute"]);
   const isMessage = action.type === "send_message";
   const approval: [() => Promise<unknown>, string] = isMessage
     ? [() => api.approve(action), "Publicación aprobada"]
@@ -541,6 +551,30 @@ function ActionCard({ action, toast, onChanged }: { action: Action | undefined; 
       setBusy(false);
     }
   };
+  if (viaWeb) {
+    const who = viaWeb.contactName ?? viaWeb.to;
+    return (
+      <div className="chat-action">
+        <div className="panel-h">
+          <b>{action.status === "pending" ? `¿Lo envío a ${who} por tu WhatsApp Web?` : `WhatsApp Web para ${who}`}</b>
+          <Pill tone={tone}>{label}</Pill>
+        </div>
+        {viaWeb.contactName && <small className="muted num">{viaWeb.to}</small>}
+        <p className="post-text">{viaWeb.text}</p>
+        {action.error && <p className="fine">{action.error}</p>}
+        {action.status === "pending" && (
+          <div className="row">
+            <button type="button" className="btn primary sm" disabled={busy} onClick={() => void act(() => api.approveAndRun(action), "Enviado por WhatsApp Web")}>
+              {busy ? "Enviando…" : "Sí, enviar"}
+            </button>
+            <button type="button" className="btn ghost sm danger" disabled={busy} onClick={() => void act(() => api.reject(action), "No se envió")}>
+              No enviar
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="chat-action">
       <div className="panel-h">

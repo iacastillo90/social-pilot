@@ -335,6 +335,12 @@ voz. Nunca ve el token de los dispositivos.
   computador de la persona y se agrega como conector. Lectura (`readOnlyHint`): `files_list`, `files_search`,
   `file_read`, `trash_list`. Con aprobación: `file_create` (nunca pisa), `file_edit` (fragmento exacto y único),
   `file_delete` (a la papelera) y `trash_restore`. Límites y uso en `docs/ARCHIVOS.md`.
+- **WhatsApp Web** (`packages/mcp-server/src/whatsapp-web`, `whatsapp-main.ts`, `apps/whatsapp-extension`): MCP por
+  Streamable HTTP que corre en el computador de la persona, apagado por defecto. `whatsapp_web_status` dice si hay sesión;
+  `whatsapp_web_send` (`to`, `contactName`, `text`) va siempre a la cola, aunque el conector la permita. La extensión
+  consulta `POST /extension/{poll,begin,finish}` con la misma contraseña y solo desde un origen de extensión. `begin` da
+  permiso una vez por mensaje, justo antes del clic: lo que vence antes no salió y lo que falla después queda incierto
+  (`_meta["social-pilot/uncertain"]`). Uso y riesgos en `docs/WHATSAPP_WEB.md`.
 - **Herramientas en proceso**: la API usa las mismas herramientas del servidor MCP sin red
   (`createInProcessToolProvider`, cliente y servidor MCP unidos en memoria), con los mismos almacenes. Las
   anotaciones MCP (`readOnlyHint`, `destructiveHint`) alimentan la política.
@@ -530,7 +536,7 @@ aprobado espera.
     con `params` como valores de `{{1}}`, `{{2}}`… del cuerpo. El nombre va en minúsculas, números y guiones
     bajos; el idioma como `es` o `es_AR`; cada valor sin saltos de línea. Si el texto libre falla por la
     ventana (código 131047) o la plantilla no existe en ese idioma (códigos 132xxx), el error dice qué hacer.
-    No se usa el protocolo de WhatsApp Web (va contra sus términos).
+    No se usa el protocolo de WhatsApp Web. La extensión opcional de abajo maneja la página, y va contra sus términos.
 - **Telegram** (`packages/api/src/telegram.ts`): el bot. Publicar en un canal es aparte (arriba). Hace dos cosas con `TELEGRAM_BOT_TOKEN`:
   - **Aprobaciones**: con `TELEGRAM_ALLOWED_CHAT_IDS` y `TELEGRAM_ALLOWED_USER_IDS` (van juntas: una sola es
     un error de configuración) el bot avisa cada acción pendiente en texto plano con botones Aprobar y publicar

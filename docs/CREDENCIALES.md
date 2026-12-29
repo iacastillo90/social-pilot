@@ -59,7 +59,8 @@ pedir que prenda una luz y que abra la puerta: lo segundo tiene que quedar en la
 ## Archivos del computador
 
 El servidor de archivos genera su contraseña la primera vez (`files.token` en `~/.social-pilot-files`) y se carga como
-token del conector. Pasos y variables `FILES_*` en [`ARCHIVOS.md`](ARCHIVOS.md).
+token del conector. Pasos y variables `FILES_*` en [`ARCHIVOS.md`](ARCHIVOS.md). El de WhatsApp Web hace lo mismo
+(`whatsapp.token` en `~/.social-pilot-whatsapp`): [`WHATSAPP_WEB.md`](WHATSAPP_WEB.md).
 
 ## Calendarios por CalDAV
 

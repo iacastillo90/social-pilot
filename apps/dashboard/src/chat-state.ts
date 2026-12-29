@@ -28,9 +28,9 @@ export function actionIdOf(result: string): string | undefined {
     const parsed = JSON.parse(result) as { actionId?: unknown; status?: unknown };
     if (parsed && typeof parsed.actionId === "string" && parsed.status === "pending") return parsed.actionId;
   } catch {
-    // Texto plano: no hay acción.
+    // Texto plano: puede ser la llamada a un conector.
   }
-  return undefined;
+  return /Quedó en la cola de aprobación \(acción ([0-9a-f-]{36})\)/.exec(result)?.[1];
 }
 
 /** Id del mensaje de WhatsApp que quedó listo para enviar a mano. */

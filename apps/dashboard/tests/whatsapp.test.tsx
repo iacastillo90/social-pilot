@@ -2,8 +2,9 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { WhatsAppDraft } from "../src/api";
-import { WhatsAppCard } from "../src/Chat";
+import { api, type Action, type WhatsAppDraft } from "../src/api";
+import { actionIdOf } from "../src/chat-state";
+import { ActionCard, WhatsAppCard } from "../src/Chat";
 import { WhatsAppItem } from "../src/hoy/DraftItems";
 import { whatsappLink } from "../src/whatsapp";
 
@@ -47,5 +48,41 @@ describe("mensaje listo para WhatsApp", () => {
     rerender(<WhatsAppCard draft={draft({ doneAt: "2026-12-29T11:00:00.000Z" })} toast={vi.fn()} onChanged={vi.fn()} />);
     expect(screen.queryByRole("link", { name: /Abrir en WhatsApp/ })).toBeNull();
     expect(screen.getByText("Marcado como enviado")).toBeTruthy();
+  });
+});
+
+describe("envío por la sesión de WhatsApp Web", () => {
+  const action = (extra: Partial<Action["payload"]> = {}) =>
+    ({
+      id: "3b0c9d3e-1111-4222-8333-444455556666",
+      type: "connector_call",
+      network: null,
+      payload: { text: "", visibility: "PUBLIC", connector: "wa", connectorName: "WhatsApp Web", tool: "whatsapp_web_send", args: { to: "56912345678", contactName: "Juan", text: "Llego tarde" }, ...extra },
+      payloadHash: "h",
+      status: "pending",
+      createdAt: "2026-12-29T10:00:00.000Z",
+      expiresAt: "2026-12-29T12:00:00.000Z",
+    }) as Action;
+
+  it("reconoce la acción que quedó en la cola", () => {
+    expect(actionIdOf(`Quedó en la cola de aprobación (acción ${action().id}). No se ejecutó todavía`)).toBe(action().id);
+    expect(actionIdOf("Reunión el lunes")).toBeUndefined();
+  });
+
+  it("pregunta con el destinatario y el texto a la vista, y solo envía con el sí", () => {
+    const run = vi.spyOn(api, "approveAndRun").mockResolvedValue(action());
+    render(<ActionCard action={action()} toast={vi.fn()} onChanged={vi.fn()} />);
+    expect(screen.getByText("¿Lo envío a Juan por tu WhatsApp Web?")).toBeTruthy();
+    expect(screen.getByText("56912345678")).toBeTruthy();
+    expect(screen.getByText("Llego tarde")).toBeTruthy();
+    expect(run).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Sí, enviar" }));
+    expect(run).toHaveBeenCalledOnce();
+    run.mockRestore();
+  });
+
+  it("no decide en el chat otras llamadas a conectores", () => {
+    const { container } = render(<ActionCard action={action({ tool: "create_event" })} toast={vi.fn()} onChanged={vi.fn()} />);
+    expect(container.innerHTML).toBe("");
   });
 });

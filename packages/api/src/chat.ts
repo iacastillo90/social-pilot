@@ -116,9 +116,10 @@ export function actionIdOf(content: string): string | undefined {
       return parsed.actionId;
     }
   } catch {
-    // Texto plano: no creó ninguna acción.
+    // Texto plano: puede ser la llamada a un conector.
   }
-  return undefined;
+  // La tarjeta muestra lo que hay en la cola, no este texto: un id inventado por un servidor ajeno no engaña.
+  return /Quedó en la cola de aprobación \(acción ([0-9a-f-]{36})\)/.exec(content)?.[1];
 }
 
 /** Id del borrador que quedó listo para que la persona lo envíe a mano. */

@@ -26,7 +26,7 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["packages/*/src/**/*.ts", "apps/dashboard/src/**/*.ts"],
-      exclude: ["**/main.ts", "**/http-main.ts", "**/files-main.ts", "**/seed-demo.ts", "**/*.d.ts", "**/*.tsx"],
+      exclude: ["**/main.ts", "**/http-main.ts", "**/files-main.ts", "**/whatsapp-main.ts", "**/seed-demo.ts", "**/*.d.ts", "**/*.tsx"],
       reporter: ["text-summary", "json-summary"],
       // Piso que la CI exige; súbelo cuando la cobertura suba, nunca lo bajes.
       thresholds: { lines: 85, statements: 82, functions: 80, branches: 72 },

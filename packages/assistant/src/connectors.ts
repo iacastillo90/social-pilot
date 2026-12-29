@@ -14,7 +14,9 @@ import {
   type ConnectorStore,
   type CredentialsStore,
   type PendingAction,
+  UNCERTAIN_META,
   UncertainResultError,
+  WHATSAPP_WEB_SEND_TOOL,
 } from "@social-pilot/core";
 
 import type { ToolAnnotations, ToolCallOptions, ToolInfo, ToolProvider } from "./tools.js";
@@ -27,10 +29,13 @@ export type RemoteTool = {
   annotations?: ToolAnnotations | undefined;
 };
 
+/** `uncertain`: la herramienta avisa que falló sin saber si tuvo efecto. */
+export type RemoteResult = { text: string; isError: boolean; uncertain?: boolean | undefined };
+
 /** Lo mínimo que el hub necesita de una sesión con un servidor MCP. */
 export interface RemoteSession {
   listTools(options: { signal?: AbortSignal | undefined; timeoutMs: number }): Promise<RemoteTool[]>;
-  callTool(name: string, args: Record<string, unknown>, options: { signal?: AbortSignal | undefined; timeoutMs: number }): Promise<{ text: string; isError: boolean }>;
+  callTool(name: string, args: Record<string, unknown>, options: { signal?: AbortSignal | undefined; timeoutMs: number }): Promise<RemoteResult>;
   close(): Promise<void>;
 }
 
@@ -123,7 +128,7 @@ async function openStreamableHttp(url: string, token: string | undefined): Promi
     },
     async callTool(name, args, { signal, timeoutMs }) {
       const res = await client.callTool({ name, arguments: args }, undefined, { timeout: timeoutMs, ...(signal ? { signal } : {}) });
-      return { text: connectorResultText(res as { content?: unknown; structuredContent?: unknown }), isError: res.isError === true };
+      return { text: connectorResultText(res as { content?: unknown; structuredContent?: unknown }), isError: res.isError === true, uncertain: res._meta?.[UNCERTAIN_META] === true };
     },
     async close() {
       await client.close();
@@ -211,12 +216,13 @@ export class ConnectorHub implements ToolProvider {
    * que se puede repetir sin efecto y renueva una sesión vencida; la llamada no se
    * repite nunca. Si se corta o no contesta, el resultado es incierto.
    */
-  private async callOnce(connector: Connector, tool: string, args: Record<string, unknown>, options: { signal?: AbortSignal | undefined } = {}): Promise<{ text: string; isError: boolean }> {
+  private async callOnce(connector: Connector, tool: string, args: Record<string, unknown>, options: { signal?: AbortSignal | undefined } = {}): Promise<RemoteResult> {
     await this.remoteTools(connector, { signal: options.signal, fresh: true });
     const { entry, session } = await this.session(connector);
     entry.calls = (entry.calls ?? 0) + 1;
+    let result: RemoteResult;
     try {
-      return await session.callTool(tool, args, { signal: options.signal, timeoutMs: this.timeoutMs });
+      result = await session.callTool(tool, args, { signal: options.signal, timeoutMs: this.timeoutMs });
     } catch (error) {
       if (isRemoteRejection(error)) throw error;
       // Otra llamada pudo haber abierto ya una sesión nueva: esa no se toca.
@@ -226,6 +232,8 @@ export class ConnectorHub implements ToolProvider {
       entry.calls -= 1;
       if (entry.retired && entry.calls === 0) await session.close().catch(() => undefined);
     }
+    if (result.isError && result.uncertain) throw new UncertainResultError(result.text);
+    return result;
   }
 
   private async remoteTools(connector: Connector, options: { signal?: AbortSignal | undefined; fresh?: boolean } = {}): Promise<RemoteTool[]> {
@@ -301,9 +309,11 @@ export class ConnectorHub implements ToolProvider {
   async callTool(name: string, args: Record<string, unknown>, options: ToolCallOptions = {}): Promise<string> {
     const resolved = await this.resolve(name);
     const { connector, tool, remote } = resolved;
-    // Cerraduras, alarmas y portones: siempre a la cola, aunque la herramienta esté permitida.
+    // Cerraduras, alarmas, portones y WhatsApp Web: siempre a la cola, aunque la herramienta esté permitida.
     const decision =
-      resolved.decision === "allow" && remote?.annotations?.readOnlyHint !== true && sensitiveHomeTarget(args) ? "approve" : resolved.decision;
+      resolved.decision === "allow" && (tool === WHATSAPP_WEB_SEND_TOOL || (remote?.annotations?.readOnlyHint !== true && sensitiveHomeTarget(args)))
+        ? "approve"
+        : resolved.decision;
     if (decision === "approve") {
       const action = await this.options.queue({ connector: connector.id, connectorName: connector.name, tool, args });
       return [
