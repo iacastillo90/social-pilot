@@ -5,6 +5,7 @@ import type { ChatImage, LlmClient, ToolDefinition } from "./llm/types.js";
 import { createToolPolicy, toolTrust, withOverrides, type ToolDecision, type ToolPolicy } from "./policy.js";
 import { buildSystemPrompt, dialectFromEnv, type AssistantDialect, type PromptContext } from "./prompt.js";
 import { withSkillTools, type SkillSource } from "./skills.js";
+import { isSmallTalk } from "./small-talk.js";
 import { ConversationNotFoundError, type ConversationRepository } from "./store.js";
 import { toToolDefinition, type ToolInfo, type ToolProvider } from "./tools.js";
 import { runTurn, type TurnEvent } from "./turn.js";
@@ -144,7 +145,15 @@ export class Assistant {
     const ownNames = new Set(own.map((tool) => tool.name));
     const tools = [...base, ...own];
     const usable = input.toolFilter ? tools.filter(input.toolFilter) : tools;
-    const visible: ToolDefinition[] = usable.filter((tool) => policy.decide(tool) !== "deny").map(toToolDefinition);
+    // Con herramientas en el historial se mandan igual: hay proveedores que lo exigen.
+    const smallTalk =
+      !input.unattended &&
+      !input.confirmation &&
+      !input.images?.length &&
+      !conversation.pendingConfirmation &&
+      isSmallTalk(input.text) &&
+      !conversation.messages().some((message) => message.role === "tool");
+    const visible: ToolDefinition[] = smallTalk ? [] : usable.filter((tool) => policy.decide(tool) !== "deny").map(toToolDefinition);
     const byName = new Map(usable.map((tool) => [tool.name, tool]));
     const promptFor = this.options.systemPrompt ?? buildSystemPrompt;
 

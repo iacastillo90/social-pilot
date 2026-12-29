@@ -196,7 +196,7 @@ export function LlmSection({ settings, onChange, toast }: { settings: Settings; 
         {provider === "freellmapi" && (
           <small className="muted">
             Desde Docker, tu equipo se alcanza como host.docker.internal. Si FreeLLMAPI escucha en otro puerto, cambia la
-            URL base.
+            URL base. Con el modelo <b>auto</b>, el chat y la voz piden la ruta rápida (auto:fast).
           </small>
         )}
       </div>

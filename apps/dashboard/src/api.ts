@@ -873,7 +873,7 @@ export type VoiceServerMessage =
   | { type: "auth_error"; reason: string }
   | { type: "ready" }
   | { type: "state"; state: VoiceState }
-  | { type: "transcription"; text: string; confidence: number }
+  | { type: "transcription"; text: string; confidence: number; continued?: boolean }
   | { type: "conversation"; id: string }
   | { type: "response_delta"; text: string }
   | { type: "response_text"; text: string }

@@ -37,6 +37,8 @@ const MIN_SAMPLE_RATE = 8000;
 const MAX_SAMPLE_RATE = 48000;
 /** Sacar una foto incluye abrir la cámara y, la primera vez, dar el permiso. */
 const CAMERA_TIMEOUT_MS = 15_000;
+/** Volver a hablar antes de esto, contado desde el fin de la frase, se toma como la misma frase. */
+const CONTINUATION_MS = 3000;
 /** Recordatorios que un equipo guarda y que puede informar como sonados sin conexión. */
 const MAX_DEVICE_REMINDERS = 16;
 /** Largo del texto de un recordatorio en el equipo (lo usa para registrarlo; sin conexión suena una campana). */
@@ -108,6 +110,8 @@ export interface VoiceServerConfig {
   maxAudioBytes?: number;
   /** Duración máxima de una frase en modo VAD: pasado esto se da por terminada. */
   maxUtteranceMs?: number;
+  /** Hasta cuándo volver a hablar se toma como seguir la misma frase (default 3000). */
+  continuationMs?: number;
   /** Audio previo al inicio detectado que se incluye en la frase (para no cortar la primera sílaba). */
   prerollMs?: number;
   /** Trozo mínimo para transcribir mientras la persona habla; 0 transcribe todo al final. */
@@ -205,8 +209,19 @@ type SocketSession = {
   turn?: AbortController | undefined;
   /** El turno en curso ya mandó audio. */
   turnSpoke: boolean;
-  /** Lo que se transcribió en el turno en curso. */
+  /** Lo que se transcribió en el turno en curso; vacío cuando ya tiene su respuesta. */
   turnText: string;
+  turnStartedAt: number;
+  /** Termina cuando se sabe qué se dijo en el turno en curso (o falló la transcripción). */
+  turnHeard?: Promise<void> | undefined;
+  /**
+   * Frases que terminaron mientras el asistente pensaba y todavía se están
+   * transcribiendo. Hasta saber si dicen algo, el turno sigue pero no habla.
+   */
+  overlaps: Set<Utterance>;
+  overlapChain: Promise<void>;
+  /** Quienes esperan para hablar a que no haya nada por oír. */
+  quietWaiters: Set<() => void>;
   /**
    * Frase de un turno que se cortó antes de hablar (la persona siguió
    * hablando): se suma a la siguiente para no perderla.
@@ -383,7 +398,11 @@ export class VoiceServer {
       prerollBytes: 0,
       turnSpoke: false,
       turnText: '',
+      turnStartedAt: 0,
       carryText: '',
+      overlaps: new Set(),
+      overlapChain: Promise.resolve(),
+      quietWaiters: new Set(),
       alive: true,
       authTimer: this.clock.setTimeout(() => {
         const entry = this.sessions.get(ws);
@@ -463,6 +482,7 @@ export class VoiceServer {
         if (!entry.session.authenticated) break;
         this.interrupt(entry);
         entry.carryText = '';
+        this.dropOverlaps(entry);
         this.dropUtterance(entry);
         this.setState(entry, entry.vadMode ? 'listening' : 'idle');
         break;
@@ -782,6 +802,7 @@ export class VoiceServer {
   /** Nuevo audio: corta lo que esté pasando (barge-in) y valida el formato. */
   private handleAudioStart(ws: WebSocket, entry: SocketSession, msg: Extract<ClientMessage, { type: 'audio_start' }>): void {
     this.interrupt(entry);
+    this.dropOverlaps(entry);
     this.dropUtterance(entry);
     entry.session.audioFormat = null;
     entry.vadMode = false;
@@ -847,13 +868,19 @@ export class VoiceServer {
 
     for (const event of events) {
       if (event.type === 'speech_start' && entry.vadMode && !entry.utterance) {
-        // La persona empezó a hablar: si el asistente estaba pensando o hablando, se calla.
-        this.interrupt(entry, true);
+        // La persona empezó a hablar: si el asistente estaba hablando, se calla. Recién
+        // terminada una frase, lo más probable es que la siga: se corta y se suman. Pero si
+        // la frase todavía se transcribe, o el asistente lleva rato pensando, el turno sigue
+        // (sin hablar) hasta saber si esto dice algo o fue solo ruido.
+        const continues =
+          entry.turnText !== '' && this.clock.now() - entry.turnStartedAt < (this.config.continuationMs ?? CONTINUATION_MS);
+        const thinking = entry.turn !== undefined && !entry.turnSpoke && !continues;
+        if (!thinking) this.interrupt(entry, true);
         const preroll = entry.preroll;
         entry.preroll = [];
         entry.prerollBytes = 0;
         this.startUtterance(entry, preroll);
-        this.setState(entry, 'listening');
+        if (!thinking) this.setState(entry, 'listening');
       } else if (event.type === 'pause') {
         if (entry.utterance) entry.utterance.cutAtPause = entry.utterance.transcriber.cut();
       } else if (event.type === 'speech_end' && entry.vadMode && entry.utterance) {
@@ -910,6 +937,37 @@ export class VoiceServer {
   private dropUtterance(entry: SocketSession): void {
     entry.utterance?.controller.abort();
     entry.utterance = undefined;
+    this.notifyQuiet(entry);
+  }
+
+  private dropOverlaps(entry: SocketSession): void {
+    for (const utterance of entry.overlaps) utterance.controller.abort();
+    entry.overlaps.clear();
+    this.notifyQuiet(entry);
+  }
+
+  /** Hay algo dicho por la persona que todavía no se sabe qué es. */
+  private isHearing(entry: SocketSession): boolean {
+    return entry.overlaps.size > 0 || (entry.vadMode && entry.utterance !== undefined);
+  }
+
+  private notifyQuiet(entry: SocketSession): void {
+    if (this.isHearing(entry)) return;
+    for (const wake of [...entry.quietWaiters]) wake();
+  }
+
+  /** Espera a que no quede nada por oír, o a que se corte el turno. */
+  private whenQuiet(entry: SocketSession, signal: AbortSignal): Promise<void> {
+    if (signal.aborted || !this.isHearing(entry)) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = (): void => {
+        entry.quietWaiters.delete(done);
+        signal.removeEventListener('abort', done);
+        resolve();
+      };
+      entry.quietWaiters.add(done);
+      signal.addEventListener('abort', done, { once: true });
+    });
   }
 
   /**
@@ -923,7 +981,38 @@ export class VoiceServer {
     entry.vad?.reset();
     if (!utterance) return;
     if (silentTail && utterance.cutAtPause) utterance.transcriber.dropSegment();
-    void this.runTurn(entry, { utterance, speechEndAt: this.clock.now() });
+    const input = { utterance, speechEndAt: this.clock.now() };
+    if (entry.turn && !entry.turnSpoke) {
+      entry.overlaps.add(utterance);
+      entry.overlapChain = entry.overlapChain.then(() => this.resolveOverlap(entry, input));
+      return;
+    }
+    this.notifyQuiet(entry);
+    void this.runTurn(entry, input);
+  }
+
+  /**
+   * Algo que se oyó mientras el asistente pensaba. Si fue ruido, el turno sigue como
+   * si nada; si la persona siguió hablando, se corta y lo nuevo se suma a lo anterior.
+   */
+  private async resolveOverlap(entry: SocketSession, input: { utterance: Utterance; speechEndAt: number }): Promise<void> {
+    const { utterance } = input;
+    let empty = false;
+    try {
+      empty = !(await utterance.transcriber.finish()).text;
+    } catch {
+      // Lo informa runTurn si ya no hay turno; si lo hay, no vale cortar la respuesta por esto.
+      empty = entry.turn !== undefined;
+    }
+    // Si la frase anterior todavía se transcribe, se la espera: cortarla sería perderla.
+    if (!empty && entry.turn && !entry.turnSpoke) await entry.turnHeard;
+    // Descartada mientras tanto (cancelar, otro audio_start o desconexión).
+    if (!entry.overlaps.delete(utterance)) return;
+    if (!empty) {
+      this.interrupt(entry, true);
+      void this.runTurn(entry, input);
+    }
+    this.notifyQuiet(entry);
   }
 
   private transcribe(pcm: Buffer, session: DeviceSession, signal: AbortSignal): Promise<string> {
@@ -961,6 +1050,8 @@ export class VoiceServer {
     const turn = new AbortController();
     entry.turn = turn;
     entry.turnText = '';
+    entry.turnHeard = undefined;
+    entry.turnStartedAt = this.clock.now();
     const { signal } = turn;
     const { utterance } = input;
     if (utterance) signal.addEventListener('abort', () => utterance.controller.abort(), { once: true });
@@ -977,8 +1068,22 @@ export class VoiceServer {
       let text = '';
       /** Lo que dijo en esta frase, sin lo que quedó de la anterior. */
       let heard = '';
+      /** Se sumó lo que quedó sin responder de la frase anterior. */
+      let carried = false;
       if (utterance) {
-        const result = await utterance.transcriber.finish();
+        const transcribed = utterance.transcriber.finish();
+        // `turnText` se completa antes de que siga quien espera `turnHeard`.
+        entry.turnHeard = transcribed.then(
+          (result) => {
+            if (entry.turn !== turn) return;
+            carried = Boolean(entry.carryText);
+            entry.turnText = `${entry.carryText} ${result.text}`.trim();
+            entry.carryText = '';
+          },
+          () => undefined,
+        );
+        const result = await transcribed;
+        await entry.turnHeard;
         text = result.text;
         heard = text;
         sttChunks = result.chunks;
@@ -986,13 +1091,15 @@ export class VoiceServer {
       if (signal.aborted) return;
       const sttDone = this.clock.now();
 
-      if (utterance && entry.carryText) text = `${entry.carryText} ${text}`.trim();
-      entry.carryText = '';
-      entry.turnText = text;
+      if (utterance) text = entry.turnText;
+      else entry.carryText = '';
 
       if (utterance) {
-        this.send(ws, { type: 'transcription', text, confidence: 0.9 });
+        this.send(ws, { type: 'transcription', text, confidence: 0.9, ...(carried && v1 ? { continued: true as const } : {}) });
         if (!text) return; // Solo ruido: no hay nada que responder.
+        // Siguió hablando mientras se transcribía: primero, saber si lo nuevo completa la frase.
+        if (this.isHearing(entry)) await this.whenQuiet(entry, signal);
+        if (signal.aborted) return;
       }
 
       // Atajo: una orden frecuente dicha con claridad se atiende sin el modelo.
@@ -1066,6 +1173,8 @@ export class VoiceServer {
       if (quickReply === undefined) entry.confirmationOpen = asksConfirmation;
       filler?.cancel();
       if (signal.aborted) return;
+      // Ya tiene respuesta: lo que diga ahora es otra frase, no la continuación de esta.
+      entry.turnText = '';
       firstText ??= this.clock.now();
       this.send(ws, { type: 'response_text', text: response });
 
@@ -1222,7 +1331,23 @@ export class VoiceServer {
     const speak = this.config.speak;
     if (!speak) return undefined;
     return new SpeechQueue({
-      speak: (text, speakOptions) => speak(text, session, speakOptions),
+      speak: async (text, speakOptions) => {
+        // No hablarle encima a la persona: primero, saber qué dijo.
+        if (!entry.turnSpoke && this.isHearing(entry)) await this.whenQuiet(entry, signal);
+        if (signal.aborted) return;
+        // Empezó a hablar mientras se sintetizaba la primera frase: el audio espera también.
+        const held: Parameters<SpeakOptions['onChunk']>[0][] = [];
+        await speak(text, session, {
+          signal: speakOptions.signal,
+          onChunk: (chunk) => {
+            if (!entry.turnSpoke && (held.length > 0 || this.isHearing(entry))) held.push(chunk);
+            else speakOptions.onChunk(chunk);
+          },
+        });
+        if (held.length === 0) return;
+        await this.whenQuiet(entry, signal);
+        if (!signal.aborted) held.forEach(speakOptions.onChunk);
+      },
       signal,
       split: options.whole ? WHOLE_TEXT_SPLIT : undefined,
       leadMs: this.config.playbackLeadMs,
@@ -1274,6 +1399,7 @@ export class VoiceServer {
     if (!entry) return;
     this.clock.clearTimeout(entry.authTimer);
     this.cancelTurn(entry);
+    this.dropOverlaps(entry);
     this.dropUtterance(entry);
     this.sessions.delete(ws);
     for (const pending of [...(entry.commands?.values() ?? [])]) pending.reject(new Error('El equipo se desconectó.'));
@@ -1296,7 +1422,8 @@ export class VoiceServer {
       entry.session.client === 'device' &&
       entry.session.protocol >= 1 &&
       !entry.turn &&
-      !entry.utterance
+      !entry.utterance &&
+      entry.overlaps.size === 0
     );
   }
 

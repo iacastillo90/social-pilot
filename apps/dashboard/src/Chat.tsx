@@ -49,11 +49,14 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
   const abortRef = useRef<AbortController | null>(null);
   /** Id que acaba de crear este mismo turno: al cambiar la URL no hay que recargarlo. */
   const ownIdRef = useRef<string | null>(null);
+  const firstFailureRef = useRef(false);
   const endRef = useRef<HTMLDivElement>(null);
   const voiceRef = useRef<VoiceClient | null>(null);
-  /** Hubo un turno de voz desde la última recarga del historial. */
+  /** El asistente respondió por voz desde la última recarga del historial (lo no respondido no se guarda). */
   const voiceTurnRef = useRef(false);
   const [voice, setVoice] = useState<VoiceStatus>("off");
+  /** Qué pasó con lo último que se dijo: se está pasando a texto, no se entendió, o ya está en el chat. */
+  const [hearing, setHearing] = useState<"writing" | "missed" | null>(null);
 
   const [shooting, setShooting] = useState(false);
   const [photo, setPhoto] = useState<Photo | null>(null);
@@ -86,7 +89,12 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
     setShooting(false);
     setPhoto(null);
     if (sub) void loadConversation(sub);
-    else setState(EMPTY_CHAT);
+    else {
+      // El primer mensaje falló y no hay conversación que abrir: el motivo tiene que seguir a la vista.
+      const failure = firstFailureRef.current;
+      firstFailureRef.current = false;
+      setState((s) => (failure ? { ...EMPTY_CHAT, error: s.error } : EMPTY_CHAT));
+    }
   }, [sub, loadConversation]);
 
   useEffect(
@@ -139,7 +147,10 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
       if (id) {
         const saved = await api.chat.get(id).catch(() => null);
         if (saved) setState((s) => ({ ...fromConversation(saved), error: s.error }));
-        else if (failed) go(null);
+        else if (failed) {
+          firstFailureRef.current = true;
+          go(null);
+        }
       }
       void list.reload();
       void actions.reload();
@@ -177,9 +188,13 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
           go(msg.id);
         }
         if (msg.type === "state" && msg.state === "thinking") {
-          voiceTurnRef.current = true;
+          setHearing("writing");
           setVoicePhoto(null);
         }
+        if (msg.type === "response_text") voiceTurnRef.current = true;
+        if (msg.type === "transcription") setHearing(msg.text ? null : "missed");
+        // Un botón de permiso o un error no traen transcripción.
+        if (msg.type === "conversation" || msg.type === "error") setHearing(null);
         setState((s) => applyVoiceMessage(s, msg));
         if (msg.type === "state" && (msg.state === "listening" || msg.state === "idle") && voiceTurnRef.current) {
           voiceTurnRef.current = false;
@@ -188,6 +203,7 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
       },
       onEnd: (error) => {
         if (voiceRef.current === client) voiceRef.current = null;
+        setHearing(null);
         setVoicePhoto(null);
         if (error) toast(error, { tone: "error" });
       },
@@ -352,8 +368,9 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
         {voice !== "off" && (
           <div className={`chat-voice ${voice}`} role="status" aria-live="polite">
             <span className="chat-voice-dot" aria-hidden="true" />
-            <span>{VOICE_LABEL[voice]}</span>
-            {voice === "listening" && <span className="fine">{VOICE_CAMERA_TIP}</span>}
+            <span>{voice === "thinking" && hearing === "writing" ? "Pasando a texto lo que dijiste…" : VOICE_LABEL[voice]}</span>
+            {voice === "listening" && hearing === "missed" && <span className="fine">No entendí lo último. Repítelo más cerca del micrófono.</span>}
+            {voice === "listening" && hearing !== "missed" && <span className="fine">{VOICE_CAMERA_TIP}</span>}
             {(voice === "thinking" || voice === "speaking") && (
               <button type="button" className="btn ghost sm" onClick={() => voiceRef.current?.cancel()}>
                 Interrumpir

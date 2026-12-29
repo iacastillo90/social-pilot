@@ -81,7 +81,7 @@ describe("Assistant with persisted conversations", () => {
 
     const llm = scriptedLlm([{ content: "Hola, Ivan." }]);
     const assistant = new Assistant({ llm, tools, repository, planner, policy: createToolPolicy({ secret_tool: "deny" }) });
-    await assistant.respond({ channel: "chat", text: "hola" });
+    await assistant.respond({ channel: "chat", text: "¿qué tengo pendiente?" });
 
     expect(llm.requests[0]?.tools?.map((t) => t.name)).toEqual(["secret_tool"]);
     expect(llm.requests[0]?.messages[0]?.content).toContain("Se llama Ivan y prefiere respuestas cortas");

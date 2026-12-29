@@ -106,4 +106,27 @@ describe("voice messages in the chat", () => {
     s = applyVoiceMessage(s, { type: "state", state: "thinking" });
     expect(s.pending).toBeNull();
   });
+
+  it("keeps an unanswered phrase and joins it with its continuation", () => {
+    let s = applyVoiceMessage(EMPTY_CHAT, { type: "state", state: "thinking" });
+    s = applyVoiceMessage(s, { type: "transcription", text: "Agenda una reunión", confidence: 0.9 });
+    s = applyVoiceMessage(s, { type: "response_delta", text: "¿A qué" });
+    s = applyVoiceMessage(s, { type: "transcription", text: "Agenda una reunión a las diez", confidence: 0.9, continued: true });
+    expect(s.messages).toEqual([{ role: "user", content: "Agenda una reunión a las diez" }]);
+    expect(s.draft?.content).toBe("");
+
+    s = applyVoiceMessage(s, { type: "error", code: "PROCESSING_ERROR", message: "caído" });
+    s = applyVoiceMessage(s, { type: "state", state: "listening" });
+    expect(s.messages).toHaveLength(1);
+    expect(s.error).toBe("caído");
+  });
+
+  it("closes an answer that was not spoken yet when another phrase arrives", () => {
+    let s = applyVoiceMessage(EMPTY_CHAT, { type: "state", state: "thinking" });
+    s = applyVoiceMessage(s, { type: "transcription", text: "hola", confidence: 0.9 });
+    s = applyVoiceMessage(s, { type: "response_text", text: "¡Hola!" });
+    s = applyVoiceMessage(s, { type: "transcription", text: "¿qué hora es?", confidence: 0.9 });
+    expect(s.messages.map((m) => m.content)).toEqual(["hola", "¡Hola!", "¿qué hora es?"]);
+    expect(s.draft?.content).toBe("");
+  });
 });
