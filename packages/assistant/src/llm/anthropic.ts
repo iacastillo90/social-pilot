@@ -48,6 +48,15 @@ export function toAnthropicMessages(messages: readonly ChatMessage[]): unknown[]
       continue;
     }
 
+    if (message.role === "user" && message.images?.length) {
+      const images = message.images.map((image) => ({
+        type: "image",
+        source: { type: "base64", media_type: image.mime, data: image.data },
+      }));
+      out.push({ role: "user", content: [...images, { type: "text", text: message.content }] });
+      continue;
+    }
+
     out.push({ role: message.role, content: message.content });
   }
   return out;

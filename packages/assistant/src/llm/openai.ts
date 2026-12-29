@@ -22,6 +22,17 @@ export function toOpenAiMessages(messages: readonly ChatMessage[]): unknown[] {
           };
         }
         return { role: "assistant", content: message.content };
+      case "user":
+        if (message.images?.length) {
+          return {
+            role: "user",
+            content: [
+              { type: "text", text: message.content },
+              ...message.images.map((image) => ({ type: "image_url", image_url: { url: `data:${image.mime};base64,${image.data}` } })),
+            ],
+          };
+        }
+        return { role: "user", content: message.content };
       default:
         return { role: message.role, content: message.content };
     }

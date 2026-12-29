@@ -51,7 +51,7 @@ server {
   # Solo código propio. blob: hace falta para el worklet del micrófono y las vistas
   # previas de imágenes y videos; connect-src 'self' cubre también el WebSocket /voice.
   add_header Content-Security-Policy "default-src 'self'; script-src 'self' blob:; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
-  add_header Permissions-Policy "microphone=(self), camera=(), geolocation=()" always;
+  add_header Permissions-Policy "microphone=(self), camera=(self), geolocation=()" always;
 
   # DNS interno de Docker. Con el upstream en una variable, nginx resuelve "backend"
   # en cada petición en vez de al arrancar: si el backend aún no existe o se

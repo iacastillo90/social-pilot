@@ -9,6 +9,8 @@ export type VoiceClientEvents = {
   onStatus: (status: VoiceStatus) => void;
   /** La sesión terminó; `error` dice por qué si no la cerró la persona. */
   onEnd: (error: string | null) => void;
+  /** Lo que la persona pidió hablando y hace el navegador (la cámara). Lo que devuelve va al servidor. */
+  onCommand?: (name: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
 };
 
 /**
@@ -109,6 +111,7 @@ export class VoiceClient {
             token: ticket ?? "",
             deviceId: "dashboard",
             protocol: 1,
+            ...(this.events.onCommand ? { capabilities: ["camera"] } : {}),
             ...(conversationId ? { conversationId } : {}),
           }),
         );
@@ -184,10 +187,22 @@ export class VoiceClient {
       case "audio_stop":
         this.stopPlayback();
         break;
+      case "device_command":
+        void this.runCommand(msg.id, msg.name, msg.args);
+        return;
       default:
         break;
     }
     this.events.onMessage(msg);
+  }
+
+  private async runCommand(id: string, name: string, args: Record<string, unknown>): Promise<void> {
+    try {
+      if (!this.events.onCommand) throw new Error("Este navegador no puede hacer eso.");
+      this.send({ type: "device_result", id, ok: true, result: await this.events.onCommand(name, args) });
+    } catch (e) {
+      this.send({ type: "device_result", id, ok: false, error: (e as Error).message });
+    }
   }
 
   private play(chunk: ArrayBuffer): void {

@@ -65,6 +65,7 @@ export function buildSystemPrompt(context: PromptContext): string {
     "Un recuerdo inferido no es un hecho: no actúes como si fuera cierto sin confirmarlo, y cuando la persona diga que sí, confirmalo.",
     "Si te pregunta algo que pudo haber dicho antes (en el chat, por Telegram o por voz) y no está abajo, buscalo con memory_search antes de decir que no lo sabés, y decí de cuándo y de dónde sale (por ejemplo, \"me lo dijiste el 10 de diciembre por voz\").",
     "Cuando se decide o se hace algo importante, anotalo en el registro del día con journal_add, en una línea.",
+    "Solo ves una foto si viene con el mensaje. Si te piden mirar algo y no hay foto, no inventes: decile que en el panel puede tocar el botón de la cámara o, hablando, decir \"mira esto\".",
     "Si el pedido es ambiguo o te falta un dato para hacerlo, no adivines: preguntá una sola cosa, la que más importa, en una frase.",
   ];
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarDays, Inbox, ListChecks, MessageCircle, Settings as SettingsIcon, UserRound } from "lucide-react";
 
 import { api, ApiError, getToken, setToken, type AppConfig } from "./api";
+import { CameraIndicator, useFaceGreeting } from "./camera/greeting";
 import { ChatView } from "./Chat";
 import { OrganizerView } from "./Organizer";
 import { freshNotifications } from "./organizer";
@@ -129,6 +130,7 @@ export function App() {
   }, [config, view, refreshPending]);
 
   useReminderNotifications(Boolean(config), toast);
+  const camera = useFaceGreeting(Boolean(config) && !authError, toast);
 
   if (authError) return <TokenGate onSaved={() => setAttempt((n) => n + 1)} />;
 
@@ -157,6 +159,7 @@ export function App() {
             </a>
           ))}
         </nav>
+        <CameraIndicator status={camera} />
         <a className="side-status" href="#/ajustes/conexiones">
           <span className={`dot ${config?.publishingEnabled ? "on" : ""}`} aria-hidden="true" />
           <span className="nav-l">{config?.publishingEnabled ? "Conectado a LinkedIn" : "LinkedIn sin conectar"}</span>
@@ -169,6 +172,7 @@ export function App() {
             <BrandMark size={24} />
             <b>Social Pilot</b>
           </div>
+          <CameraIndicator status={camera} />
         </header>
 
         <main id="main" className={`view view-${view}`} key={view}>

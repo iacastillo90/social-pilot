@@ -96,7 +96,8 @@ Si el código y la documentación difieren, gana el código y se corrige la docu
 7. No agregar secretos, tokens ni datos personales al repo ni a los logs.
 8. No usar `pkill`, `killall`, `fuser` ni kills por nombre. Solo PID o PGID verificado.
 9. No inventar límites, IDs, URNs ni resultados de API.
-10. Cambios chicos, con test y sin romper `corepack pnpm verify`.
+10. La cámara solo se usa si la persona lo pide con un botón o hablando, nunca por decisión del modelo. Las fotos no se guardan, las caras no salen del navegador y reconocer una cara nunca aprueba, autentica ni abre nada (`docs/CAMARA.md`).
+11. Cambios chicos, con test y sin romper `corepack pnpm verify`.
 
 ## Definition of done
 

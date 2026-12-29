@@ -79,3 +79,19 @@
 .chat-compose .btn.on { border-color: var(--brand); color: var(--brand) }
 .chat-list li a b svg { vertical-align: -2px; margin-right: 4px; color: var(--muted) }
 @media (prefers-reduced-motion: reduce) { .chat-voice-dot { animation: none !important } }
+
+/* Cámara: foto para el chat, registro de caras y aviso de cámara encendida */
+.cam-shot { display: grid; gap: 8px; width: 100%; max-width: 808px; margin: 0 auto; padding: 12px clamp(16px, 4vw, 24px) 0 }
+.cam-shot video { width: 100%; max-width: 420px; max-height: 38vh; aspect-ratio: 4 / 3; object-fit: contain; border-radius: var(--r-lg); background: #000 }
+.cam-shot p { margin: 0 }
+.cred-form .cam-shot { padding: 0 }
+.cam-attached { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 808px; margin: 0 auto; padding: 12px clamp(16px, 4vw, 24px) 0; color: var(--ink-2); font-size: var(--fs-sm) }
+.cam-attached img { width: 72px; height: 54px; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--line) }
+.cam-attached .icon-btn { margin-left: auto }
+.chat-photo { display: flex; align-items: center; gap: 5px; margin-bottom: 4px; color: var(--ink-2); font-size: var(--fs-xs) }
+.cam-on { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border-radius: var(--r-sm); background: var(--warn-bg); color: var(--warn); font-size: var(--fs-sm); font-weight: 550 }
+.cam-on > svg { flex: none }
+.cam-on .icon-btn { margin-left: auto; color: inherit }
+.side .cam-on { margin-top: auto }
+.side .cam-on + .side-status { margin-top: 0 }
+.top .cam-on { margin-left: auto }

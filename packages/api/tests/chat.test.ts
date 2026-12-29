@@ -94,6 +94,34 @@ describe("chat API", () => {
     await fs.rm(dir, { recursive: true, force: true });
   });
 
+  it("passes the photo to the model and never writes it to disk", async () => {
+    const llm = scriptedLlm([() => ({ content: "Una taza azul." })]);
+    await start(llm);
+    // Más grande que el tope de los demás pedidos JSON (64 KB).
+    const photo = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200 * 1024, 7)]).toString("base64");
+
+    const events = await readEvents(await chat({ message: "¿Qué es esto?", photo }));
+    expect(events.at(-1)).toMatchObject({ event: "done", data: { text: "Una taza azul." } });
+    expect(llm.requests[0]?.messages.at(-1)).toMatchObject({ role: "user", images: [{ mime: "image/jpeg", data: photo }] });
+
+    const view = (await (await fetch(`${base}/conversations/${events[0]?.data.id}`)).json()) as any;
+    expect(view.messages[0]).toEqual({ role: "user", content: "¿Qué es esto?", photo: true });
+    for (const file of await fs.readdir(dir, { recursive: true, withFileTypes: true })) {
+      if (file.isFile()) expect(await fs.readFile(path.join(file.parentPath, file.name), "utf8")).not.toContain(photo.slice(0, 200));
+    }
+  });
+
+  it("rejects photos that are not a JPEG, are too big or come with a confirmation", async () => {
+    const llm = scriptedLlm([]);
+    await start(llm);
+    const jpeg = (size: number) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(size)]).toString("base64");
+    expect((await chat({ message: "hola", photo: Buffer.from("<svg/>").toString("base64") })).status).toBe(400);
+    expect((await chat({ message: "hola", photo: "no es base64" })).status).toBe(400);
+    expect((await chat({ message: "hola", photo: jpeg(1024 * 1024 + 10) })).status).toBe(400);
+    expect((await chat({ message: "sí", confirmation: "approve", photo: jpeg(10) })).status).toBe(400);
+    expect(llm.requests).toHaveLength(0);
+  });
+
   it("streams a turn that drafts a post with the real MCP tools, and the post waits for human approval", async () => {
     const llm = scriptedLlm([
       () => ({ toolCalls: [call("linkedin_draft_post", { text: "Hola red", visibility: "PUBLIC" })] }),

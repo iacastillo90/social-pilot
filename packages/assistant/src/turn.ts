@@ -1,5 +1,5 @@
 import type { Conversation } from "./conversation.js";
-import type { ChatRequest, ChatResult, LlmClient, ToolCall, ToolDefinition } from "./llm/types.js";
+import type { ChatImage, ChatRequest, ChatResult, LlmClient, ToolCall, ToolDefinition } from "./llm/types.js";
 import { readConfirmation, type ToolDecision } from "./policy.js";
 import type { ToolCallOptions } from "./tools.js";
 import { wrapUntrusted } from "./untrusted.js";
@@ -29,6 +29,8 @@ export type TurnInput = {
   conversation: Conversation;
   systemPrompt: string;
   userText: string;
+  /** Fotos de este turno. Viven en memoria hasta que termina y nunca se guardan. */
+  images?: readonly ChatImage[] | undefined;
   llm: Pick<LlmClient, "chat" | "stream">;
   tools: readonly ToolDefinition[];
   decide: (toolName: string) => ToolDecision;
@@ -72,7 +74,7 @@ export async function runTurn(input: TurnInput): Promise<string> {
   signal?.throwIfAborted();
   const before = conversation.snapshot();
   try {
-    conversation.addUser(input.userText);
+    conversation.addUser(input.userText, { photo: Boolean(input.images?.length) });
     await resolvePendingConfirmation(input, now, emit);
 
     for (let round = 0; round <= maxRounds; round += 1) {
@@ -101,7 +103,7 @@ export async function runTurn(input: TurnInput): Promise<string> {
 
 async function askModel(input: TurnInput, emit: (event: TurnEvent) => void): Promise<ChatResult> {
   const request: ChatRequest = {
-    messages: input.conversation.context(input.systemPrompt),
+    messages: input.conversation.context(input.systemPrompt, input.images),
     tools: input.tools,
     signal: input.signal,
   };

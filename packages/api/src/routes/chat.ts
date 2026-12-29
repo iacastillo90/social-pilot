@@ -1,6 +1,6 @@
 import { ConversationNotFoundError } from "@social-pilot/assistant";
 
-import { chatRequestSchema, presentConversation, streamChatTurn } from "../chat.js";
+import { chatRequestSchema, MAX_CHAT_BODY_BYTES, presentConversation, streamChatTurn } from "../chat.js";
 import { HttpError, readJson, send, type Route } from "../http.js";
 import type { ApiContext } from "./context.js";
 
@@ -17,7 +17,7 @@ export function chatRoutes(ctx: ApiContext): Route {
   return async ({ req, res, url, method, parts }) => {
     if (method === "POST" && url.pathname === "/api/chat") {
       const chat = ctx.requireChat();
-      const body = chatRequestSchema.parse(await readJson(req));
+      const body = chatRequestSchema.parse(await readJson(req, MAX_CHAT_BODY_BYTES));
       await streamChatTurn(chat.assistant, chat.conversations, body, res);
       return true;
     }

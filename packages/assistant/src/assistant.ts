@@ -1,7 +1,7 @@
 import type { Planner } from "@social-pilot/core";
 
 import { Conversation, summarize, type ConversationChannel, type ConversationLimits, type ConversationSummary } from "./conversation.js";
-import type { LlmClient, ToolDefinition } from "./llm/types.js";
+import type { ChatImage, LlmClient, ToolDefinition } from "./llm/types.js";
 import { createToolPolicy, toolTrust, withOverrides, type ToolDecision, type ToolPolicy } from "./policy.js";
 import { buildSystemPrompt, dialectFromEnv, type AssistantDialect, type PromptContext } from "./prompt.js";
 import { withSkillTools, type SkillSource } from "./skills.js";
@@ -35,6 +35,8 @@ export type AssistantOptions = {
 export type RespondInput = {
   channel: ConversationChannel;
   text: string;
+  /** Fotos que la persona sacó para este mensaje. No se guardan. */
+  images?: readonly ChatImage[] | undefined;
   /** Conversación existente. Si falta, se crea una nueva. */
   conversationId?: string | undefined;
   /** Si la conversación no existe, se crea con este id (una conexión de voz). */
@@ -150,6 +152,7 @@ export class Assistant {
       conversation,
       systemPrompt: promptFor({ now: now(), timeZone: this.options.timeZone ?? "UTC", channel: record.channel, dialect: this.options.dialect ?? dialectFromEnv(), ...memory }),
       userText: input.text || (input.confirmation === "approve" ? "Sí, confirmo." : "No, cancelalo."),
+      images: input.images,
       llm: this.options.llm,
       tools: visible,
       decide: (name) => {
