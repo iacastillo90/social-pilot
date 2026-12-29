@@ -244,7 +244,7 @@ export function createApiContext(deps: ApiDependencies) {
     : undefined;
 
   const llm: LlmClient | undefined =
-    deps.llm ?? (deps.credentials ? createLlmClient({ credentials: deps.credentials, ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}) }) : undefined);
+    deps.llm ?? (deps.credentials ? createLlmClient({ credentials: deps.credentials, onTiming: (timing) => logger.info("llm timing", timing), ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}) }) : undefined);
   const researcher = createResearcher({ ...(deps.research ?? {}), ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}) });
   const personaService =
     deps.personaStore && llm

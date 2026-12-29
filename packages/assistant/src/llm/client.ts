@@ -24,7 +24,30 @@ export type LlmClientDeps = {
   /** Tiempo máximo de una llamada completa (default 120 s). */
   timeoutMs?: number;
   env?: NodeJS.ProcessEnv;
+  /** Cuánto tardó cada llamada y quién respondió (para el registro; nunca el texto). */
+  onTiming?: (timing: LlmTiming) => void;
 };
+
+export type LlmTiming = {
+  provider: string;
+  /** Modelo que se pidió. */
+  model: string;
+  /** Modelo que respondió, según el proveedor. */
+  answeredBy: string;
+  /** Proveedor real detrás de FreeLLMAPI (`X-Routed-Via`). */
+  routedVia?: string;
+  /** Intentos fallidos antes de este (`X-Fallback-Attempts`). */
+  fallbackAttempts?: string;
+  /** Hasta el primer texto o la primera herramienta. */
+  firstMs: number;
+  totalMs: number;
+  tools: number;
+  /** Tamaño del pedido: con muchas herramientas, los modelos gratuitos tardan más. */
+  requestChars: number;
+};
+
+/** Ruta de FreeLLMAPI que ordena los modelos por velocidad, en vez de seguir la cadena de `auto`. */
+const FAST_MODEL = "auto:fast";
 
 export type LlmConnectionResult = { ok: true; models: string[]; modelFound: boolean | null };
 
@@ -42,10 +65,36 @@ export function createLlmClient(deps: LlmClientDeps): LlmClient {
     return resolveLlmConfig((await deps.credentials.read()).llm, deps.env ?? process.env);
   }
 
-  async function post(config: ResolvedLlmConfig, request: ChatRequest, stream: boolean): Promise<Response> {
+  /** Instalaciones de FreeLLMAPI que rechazaron `auto:fast`: siguen con `auto`. */
+  const withoutFast = new Set<string>();
+
+  /**
+   * En `stream` hay una persona esperando (chat o voz). Con FreeLLMAPI en `auto`, un pedido
+   * con herramientas prioriza modelos más capaces y lentos: se pide la ruta rápida. Quien
+   * eligió otro modelo en Ajustes conserva el suyo.
+   */
+  async function postLive(config: ResolvedLlmConfig, request: ChatRequest): Promise<Sent> {
+    if (config.provider.id !== "freellmapi" || config.model.toLowerCase() !== "auto" || withoutFast.has(config.baseUrl)) {
+      return post(config, request, true);
+    }
+    try {
+      return await post({ ...config, model: FAST_MODEL }, request, true);
+    } catch (error) {
+      if (!(error instanceof LlmRejectedError) || (error.providerStatus !== 400 && error.providerStatus !== 404)) throw error;
+      const sent = await post(config, request, true);
+      withoutFast.add(config.baseUrl);
+      return sent;
+    }
+  }
+
+  async function post(config: ResolvedLlmConfig, request: ChatRequest, stream: boolean): Promise<Sent> {
     const anthropic = config.protocol === "anthropic";
     const url = `${config.baseUrl}${anthropic ? "/messages" : "/chat/completions"}`;
     const body = anthropic ? anthropicBody(config.model, request, stream) : openAiBody(config.model, request, stream);
+    const payload = JSON.stringify(body);
+    const headers = llmHeaders(config, stream ? "text/event-stream" : "application/json");
+    if (stream && config.provider.id === "freellmapi") headers["X-FreeLLM-Task-Type"] = "chat";
+    const startedAt = performance.now();
     const timeout = AbortSignal.timeout(timeoutMs);
     const signal = request.signal ? AbortSignal.any([request.signal, timeout]) : timeout;
 
@@ -53,8 +102,8 @@ export function createLlmClient(deps: LlmClientDeps): LlmClient {
     try {
       res = await fetchImpl(url, {
         method: "POST",
-        headers: llmHeaders(config, stream ? "text/event-stream" : "application/json"),
-        body: JSON.stringify(body),
+        headers,
+        body: payload,
         signal,
       });
     } catch (error) {
@@ -68,37 +117,61 @@ export function createLlmClient(deps: LlmClientDeps): LlmClient {
       // Un modelo que solo entiende texto rechaza la foto con un 4xx y un mensaje poco claro.
       const hasImage = request.messages.some((message) => message.role === "user" && message.images?.length);
       const hint = hasImage && IMAGE_REJECTED.has(res.status) ? ` ${NO_VISION_HINT}` : "";
-      throw new LlmError(502, `El asistente respondió ${res.status}${detail ? `: ${detail}` : ""}.${hint}`);
+      throw new LlmRejectedError(res.status, `El asistente respondió ${res.status}${detail ? `: ${detail}` : ""}.${hint}`);
     }
-    return res;
+    const report = (firstAt: number, answeredBy: string): void => {
+      const routedVia = res.headers.get("x-routed-via");
+      const fallbackAttempts = res.headers.get("x-fallback-attempts");
+      deps.onTiming?.({
+        provider: config.provider.id,
+        model: config.model,
+        answeredBy,
+        ...(routedVia ? { routedVia } : {}),
+        ...(fallbackAttempts ? { fallbackAttempts } : {}),
+        firstMs: Math.round(firstAt - startedAt),
+        totalMs: Math.round(performance.now() - startedAt),
+        tools: request.tools?.length ?? 0,
+        requestChars: payload.length,
+      });
+    };
+    return { res, report };
   }
 
   async function chat(request: ChatRequest): Promise<ChatResult> {
     const config = await resolve();
-    const res = await post(config, request, false);
+    const { res, report } = await post(config, request, false);
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    return config.protocol === "anthropic" ? parseAnthropicResponse(data, config.model) : parseOpenAiResponse(data, config.model);
+    const result =
+      config.protocol === "anthropic" ? parseAnthropicResponse(data, config.model) : parseOpenAiResponse(data, config.model);
+    report(performance.now(), result.model);
+    return result;
   }
 
   async function* stream(request: ChatRequest): AsyncGenerator<ChatStreamEvent> {
     const config = await resolve();
-    const res = await post(config, request, true);
+    const { res, report } = await postLive(config, request);
     const type = res.headers.get("content-type") ?? "";
     // Un proveedor que ignora `stream: true` responde JSON: se emite entero.
     if (!type.includes("text/event-stream") || !res.body) {
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       const result =
         config.protocol === "anthropic" ? parseAnthropicResponse(data, config.model) : parseOpenAiResponse(data, config.model);
+      report(performance.now(), result.model);
       if (result.content) yield { type: "text", delta: result.content };
       for (const call of result.toolCalls) yield { type: "tool_call", call };
       yield { type: "done", result };
       return;
     }
     const events = readSse(res.body, request.signal);
+    let firstAt: number | undefined;
     try {
-      yield* config.protocol === "anthropic"
-        ? anthropicStreamEvents(events, config.model)
-        : openAiStreamEvents(events, config.model);
+      const parsed = config.protocol === "anthropic" ? anthropicStreamEvents(events, config.model) : openAiStreamEvents(events, config.model);
+      for await (const event of parsed) {
+        firstAt ??= performance.now();
+        // Antes de entregarlo: quien lo recibe deja de leer en `done`.
+        if (event.type === "done") report(firstAt, event.result.model);
+        yield event;
+      }
     } catch (error) {
       if (request.signal?.aborted) throw request.signal.reason;
       if (error instanceof LlmError) throw error;
@@ -124,6 +197,18 @@ export function createLlmClient(deps: LlmClientDeps): LlmClient {
     chat,
     stream,
   };
+}
+
+type Sent = { res: Response; report: (firstAt: number, answeredBy: string) => void };
+
+/** El proveedor contestó con un error; `providerStatus` es su código (el de la API sigue siendo 502). */
+class LlmRejectedError extends LlmError {
+  constructor(
+    readonly providerStatus: number,
+    message: string,
+  ) {
+    super(502, message);
+  }
 }
 
 /**

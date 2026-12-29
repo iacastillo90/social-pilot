@@ -156,7 +156,7 @@ export class VoiceBackend {
           })
         : this.deps.connectors;
     this.assistant = new Assistant({
-      llm: this.deps.llm ?? createLlmClient({ credentials }),
+      llm: this.deps.llm ?? createLlmClient({ credentials, onTiming: (timing) => this.logger.info('llm timing', timing) }),
       tools: this.connectors ? withConnectors(mcp, this.connectors) : mcp,
       repository: this.deps.repository ?? new ConversationRepository({ storageDir }),
       planner: this.deps.planner ?? createPlanner({ storageDir, timeZone }),

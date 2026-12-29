@@ -101,7 +101,8 @@ export type ServerMessage =
   | { type: 'auth_error'; reason: string }
   | { type: 'ready' }
   | { type: 'state'; state: VoiceState }
-  | { type: 'transcription'; text: string; confidence: number }
+  /** `continued`: incluye la frase anterior, que quedó sin responder porque la persona siguió hablando. */
+  | { type: 'transcription'; text: string; confidence: number; continued?: true }
   | { type: 'conversation'; id: string }
   | { type: 'response_delta'; text: string }
   | { type: 'response_text'; text: string }

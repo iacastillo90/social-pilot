@@ -258,4 +258,66 @@ describe("createLlmClient", () => {
     });
     await expect(fetchAborting.chat({ messages: history, signal: controller.signal })).rejects.toThrow("barge-in");
   });
+
+  describe("FreeLLMAPI con una persona esperando", () => {
+    const answer = () => sse(['data: {"model":"rapido","choices":[{"delta":{"content":"Hola"}}]}\n\n', "data: [DONE]\n\n"]);
+    const models = () => seen.map((request) => request.body.model);
+    const request = { messages: history.slice(0, 2) };
+
+    it("pide la ruta rápida en vez de auto, solo en streaming", async () => {
+      await credentials.updateLlm({ provider: "freellmapi", model: "auto", apiKey: "freellmapi-x" });
+      const llm = client(answer);
+      await collect(llm.stream(request));
+      expect(seen[0]?.headers["X-FreeLLM-Task-Type"]).toBe("chat");
+      await client(() => Response.json({ choices: [{ message: { content: "ok" } }] })).chat(request);
+      expect(models()).toEqual(["auto:fast", "auto"]);
+    });
+
+    it("respeta el modelo elegido y no toca a otros proveedores", async () => {
+      await credentials.updateLlm({ provider: "freellmapi", model: "auto:smart", apiKey: "freellmapi-x" });
+      await collect(client(answer).stream(request));
+      await credentials.updateLlm({ provider: "openai", model: "auto", apiKey: "sk", baseUrl: "https://api.openai.com/v1" });
+      await collect(client(answer).stream(request));
+      expect(models()).toEqual(["auto:smart", "auto"]);
+      expect(seen[1]?.headers).not.toHaveProperty("X-FreeLLM-Task-Type");
+    });
+
+    it("si esa versión no conoce auto:fast, sigue con auto y no lo vuelve a intentar", async () => {
+      await credentials.updateLlm({ provider: "freellmapi", model: "auto", apiKey: "freellmapi-x" });
+      const llm = client(() => (seen.at(-1)?.body.model === "auto:fast" ? Response.json({ error: "unknown model" }, { status: 400 }) : answer()));
+      await collect(llm.stream(request));
+      await collect(llm.stream(request));
+      expect(models()).toEqual(["auto:fast", "auto", "auto"]);
+    });
+
+    it("no reintenta con auto si falló por otra cosa", async () => {
+      await credentials.updateLlm({ provider: "freellmapi", model: "auto", apiKey: "freellmapi-x" });
+      await expect(collect(client(() => Response.json({}, { status: 429 })).stream(request))).rejects.toThrow(/429/);
+      expect(models()).toEqual(["auto:fast"]);
+    });
+
+    it("informa cuánto tardó y quién respondió, sin el texto", async () => {
+      await credentials.updateLlm({ provider: "freellmapi", model: "auto", apiKey: "freellmapi-x" });
+      const timings: unknown[] = [];
+      const fetchFn = (async () => {
+        const res = answer();
+        res.headers.set("X-Routed-Via", "groq/rapido");
+        return res;
+      }) as unknown as typeof fetch;
+      const llm = createLlmClient({ credentials, fetchFn, env: {}, onTiming: (timing) => timings.push(timing) });
+      for await (const event of llm.stream(request)) if (event.type === "done") break;
+      expect(timings).toEqual([
+        {
+          provider: "freellmapi",
+          model: "auto:fast",
+          answeredBy: "rapido",
+          routedVia: "groq/rapido",
+          firstMs: expect.any(Number),
+          totalMs: expect.any(Number),
+          tools: 0,
+          requestChars: expect.any(Number),
+        },
+      ]);
+    });
+  });
 });

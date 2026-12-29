@@ -224,7 +224,7 @@ deja afuera: si estaba conectado, recibe `auth_error` y se cierra en 10 s o meno
 | Servidor → cliente | Uso |
 |---|---|
 | `state {state}` | `idle`, `listening`, `thinking` o `speaking`, para luces o pantalla |
-| `transcription {text}` | Lo que entendió (vacío si fue solo ruido: no hay respuesta) |
+| `transcription {text, continued?}` | Lo que entendió (vacío si fue solo ruido: no hay respuesta). `continued: true`: el texto ya incluye la frase anterior, que quedó sin responder |
 | `conversation {id}` | Conversación guardada de este turno |
 | `response_delta {text}`, `response_text {text}` | Respuesta mientras se escribe y texto final |
 | `tool {id, name, status}`, `confirmation_required {tool, args}` | Herramientas y acciones que esperan permiso |
@@ -247,7 +247,9 @@ Con `VOICE_VAD=energy`, a otra frecuencia o si el modelo no carga, energía por 
 de ruido adaptativo. Habla tras 60 ms
 de voz, pausa a los 350 ms de silencio (ahí se transcribe el trozo dicho, `VOICE_STT_CHUNK_MS`, 2000 por
 defecto, 0 lo apaga) y fin de frase a los 750 ms. Guarda 300 ms antes del inicio para no comerse la primera
-sílaba. Si la persona sigue hablando antes de que haya respuesta, lo nuevo se suma a lo anterior.
+sílaba. Si la persona sigue hablando antes de que haya respuesta, lo nuevo se suma a lo anterior. Pasados
+3 s del fin de la frase, el turno en curso sigue (sin hablar) mientras se transcribe lo nuevo, y si resultó ser solo ruido
+responde normalmente.
 
 Aprobación desde el dispositivo (T7 y T8, `approvals.ts`): el servidor de voz lee la cola y aprueba o
 rechaza con el mismo `ActionService` que el dashboard, con `by: "<nombre> (dispositivo)"` y el hash que

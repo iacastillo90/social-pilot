@@ -102,7 +102,8 @@ export function applyVoiceMessage(state: ChatState, msg: VoiceServerMessage, now
       return state;
     case "transcription":
       if (!msg.text) return { ...state, draft: null };
-      return { ...state, messages: [...state.messages, { role: "user", content: msg.text }] };
+      // Pudo quedar abierta la respuesta anterior: si la frase sigue, no vale; si es otra, ya terminó.
+      return startTurn(msg.continued ? withoutUnanswered(state) : { ...closeTurn(state), pending: null }, msg.text);
     case "conversation":
       return applyChatEvent(state, { type: "conversation", id: msg.id });
     case "response_delta":
@@ -121,6 +122,12 @@ export function applyVoiceMessage(state: ChatState, msg: VoiceServerMessage, now
     default:
       return state;
   }
+}
+
+/** Si la frase nueva ya incluye la anterior sin responder, esa se quita para no verla dos veces. */
+function withoutUnanswered(state: ChatState): ChatState {
+  const last = state.messages.map((m) => m.role).lastIndexOf("user");
+  return { ...state, messages: last >= 0 ? state.messages.slice(0, last) : state.messages, draft: null, pending: null };
 }
 
 /** Cómo se lee cada herramienta en el chat. */
