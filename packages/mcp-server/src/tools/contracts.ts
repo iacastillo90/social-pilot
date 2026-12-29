@@ -17,6 +17,8 @@ import {
   socialDraftPostOutputSchema,
   whatsappDraftMessageInputSchema,
   whatsappDraftMessageOutputSchema,
+  whatsappPrepareMessageInputSchema,
+  whatsappPrepareMessageOutputSchema,
 } from "@social-pilot/core";
 
 export const TOOL_CONTRACTS = {
@@ -39,6 +41,10 @@ export const TOOL_CONTRACTS = {
   whatsapp_draft_message: {
     input: whatsappDraftMessageInputSchema,
     output: whatsappDraftMessageOutputSchema,
+  },
+  whatsapp_prepare_message: {
+    input: whatsappPrepareMessageInputSchema,
+    output: whatsappPrepareMessageOutputSchema,
   },
   linkedin_draft_message_reply: {
     input: linkedinDraftMessageReplyInputSchema,

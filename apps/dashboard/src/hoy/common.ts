@@ -1,4 +1,4 @@
-import type { Action, Draft } from "../api";
+import type { Action, Draft, WhatsAppDraft } from "../api";
 
 export const UNDO_MS = 5000;
 export const PREVIEW_CHARS = 210; // LinkedIn corta el texto en "…ver más" cerca de aquí.
@@ -14,6 +14,7 @@ export type Item =
   | { key: string; kind: "post"; at: string; action: Action }
   | { key: string; kind: "connector"; at: string; action: Action }
   | { key: string; kind: "reply"; at: string; draft: Extract<Draft, { kind: "message_reply" }> }
+  | { key: string; kind: "whatsapp"; at: string; draft: WhatsAppDraft }
   | { key: string; kind: "profile"; at: string; draft: Extract<Draft, { kind: "profile_update" }> };
 
 export function greeting(): string {

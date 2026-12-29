@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUp, Camera, CircleAlert, CircleCheck, LoaderCircle, MessageSquarePlus, Mic, MicOff, Send, ShieldQuestion, Square, Trash2, X } from "lucide-react";
+import { ArrowUp, Camera, CircleAlert, CircleCheck, ExternalLink, LoaderCircle, MessageSquarePlus, Mic, MicOff, Send, ShieldQuestion, Square, Trash2, X } from "lucide-react";
 
-import { api, ApiError, type Action, type ChatMessageView, type ChatRequest, type ChatToolView, type ConversationSummary } from "./api";
+import { api, ApiError, type Action, type ChatMessageView, type ChatRequest, type ChatToolView, type ConversationSummary, type WhatsAppDraft } from "./api";
 import { snapPhoto, type Photo } from "./camera/camera";
 import { setGreetingByVoice } from "./camera/faces";
 import { PhotoCapture } from "./camera/PhotoCapture";
@@ -9,6 +9,7 @@ import { applyChatEvent, applyVoiceMessage, EMPTY_CHAT, fromConversation, startT
 import { deliveryLabel } from "./networks";
 import { ErrorNote, Pill, useLoad, type ToastFn } from "./ui";
 import { VoiceClient, type VoiceStatus } from "./voice";
+import { whatsappLink, whatsappRecipient } from "./whatsapp";
 
 const VOICE_LABEL: Record<VoiceStatus, string> = {
   off: "",
@@ -61,6 +62,8 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
 
   const list = useLoad(api.chat.list, 15000);
   const actions = useLoad(api.actions, 10000);
+  const drafts = useLoad(() => api.drafts("whatsapp_link"), 10000);
+  const draftsById = useMemo(() => new Map((drafts.data ?? []).flatMap((d) => (d.kind === "whatsapp_link" ? [[d.id, d] as const] : []))), [drafts.data]);
   const actionsById = useMemo(() => new Map((actions.data ?? []).map((a) => [a.id, a])), [actions.data]);
 
   const loadConversation = useCallback(async (id: string) => {
@@ -140,9 +143,10 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
       }
       void list.reload();
       void actions.reload();
+      void drafts.reload();
       onChanged();
     },
-    [busy, list, actions, onChanged],
+    [busy, list, actions, drafts, onChanged],
   );
 
   /** Vuelve al historial guardado (con los borradores y sus ids) después de un turno de voz. */
@@ -154,9 +158,10 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
       }
       void list.reload();
       void actions.reload();
+      void drafts.reload();
       onChanged();
     },
-    [list, actions, onChanged],
+    [list, actions, drafts, onChanged],
   );
 
   const conversationRef = useRef<string | null>(null);
@@ -305,9 +310,9 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
             </div>
           )}
           {state.messages.map((m, i) => (
-            <Message key={i} message={m} actions={actionsById} toast={toast} onChanged={() => { void actions.reload(); onChanged(); }} />
+            <Message key={i} message={m} actions={actionsById} drafts={draftsById} toast={toast} onChanged={() => { void actions.reload(); void drafts.reload(); onChanged(); }} />
           ))}
-          {state.draft && <Message message={state.draft} actions={actionsById} toast={toast} writing onChanged={() => void actions.reload()} />}
+          {state.draft && <Message message={state.draft} actions={actionsById} drafts={draftsById} toast={toast} writing onChanged={() => void actions.reload()} />}
 
           {state.pending && !busy && voice !== "thinking" && voice !== "speaking" && (
             <div className="chat-confirm" role="group" aria-label="El asistente pide tu permiso">
@@ -428,12 +433,14 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
 function Message({
   message,
   actions,
+  drafts,
   toast,
   onChanged,
   writing = false,
 }: {
   message: ChatMessageView;
   actions: Map<string, Action>;
+  drafts: Map<string, WhatsAppDraft>;
   toast: ToastFn;
   onChanged: () => void;
   writing?: boolean;
@@ -463,6 +470,11 @@ function Message({
         ?.filter((t) => t.actionId)
         .map((t) => (
           <ActionCard key={t.id} action={actions.get(t.actionId as string)} toast={toast} onChanged={onChanged} />
+        ))}
+      {message.tools
+        ?.filter((t) => t.draftId)
+        .map((t) => (
+          <WhatsAppCard key={t.id} draft={drafts.get(t.draftId as string)} toast={toast} onChanged={onChanged} />
         ))}
       {message.content && <p>{message.content}</p>}
       {writing && !message.content && (
@@ -553,6 +565,44 @@ function ActionCard({ action, toast, onChanged }: { action: Action | undefined; 
           Ya está aprobada. Puedes publicarla o programarla desde <a className="link" href="#/hoy">Hoy</a>.
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/** Mensaje de WhatsApp listo: el botón abre el chat con el texto y lo envía la persona. */
+export function WhatsAppCard({ draft, toast, onChanged }: { draft: WhatsAppDraft | undefined; toast: ToastFn; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  if (!draft) return null;
+  const recipient = whatsappRecipient(draft);
+  const markSent = async () => {
+    setBusy(true);
+    try {
+      await api.setDraftDone(draft, true);
+      onChanged();
+    } catch (e) {
+      toast((e as Error).message, { tone: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="chat-action">
+      <div className="panel-h">
+        <b>{recipient ? `WhatsApp para ${recipient}` : "Mensaje de WhatsApp"}</b>
+        <Pill tone={draft.doneAt ? "ok" : "warn"}>{draft.doneAt ? "Marcado como enviado" : "Falta que lo envíes"}</Pill>
+      </div>
+      {draft.contactName && draft.to && <small className="muted num">+{draft.to}</small>}
+      <p className="post-text">{draft.draft}</p>
+      {!draft.doneAt && (
+        <div className="row">
+          <a className="btn primary sm" href={whatsappLink(draft)} target="_blank" rel="noreferrer">
+            <ExternalLink size={14} /> Abrir en WhatsApp
+          </a>
+          <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void markSent()}>
+            Marcar como enviado
+          </button>
+        </div>
+      )}
     </div>
   );
 }

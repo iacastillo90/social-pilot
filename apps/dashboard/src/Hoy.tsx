@@ -4,7 +4,7 @@ import { api, getName, type Action, type AppConfig, type Draft, type SocialNetwo
 import { NETWORK_LABEL, networkOf } from "./networks";
 import { Empty, ErrorNote, Loading, formatWhen, useLoad, type ToastFn } from "./ui";
 import { ConnectorItem } from "./hoy/ConnectorItem";
-import { ProfileItem, ReplyItem } from "./hoy/DraftItems";
+import { ProfileItem, ReplyItem, WhatsAppItem } from "./hoy/DraftItems";
 import { GUIDE_KEY, Guide, guideSteps, readGuideHidden } from "./hoy/Guide";
 import { NewDraft } from "./hoy/NewDraft";
 import { PostItem } from "./hoy/PostItem";
@@ -58,6 +58,7 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
     for (const d of drafts.data ?? []) {
       if (d.doneAt) continue;
       if (d.kind === "message_reply") list.push({ key: `d:${d.id}`, kind: "reply", at: d.createdAt, draft: d });
+      else if (d.kind === "whatsapp_link") list.push({ key: `d:${d.id}`, kind: "whatsapp", at: d.createdAt, draft: d });
       else list.push({ key: `d:${d.id}`, kind: "profile", at: d.createdAt, draft: d });
     }
     // Lo que vence antes va primero; después, lo más antiguo.
@@ -74,7 +75,7 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
     todo: items.length,
     posts: items.filter((i) => i.kind === "post").length,
     connectors: items.filter((i) => i.kind === "connector").length,
-    replies: items.filter((i) => i.kind === "reply").length,
+    replies: items.filter((i) => i.kind === "reply" || i.kind === "whatsapp").length,
     profile: items.filter((i) => i.kind === "profile").length,
   };
   // Redes presentes en la bandeja, en el orden de siempre, para filtrar por red.
@@ -83,7 +84,7 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
     .filter((x) => x.count > 0);
   const shown = items.filter(
     (i) =>
-      (filter === "todo" || (filter === "posts" && i.kind === "post") || (filter === "connectors" && i.kind === "connector") || (filter === "replies" && i.kind === "reply") || (filter === "profile" && i.kind === "profile")) &&
+      (filter === "todo" || (filter === "posts" && i.kind === "post") || (filter === "connectors" && i.kind === "connector") || (filter === "replies" && (i.kind === "reply" || i.kind === "whatsapp")) || (filter === "profile" && i.kind === "profile")) &&
       (network === "todas" || (i.kind === "post" && networkOf(i.action) === network)),
   );
 
@@ -237,7 +238,7 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
               ["todo", "Todo"],
               ["posts", "Publicaciones"],
               ["connectors", "Conectores"],
-              ["replies", "Respuestas"],
+              ["replies", "Mensajes"],
               ["profile", "Perfil"],
             ] as [Filter, string][]
           ).map(([k, label]) =>
@@ -295,6 +296,8 @@ export function HoyView({ config, onChanged, toast }: { config: AppConfig | null
             <ConnectorItem key={i.key} action={i.action} onDecide={decide(i.action)} />
           ) : i.kind === "reply" ? (
             <ReplyItem key={i.key} draft={i.draft} onDone={finish(i.draft, "Marcada como enviada.")} toast={toast} />
+          ) : i.kind === "whatsapp" ? (
+            <WhatsAppItem key={i.key} draft={i.draft} onDone={finish(i.draft, "Marcado como enviado.")} toast={toast} />
           ) : (
             <ProfileItem key={i.key} draft={i.draft} onDone={finish(i.draft, "Marcado como aplicado.")} toast={toast} />
           ),

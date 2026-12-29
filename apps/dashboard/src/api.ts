@@ -150,7 +150,18 @@ export type Draft =
       currentText?: string;
       draft: string;
       doneAt?: string;
+    }
+  | {
+      id: string;
+      kind: "whatsapp_link";
+      createdAt: string;
+      to?: string;
+      contactName?: string;
+      draft: string;
+      doneAt?: string;
     };
+
+export type WhatsAppDraft = Extract<Draft, { kind: "whatsapp_link" }>;
 
 export type AppConfig = {
   timezone: string;
@@ -653,6 +664,8 @@ export type ChatToolView = {
   status: "ok" | "error" | "confirmation" | "running";
   /** Acción pendiente en la cola de aprobación que creó la herramienta. */
   actionId?: string;
+  /** Mensaje de WhatsApp listo para que la persona lo envíe. */
+  draftId?: string;
 };
 export type ChatMessageView = { role: "user" | "assistant"; content: string; /** Llevaba una foto, que no se guardó. */ photo?: true; tools?: ChatToolView[] };
 export type PendingConfirmation = { tool: string; args: Record<string, unknown>; requestedAt: string };

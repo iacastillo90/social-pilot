@@ -80,6 +80,7 @@ export interface ToolHandlers {
   linkedin_draft_post: (args: unknown) => Promise<ToolResult>;
   social_draft_post: (args: unknown) => Promise<ToolResult>;
   whatsapp_draft_message: (args: unknown) => Promise<ToolResult>;
+  whatsapp_prepare_message: (args: unknown) => Promise<ToolResult>;
   linkedin_draft_message_reply: (args: unknown) => Promise<ToolResult>;
   linkedin_draft_profile_update: (args: unknown) => Promise<ToolResult>;
   linkedin_list_pending_actions: (args: unknown) => Promise<ToolResult>;
@@ -103,7 +104,7 @@ export function createToolHandlers(deps: ServerDependencies): ToolHandlers {
     approvalsStore: deps.approvalsStore,
     auditLog: deps.auditLog,
     quotaStore,
-    draftLog: deps.draftLog,
+    draftLog: deps.draftLog ?? createDraftLog(),
     publisher: deps.adapter,
     resolvePublisher: deps.resolvePublisher,
     resolveNetworkPublisher: deps.resolveNetworkPublisher,
@@ -173,6 +174,19 @@ export function createToolHandlers(deps: ServerDependencies): ToolHandlers {
       });
     },
 
+    whatsapp_prepare_message: async (args) => {
+      const validated = TOOL_CONTRACTS.whatsapp_prepare_message.input.parse(args);
+      const draft = await service.prepareWhatsAppLink(validated);
+      return ok({
+        draftId: draft.id,
+        ...(draft.to ? { to: draft.to } : {}),
+        ...(draft.contactName ? { contactName: draft.contactName } : {}),
+        preview: draft.draft,
+        status: "ready" as const,
+        note: `Not sent. The human opens it with the "Abrir en WhatsApp" button (in the chat or in Hoy) and presses send.${draft.to ? "" : " Without a number, WhatsApp asks who to send it to."}`,
+      });
+    },
+
     linkedin_draft_message_reply: async (args) => {
       const validated = TOOL_CONTRACTS.linkedin_draft_message_reply.input.parse(args);
       return ok(await service.draftMessageReply(validated));
@@ -226,7 +240,9 @@ const TOOL_DESCRIPTIONS: Record<keyof ToolHandlers, string> = {
   social_draft_post:
     "Draft a post for linkedin, facebook, instagram, tiktok, telegram (the person's channel) or bluesky (creates a pending action; a human must approve it). Instagram needs imageMediaId; TikTok needs videoMediaId and takes no image; Telegram takes up to 4096 characters, or 1024 with an image; Bluesky takes up to 300 characters. Media ids come from the dashboard materials.",
   whatsapp_draft_message:
-    "Draft a WhatsApp message to a phone number in international format, e.g. 56912345678 (creates a pending action; a human must approve it before it is sent)",
+    "Draft a WhatsApp message from the user's WhatsApp Business account (official Cloud API) to a phone number in international format, e.g. 56912345678 (creates a pending action; a human must approve it before it is sent). Only when the user asks for the business account; for their own WhatsApp use whatsapp_prepare_message.",
+  whatsapp_prepare_message:
+    "Leave a message ready in the user's own WhatsApp (e.g. 'escríbele a Juan que llego tarde'). Nothing is sent: a button opens the chat with the text and the user presses send. Look up the number with memory_search first; if it is not there, omit `to` (WhatsApp asks for the contact) and never guess it. When the user gives you a contact's number, save it with memory_save.",
   linkedin_draft_message_reply:
     "Draft a message reply (returns draft text for the human to apply). Pass receivedMessage and contactName when known so the human sees the context.",
   linkedin_draft_profile_update:
@@ -247,6 +263,7 @@ export const TOOL_ANNOTATIONS: Record<keyof ToolHandlers, { readOnlyHint: boolea
   linkedin_draft_post: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   social_draft_post: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   whatsapp_draft_message: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  whatsapp_prepare_message: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   linkedin_draft_message_reply: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   linkedin_draft_profile_update: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   // Publica en la red lo que un humano ya aprobó.

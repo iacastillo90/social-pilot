@@ -1,6 +1,7 @@
 import { Check, Copy, ExternalLink } from "lucide-react";
-import type { Draft } from "../api";
+import type { Draft, WhatsAppDraft } from "../api";
 import { Pill, type ToastFn } from "../ui";
+import { whatsappLink, whatsappRecipient } from "../whatsapp";
 import { SECTION_LABEL, TONE_LABEL } from "./common";
 
 /* ================= respuestas y perfil ================= */
@@ -44,6 +45,33 @@ export function ReplyItem({ draft, onDone, toast }: { draft: Extract<Draft, { ki
         <button className="btn primary" onClick={onDone}>
           <Check size={15} /> Marcar como enviada
         </button>
+      </footer>
+    </article>
+  );
+}
+
+/** Mensaje para el WhatsApp de la persona: se abre con el texto puesto y lo envía ella. */
+export function WhatsAppItem({ draft, onDone, toast }: { draft: WhatsAppDraft; onDone: () => void; toast: ToastFn }) {
+  const recipient = whatsappRecipient(draft);
+  return (
+    <article className="inbox-card s-reply" aria-label="Mensaje de WhatsApp">
+      <header className="ic-h">
+        <Pill tone="info">{recipient ? `WhatsApp para ${recipient}` : "WhatsApp"}</Pill>
+        {draft.contactName && draft.to && <small className="muted num">+{draft.to}</small>}
+      </header>
+      <div className="bubble me" aria-label="Mensaje">{draft.draft}</div>
+      <p className="ic-note">
+        {draft.to ? "Se abre el chat con el texto puesto y tú presionas enviar." : "No tengo el número: WhatsApp te preguntará a quién enviarlo."}
+      </p>
+      <footer className="ic-a">
+        <CopyButton text={draft.draft} toast={toast} />
+        <span className="grow" />
+        <button className="btn ghost" onClick={onDone}>
+          <Check size={15} /> Marcar como enviado
+        </button>
+        <a className="btn primary" href={whatsappLink(draft)} target="_blank" rel="noreferrer">
+          <ExternalLink size={15} /> Abrir en WhatsApp
+        </a>
       </footer>
     </article>
   );

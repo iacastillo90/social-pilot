@@ -49,7 +49,7 @@ const editSchema = z
   .strict();
 
 const statusSchema = z.enum(PENDING_ACTION_STATUSES).optional();
-const draftKindSchema = z.enum(["message_reply", "profile_update"]).optional();
+const draftKindSchema = z.enum(["message_reply", "profile_update", "whatsapp_link"]).optional();
 
 /** Hasta cuándo se puede programar una publicación aprobada. */
 const MAX_SCHEDULE_MS = 30 * 864e5;

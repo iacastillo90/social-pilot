@@ -41,6 +41,8 @@ export type ChatToolView = {
   status: "ok" | "error" | "confirmation" | "running";
   /** Acción de la cola de aprobación que creó la herramienta, si creó una. */
   actionId?: string;
+  /** Mensaje de WhatsApp que dejó listo la herramienta. */
+  draftId?: string;
 };
 
 export type ChatMessageView = {
@@ -85,6 +87,8 @@ export function presentConversation(record: ConversationRecord): ConversationVie
         tool.status = toolStatus(message.content);
         const actionId = actionIdOf(message.content);
         if (actionId) tool.actionId = actionId;
+        const draftId = readyDraftId(message.content);
+        if (draftId) tool.draftId = draftId;
       }
     }
   }
@@ -113,6 +117,17 @@ export function actionIdOf(content: string): string | undefined {
     }
   } catch {
     // Texto plano: no creó ninguna acción.
+  }
+  return undefined;
+}
+
+/** Id del borrador que quedó listo para que la persona lo envíe a mano. */
+function readyDraftId(content: string): string | undefined {
+  try {
+    const parsed = JSON.parse(content) as { draftId?: unknown; status?: unknown } | null;
+    if (typeof parsed?.draftId === "string" && parsed.status === "ready") return parsed.draftId;
+  } catch {
+    // Texto plano: no dejó ningún borrador.
   }
   return undefined;
 }

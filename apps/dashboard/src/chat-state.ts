@@ -33,6 +33,17 @@ export function actionIdOf(result: string): string | undefined {
   return undefined;
 }
 
+/** Id del mensaje de WhatsApp que quedó listo para enviar a mano. */
+export function readyDraftId(result: string): string | undefined {
+  try {
+    const parsed = JSON.parse(result) as { draftId?: unknown; status?: unknown } | null;
+    if (typeof parsed?.draftId === "string" && parsed.status === "ready") return parsed.draftId;
+  } catch {
+    // Texto plano: no hay borrador.
+  }
+  return undefined;
+}
+
 function updateTool(state: ChatState, id: string, patch: Partial<ChatToolView>): ChatState {
   if (!state.draft) return state;
   const tools = (state.draft.tools ?? []).map((tool) => (tool.id === id ? { ...tool, ...patch } : tool));
@@ -59,7 +70,8 @@ export function applyChatEvent(state: ChatState, event: ChatEvent, now = new Dat
     }
     case "tool_result": {
       const actionId = actionIdOf(event.result);
-      return updateTool(state, event.id, { status: "ok", ...(actionId ? { actionId } : {}) });
+      const draftId = readyDraftId(event.result);
+      return updateTool(state, event.id, { status: "ok", ...(actionId ? { actionId } : {}), ...(draftId ? { draftId } : {}) });
     }
     case "tool_error":
       return updateTool(state, event.id, { status: "error" });
@@ -118,6 +130,7 @@ const TOOL_LABELS: Record<string, string> = {
   linkedin_draft_post: "Preparé un borrador de publicación",
   social_draft_post: "Preparé un borrador de publicación",
   whatsapp_draft_message: "Preparé un mensaje de WhatsApp",
+  whatsapp_prepare_message: "Dejé listo un mensaje de WhatsApp",
   linkedin_draft_message_reply: "Preparé una respuesta",
   linkedin_draft_profile_update: "Preparé un cambio de perfil",
   linkedin_list_pending_actions: "Revisé lo pendiente",

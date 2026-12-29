@@ -1,6 +1,6 @@
 import { EXECUTING_TIMEOUT_MS, runsOnApproval, type ApprovalsStore, type DecisionOptions, type EditOptions, type PendingAction } from "../approvals/index.js";
 import type { AuditLog, AuditOutcome } from "../audit/index.js";
-import type { DraftLog, MessageReplyDraft, ProfileUpdateDraft } from "../drafts/index.js";
+import type { DraftLog, MessageReplyDraft, ProfileUpdateDraft, WhatsAppLinkDraft } from "../drafts/index.js";
 import type { QuotaStore } from "../quota/index.js";
 import { ActionNotFoundError, ActionStateError, NotSentError, PublishError, UncertainResultError, ValidationError } from "../errors.js";
 import { summarizeConnectorCall, type ConnectorCallPayload } from "../connectors/index.js";
@@ -336,6 +336,17 @@ export class ActionService {
     const action = await this.deps.approvalsStore.create({ type: "connector_call", payload });
     await this.audit(action, "pending", `${EMAIL_CONNECTOR}/${EMAIL_SEND_TOOL}`);
     return action;
+  }
+
+  /** Mensaje para el WhatsApp personal: queda en la bandeja y lo envía la persona. No gasta cupo. */
+  async prepareWhatsAppLink(input: { to?: string | undefined; contactName?: string | undefined; text: string }): Promise<WhatsAppLinkDraft> {
+    if (!this.deps.draftLog) throw new Error("No draft log configured");
+    return (await this.deps.draftLog.record({
+      kind: "whatsapp_link",
+      ...(input.to ? { to: normalizePhone(input.to) } : {}),
+      ...(input.contactName ? { contactName: input.contactName } : {}),
+      draft: input.text,
+    })) as WhatsAppLinkDraft;
   }
 
   private async consumeDraftQuota(type: "message_reply" | "profile_update"): Promise<void> {

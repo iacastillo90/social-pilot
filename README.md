@@ -226,6 +226,7 @@ corepack pnpm run approve reject <actionId>
 | `linkedin_draft_post` | Crea borrador de publicación (no publica) |
 | `social_draft_post` | Borrador para LinkedIn, Facebook, Instagram, TikTok, Bluesky o un canal de Telegram (no publica) |
 | `whatsapp_draft_message` | Borrador de mensaje de WhatsApp (no envía) |
+| `whatsapp_prepare_message` | Deja listo un mensaje para tu WhatsApp personal: un botón abre el chat y tú lo envías |
 | `linkedin_draft_message_reply` | Borrador de respuesta a mensaje |
 | `linkedin_draft_profile_update` | Borrador de actualización de perfil |
 | `linkedin_list_pending_actions` | Lista acciones pendientes con su red |
