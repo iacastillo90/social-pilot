@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ErrorNote, Loading, PageHeader, ThemeToggle, useTheme } from "./ui";
 import { ActivityPanel, LimitsPanel } from "./views";
 import { getName, setName, settingsApi, type Settings } from "./api";
+import { CameraTab } from "./settings/Camera";
 import { ConnectionsTab, LlmSection } from "./settings/Connections";
 import { ConnectorsTab } from "./settings/Connectors";
 import { DevicesTab } from "./settings/Devices";
@@ -49,6 +50,7 @@ const TABS = [
   ["habilidades", "Habilidades"],
   ["conectores", "Conectores"],
   ["dispositivos", "Dispositivos"],
+  ["camara", "Cámara"],
   ["telegram", "Telegram"],
   ["general", "General"],
   ["actividad", "Actividad"],
@@ -96,6 +98,7 @@ export function SettingsView({ tab, toast, onSaved }: { tab: string; toast: (t: 
       {current === "habilidades" && <SkillsTab toast={toast} />}
       {current === "conectores" && <ConnectorsTab toast={toast} />}
       {current === "dispositivos" && <DevicesTab toast={toast} />}
+      {current === "camara" && <CameraTab toast={toast} />}
       {current === "telegram" && <TelegramTab toast={toast} />}
       {current === "general" && <GeneralTab toast={toast} />}
       {current === "actividad" && <ActivityPanel />}

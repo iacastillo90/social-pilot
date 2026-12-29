@@ -66,7 +66,8 @@ function level(args: Record<string, unknown>): number {
  */
 export function createDeviceTools(capabilities: readonly DeviceCapability[], command: DeviceCommander): ToolProvider | undefined {
   const available = TOOLS.filter((t) => !t.needs || capabilities.includes(t.needs));
-  if (capabilities.length === 0 || available.length === 0) return undefined;
+  // La cámara no da herramientas: solo la usa lo que dijo la persona (ver camera-intents.ts), nunca el modelo.
+  if (!capabilities.some((c) => c !== 'camera') || available.length === 0) return undefined;
   const byName = new Map(available.map((t) => [t.tool.name, t]));
   return {
     listTools: async () => available.map((t) => t.tool),

@@ -165,6 +165,12 @@ No va en el repo ni, por defecto, en la imagen `voice`: el paquete entra solo si
 2020 Andrea Giammarchi. htmlparser2 12.0.0, MIT, Copyright (c) 2010-2022 Felix Böhm. Se usan como dependencias de
 `@social-pilot/core`.
 
+## Reconocimiento de caras en el panel
+
+`@vladmandic/face-api` 1.7.15 y sus modelos (detector, puntos de la cara y rasgos) van dentro del panel compilado.
+Licencia MIT, Copyright (c) Vladimir Mandic; mismo texto común de arriba. Es una continuación de face-api.js, de donde
+vienen los pesos, e incluye TensorFlow.js (Apache-2.0, Copyright Google LLC).
+
 ## Calendarios por CalDAV
 
 tsdav 2.5.3, licencia MIT, Copyright (c) 2021 natelindev. Se usa como dependencia de `@social-pilot/adapters`; sus

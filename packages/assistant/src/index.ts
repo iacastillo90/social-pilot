@@ -1,5 +1,6 @@
 export * from "./llm/index.js";
 export * from "./conversation.js";
+export * from "./photo.js";
 export * from "./policy.js";
 export * from "./prompt.js";
 export * from "./store.js";

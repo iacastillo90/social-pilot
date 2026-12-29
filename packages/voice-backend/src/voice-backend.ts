@@ -4,6 +4,7 @@ import {
   ConversationRepository,
   createLlmClient,
   createMCPClient,
+  type ChatImage,
   type LlmClient,
   type SkillSource,
   type ToolProvider,
@@ -47,6 +48,8 @@ export type RespondOptions = {
   confirmation?: 'approve' | 'reject' | undefined;
   /** Herramientas del equipo conectado (volumen, brillo, estado), solo en este turno. */
   tools?: ToolProvider | undefined;
+  /** La foto que la persona pidió sacar en esta frase. No se guarda. */
+  images?: readonly ChatImage[] | undefined;
 };
 
 /** Herramientas del asistente: el cliente MCP real o un doble en las pruebas. */
@@ -201,6 +204,7 @@ export class VoiceBackend {
       conversationId: options.conversationId,
       createIfMissing: true,
       ...(options.confirmation ? { confirmation: options.confirmation } : {}),
+      ...(options.images ? { images: options.images } : {}),
       signal: options.signal,
       stream: Boolean(options.onText),
       onEvent: (event) => this.forward(event, options),

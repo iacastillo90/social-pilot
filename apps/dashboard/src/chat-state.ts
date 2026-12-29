@@ -17,8 +17,8 @@ export function fromConversation(view: ConversationView): ChatState {
 }
 
 /** Empieza un turno: el mensaje del usuario se ve al instante y se abre la respuesta. */
-export function startTurn(state: ChatState, text: string): ChatState {
-  const messages = text ? [...state.messages, { role: "user" as const, content: text }] : state.messages;
+export function startTurn(state: ChatState, text: string, photo = false): ChatState {
+  const messages = text ? [...state.messages, { role: "user" as const, content: text, ...(photo ? { photo: true as const } : {}) }] : state.messages;
   return { ...state, messages, draft: { role: "assistant", content: "", tools: [] }, error: null };
 }
 

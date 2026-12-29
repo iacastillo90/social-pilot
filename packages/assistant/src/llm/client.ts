@@ -14,6 +14,10 @@ import {
   type LlmResponse,
 } from "./types.js";
 
+/** Códigos con que un proveedor rechaza el contenido del pedido (no la clave ni el cupo). */
+const IMAGE_REJECTED = new Set([400, 404, 413, 415, 422]);
+const NO_VISION_HINT = "Puede que el modelo elegido no acepte fotos: prueba con uno que las acepte en Ajustes > Asistente.";
+
 export type LlmClientDeps = {
   credentials: CredentialsStore;
   fetchFn?: typeof fetch;
@@ -61,7 +65,10 @@ export function createLlmClient(deps: LlmClientDeps): LlmClient {
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       const detail = providerErrorMessage(data);
-      throw new LlmError(502, `El asistente respondió ${res.status}${detail ? `: ${detail}` : ""}.`);
+      // Un modelo que solo entiende texto rechaza la foto con un 4xx y un mensaje poco claro.
+      const hasImage = request.messages.some((message) => message.role === "user" && message.images?.length);
+      const hint = hasImage && IMAGE_REJECTED.has(res.status) ? ` ${NO_VISION_HINT}` : "";
+      throw new LlmError(502, `El asistente respondió ${res.status}${detail ? `: ${detail}` : ""}.${hint}`);
     }
     return res;
   }

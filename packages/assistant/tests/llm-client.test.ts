@@ -57,6 +57,28 @@ describe("protocol translation", () => {
     ]);
   });
 
+  it("sends photos in the format of each protocol", () => {
+    const messages: ChatMessage[] = [{ role: "user", content: "¿Qué es?", photo: true, images: [{ mime: "image/jpeg", data: "/9j/AAAA" }] }];
+    expect(toOpenAiMessages(messages)).toEqual([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "¿Qué es?" },
+          { type: "image_url", image_url: { url: "data:image/jpeg;base64,/9j/AAAA" } },
+        ],
+      },
+    ]);
+    expect(toAnthropicMessages(messages)).toEqual([
+      {
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "/9j/AAAA" } },
+          { type: "text", text: "¿Qué es?" },
+        ],
+      },
+    ]);
+  });
+
   it("groups consecutive tool results into one user message for Anthropic", () => {
     expect(toAnthropicMessages(history)).toEqual([
       { role: "user", content: "¿cuántos pendientes?" },
@@ -219,6 +241,10 @@ describe("createLlmClient", () => {
     const failing = client(() => Response.json({ error: { message: "bad model" } }, { status: 404 }));
     await expect(failing.chat({ messages: history })).rejects.toThrow(/404: bad model/);
     await expect(failing.chat({ messages: history })).rejects.not.toThrow(/sk-secret/);
+    await expect(failing.chat({ messages: history })).rejects.not.toThrow(/fotos/);
+    // Con una foto, un rechazo así suele ser un modelo que solo lee texto: se dice qué cambiar.
+    const withPhoto: ChatMessage[] = [{ role: "user", content: "¿Qué es?", photo: true, images: [{ mime: "image/jpeg", data: "/9j/AAAA" }] }];
+    await expect(failing.chat({ messages: withPhoto })).rejects.toThrow(/no acepte fotos/);
 
     const controller = new AbortController();
     controller.abort(new Error("barge-in"));

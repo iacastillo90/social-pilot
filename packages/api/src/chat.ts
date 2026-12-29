@@ -3,6 +3,7 @@ import type http from "node:http";
 import {
   Assistant,
   ConversationNotFoundError,
+  isJpegBase64,
   isValidConversationId,
   type ChatMessage,
   type ConversationRecord,
@@ -12,6 +13,13 @@ import {
 import { z } from "zod";
 
 export const MAX_CHAT_MESSAGE_CHARS = 8_000;
+/** Tope de la foto ya decodificada. El dashboard la achica antes de mandarla y queda muy por debajo. */
+export const MAX_CHAT_PHOTO_BYTES = 1024 * 1024;
+/** La foto en base64 (4/3 del tamaño) más el mensaje, con margen para lo que JSON escapa. */
+export const MAX_CHAT_BODY_BYTES = Math.ceil((MAX_CHAT_PHOTO_BYTES * 4) / 3) + 64 * 1024;
+
+const photoSchema = z.string().refine((data) => isJpegBase64(data, MAX_CHAT_PHOTO_BYTES), "photo must be a base64 JPEG of at most 1 MB");
+
 /** Comentario SSE para que ningún proxy corte una respuesta larga (herramientas lentas). */
 const KEEPALIVE_MS = 15_000;
 
@@ -20,8 +28,10 @@ export const chatRequestSchema = z
     message: z.string().max(MAX_CHAT_MESSAGE_CHARS).default(""),
     conversationId: z.string().refine(isValidConversationId, "Invalid conversationId").optional(),
     confirmation: z.enum(["approve", "reject"]).optional(),
+    photo: photoSchema.optional(),
   })
-  .refine((body) => body.message.trim() !== "" || body.confirmation !== undefined, "message is required");
+  .refine((body) => body.message.trim() !== "" || body.confirmation !== undefined, "message is required")
+  .refine((body) => !(body.photo && body.confirmation), "photo cannot go with a confirmation");
 
 export type ChatRequestBody = z.infer<typeof chatRequestSchema>;
 
@@ -38,6 +48,8 @@ export type ChatToolView = {
 export type ChatMessageView = {
   role: "user" | "assistant";
   content: string;
+  /** El mensaje llevaba una foto, que no se guardó. */
+  photo?: true;
   tools?: ChatToolView[];
 };
 
@@ -62,7 +74,7 @@ export function presentConversation(record: ConversationRecord): ConversationVie
 
   for (const message of record.messages as ChatMessage[]) {
     if (message.role === "user") {
-      messages.push({ role: "user", content: message.content });
+      messages.push({ role: "user", content: message.content, ...(message.photo ? { photo: true as const } : {}) });
     } else if (message.role === "assistant") {
       for (const call of message.toolCalls ?? []) tools.push({ id: call.id, name: call.name, status: "running" });
       if (message.content || !message.toolCalls?.length) {
@@ -175,6 +187,7 @@ export async function streamChatTurn(
     const result = await assistant.respond({
       channel: "chat",
       text: body.message,
+      ...(body.photo ? { images: [{ mime: "image/jpeg" as const, data: body.photo }] } : {}),
       conversationId,
       createIfMissing: !body.conversationId,
       confirmation: body.confirmation,

@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUp, CircleAlert, CircleCheck, ExternalLink, LoaderCircle, MessageSquarePlus, Mic, MicOff, Send, ShieldQuestion, Square, Trash2 } from "lucide-react";
+import { ArrowUp, Camera, CircleAlert, CircleCheck, ExternalLink, LoaderCircle, MessageSquarePlus, Mic, MicOff, Send, ShieldQuestion, Square, Trash2, X } from "lucide-react";
 
 import { api, ApiError, type Action, type ChatMessageView, type ChatRequest, type ChatToolView, type ConversationSummary, type WhatsAppDraft } from "./api";
+import { snapPhoto, type Photo } from "./camera/camera";
+import { setGreetingByVoice } from "./camera/faces";
+import { PhotoCapture } from "./camera/PhotoCapture";
 import { applyChatEvent, applyVoiceMessage, EMPTY_CHAT, fromConversation, startTurn, toolLabel, type ChatState } from "./chat-state";
 import { deliveryLabel } from "./networks";
 import { ErrorNote, Pill, useLoad, type ToastFn } from "./ui";
@@ -22,6 +25,12 @@ const SUGGESTIONS = [
   "Escribe un post sobre lo que aprendí esta semana",
   "¿Qué tengo pendiente de aprobar?",
 ];
+
+/** Lo que se puede pedir hablando con la cámara. */
+const VOICE_CAMERA_TIP = 'Prueba a decir: “mira esto, ¿qué es?”, “activa el saludo” o “apaga la cámara”.';
+
+/** Pregunta que se manda si la persona saca una foto y no escribe nada. */
+const PHOTO_QUESTION = "¿Qué es esto?";
 
 function go(id: string | null): void {
   window.location.hash = id ? `#/asistente/${id}` : "#/asistente";
@@ -46,6 +55,11 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
   const voiceTurnRef = useRef(false);
   const [voice, setVoice] = useState<VoiceStatus>("off");
 
+  const [shooting, setShooting] = useState(false);
+  const [photo, setPhoto] = useState<Photo | null>(null);
+  /** Foto pedida hablando: "taking" mientras la cámara está abierta y después lo que vio el asistente. */
+  const [voicePhoto, setVoicePhoto] = useState<Photo | "taking" | null>(null);
+
   const list = useLoad(api.chat.list, 15000);
   const actions = useLoad(api.actions, 10000);
   const drafts = useLoad(() => api.drafts("whatsapp_link"), 10000);
@@ -69,6 +83,8 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
     if (sub && sub === ownIdRef.current) return;
     abortRef.current?.abort();
     voiceRef.current?.stop();
+    setShooting(false);
+    setPhoto(null);
     if (sub) void loadConversation(sub);
     else setState(EMPTY_CHAT);
   }, [sub, loadConversation]);
@@ -86,12 +102,12 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
   }, [state.messages.length, state.draft?.content, state.draft?.tools?.length, state.pending]);
 
   const send = useCallback(
-    async (body: ChatRequest) => {
+    async (body: ChatRequest, sent: Photo | null = null) => {
       if (busy) return;
       const controller = new AbortController();
       abortRef.current = controller;
       setBusy(true);
-      setState((s) => startTurn(s, body.message ?? ""));
+      setState((s) => startTurn(s, body.message ?? "", Boolean(body.photo)));
       let id = body.conversationId ?? null;
       let failed = false;
       try {
@@ -118,6 +134,7 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
       // Un turno fallido o cortado no se guarda: se recupera lo escrito y se vuelve al historial real.
       if (failed || controller.signal.aborted) {
         if (body.message) setInput(body.message);
+        if (sent) setPhoto(sent);
       }
       if (id) {
         const saved = await api.chat.get(id).catch(() => null);
@@ -159,7 +176,10 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
           ownIdRef.current = msg.id;
           go(msg.id);
         }
-        if (msg.type === "state" && msg.state === "thinking") voiceTurnRef.current = true;
+        if (msg.type === "state" && msg.state === "thinking") {
+          voiceTurnRef.current = true;
+          setVoicePhoto(null);
+        }
         setState((s) => applyVoiceMessage(s, msg));
         if (msg.type === "state" && (msg.state === "listening" || msg.state === "idle") && voiceTurnRef.current) {
           voiceTurnRef.current = false;
@@ -168,7 +188,26 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
       },
       onEnd: (error) => {
         if (voiceRef.current === client) voiceRef.current = null;
+        setVoicePhoto(null);
         if (error) toast(error, { tone: "error" });
+      },
+      onCommand: async (name, args) => {
+        if (name === "take_photo") {
+          setVoicePhoto("taking");
+          try {
+            const taken = await snapPhoto();
+            setVoicePhoto(taken);
+            return { photo: taken.data };
+          } catch (e) {
+            setVoicePhoto(null);
+            throw e;
+          }
+        }
+        if (name === "set_face_greeting") {
+          setGreetingByVoice(args.on === true);
+          return {};
+        }
+        throw new Error("Este panel no conoce esa orden. Recarga la página.");
       },
     });
     voiceRef.current = client;
@@ -184,10 +223,15 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
-    const text = input.trim();
+    const text = input.trim() || (photo ? PHOTO_QUESTION : "");
     if (!text || busy) return;
     setInput("");
-    void send({ message: text, ...(state.conversationId ? { conversationId: state.conversationId } : {}) });
+    setPhoto(null);
+    setShooting(false);
+    void send(
+      { message: text, ...(state.conversationId ? { conversationId: state.conversationId } : {}), ...(photo ? { photo: photo.data } : {}) },
+      photo,
+    );
   };
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -298,15 +342,42 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
           <div ref={endRef} />
         </div>
 
+        {voice !== "off" && voicePhoto && (
+          <div className="cam-attached" role="status">
+            {voicePhoto === "taking" ? <Camera size={18} aria-hidden="true" /> : <img src={voicePhoto.url} alt="Foto que ve el asistente" />}
+            <span>{voicePhoto === "taking" ? "Cámara encendida: sacando una foto…" : "Le envié esta foto al asistente. No se guarda."}</span>
+          </div>
+        )}
+
         {voice !== "off" && (
           <div className={`chat-voice ${voice}`} role="status" aria-live="polite">
             <span className="chat-voice-dot" aria-hidden="true" />
             <span>{VOICE_LABEL[voice]}</span>
+            {voice === "listening" && <span className="fine">{VOICE_CAMERA_TIP}</span>}
             {(voice === "thinking" || voice === "speaking") && (
               <button type="button" className="btn ghost sm" onClick={() => voiceRef.current?.cancel()}>
                 Interrumpir
               </button>
             )}
+          </div>
+        )}
+
+        {shooting && voice === "off" && (
+          <PhotoCapture
+            onPhoto={(taken) => {
+              setPhoto(taken);
+              setShooting(false);
+            }}
+            onClose={() => setShooting(false)}
+          />
+        )}
+        {photo && !shooting && (
+          <div className="cam-attached">
+            <img src={photo.url} alt="Foto que vas a enviar" />
+            <span>Escribe tu pregunta o envíala así: “{PHOTO_QUESTION}”</span>
+            <button type="button" className="icon-btn" aria-label="Quitar la foto" onClick={() => setPhoto(null)}>
+              <X size={16} />
+            </button>
           </div>
         )}
 
@@ -324,6 +395,17 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onKey}
           />
+          <button
+            type="button"
+            className={`btn ghost ${shooting ? "on" : ""}`}
+            aria-label="Sacar una foto"
+            title="Sacar una foto"
+            aria-pressed={shooting}
+            disabled={busy || voice !== "off"}
+            onClick={() => setShooting((s) => !s)}
+          >
+            <Camera size={18} />
+          </button>
           {voice === "off" ? (
             <button type="button" className="btn ghost" aria-label="Hablar con el asistente" title="Hablar" disabled={busy} onClick={() => void startVoice()}>
               <Mic size={18} />
@@ -338,7 +420,7 @@ export function ChatView({ sub, toast, onChanged }: { sub: string; toast: ToastF
               <Square size={16} />
             </button>
           ) : (
-            <button className="btn primary" aria-label="Enviar" disabled={!input.trim() || voice !== "off"}>
+            <button className="btn primary" aria-label="Enviar" disabled={(!input.trim() && !photo) || voice !== "off"}>
               <ArrowUp size={18} />
             </button>
           )}
@@ -363,7 +445,18 @@ function Message({
   onChanged: () => void;
   writing?: boolean;
 }) {
-  if (message.role === "user") return <p className="chat-msg me">{message.content}</p>;
+  if (message.role === "user") {
+    return (
+      <p className="chat-msg me">
+        {message.photo && (
+          <small className="chat-photo">
+            <Camera size={13} aria-hidden="true" /> Foto enviada, no se guardó
+          </small>
+        )}
+        {message.content}
+      </p>
+    );
+  }
   return (
     <div className="chat-msg bot">
       {message.tools?.length ? (
