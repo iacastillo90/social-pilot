@@ -315,7 +315,7 @@ async function main() {
 
     const tools = await mcp.request("tools/list", {});
     const names = (tools.result?.tools ?? []).map((t) => t.name);
-    for (const name of ["linkedin_draft_post", "social_draft_post", "whatsapp_draft_message", "linkedin_execute_approved"]) {
+    for (const name of ["linkedin_draft_post", "social_draft_post", "whatsapp_draft_message", "whatsapp_prepare_message", "linkedin_execute_approved"]) {
       check(names.includes(name), `MCP ofrece ${name}`, names);
     }
 

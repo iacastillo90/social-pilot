@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createApprovalsStore, createAuditLog, createDraftLog, FileQuotaStore, type NetworkPublisher } from "@social-pilot/core";
 
-import { createToolHandlers, TOOL_ANNOTATIONS } from "../src/index.js";
+import { createToolHandlers, TOOL_ANNOTATIONS, TOOL_CONTRACTS } from "../src/index.js";
 
 describe("herramientas MCP para otras redes", () => {
   let dir: string;
@@ -20,13 +20,15 @@ describe("herramientas MCP para otras redes", () => {
 
   function handlers() {
     const approvalsStore = createApprovalsStore(dir);
+    const draftLog = createDraftLog(dir);
     return {
       approvalsStore,
+      draftLog,
       tools: createToolHandlers({
         approvalsStore,
         auditLog: createAuditLog(dir),
         quotaStore: new FileQuotaStore(dir, {}, "America/Santiago"),
-        draftLog: createDraftLog(dir),
+        draftLog,
         resolveNetworkPublisher: async (network) => (network === "whatsapp" ? whatsapp : undefined),
       }),
     };
@@ -67,6 +69,22 @@ describe("herramientas MCP para otras redes", () => {
     await approvalsStore.approve(output.actionId, { by: "Iván", expectedHash: action?.payloadHash ?? "" });
     await tools.linkedin_execute_approved({ actionId: output.actionId });
     expect(sent).toEqual([{ network: "whatsapp", to: "56912345678", text: "Hola" }]);
+  });
+
+  it("whatsapp_prepare_message deja el texto listo sin acción, sin envío y sin inventar el número", async () => {
+    const { tools, approvalsStore, draftLog } = handlers();
+    const known = await tools.whatsapp_prepare_message({ to: "+56 9 1234 5678", contactName: "Juan", text: "Llego tarde" });
+    expect(known.structuredContent).toMatchObject({ to: "56912345678", contactName: "Juan", preview: "Llego tarde", status: "ready" });
+    expect(TOOL_CONTRACTS.whatsapp_prepare_message.output.safeParse(known.structuredContent).success).toBe(true);
+    const unknown = await tools.whatsapp_prepare_message({ contactName: "Ana", text: "Hola" });
+    expect(unknown.structuredContent).not.toHaveProperty("to");
+
+    await expect(tools.whatsapp_prepare_message({ to: "no es un número", text: "Hola" })).rejects.toThrow("formato internacional");
+    await expect(tools.whatsapp_prepare_message({ text: "Hola", confirm: true })).rejects.toThrow();
+    await expect(tools.whatsapp_prepare_message({ text: "a".repeat(1501) })).rejects.toThrow();
+    expect((await draftLog.list("whatsapp_link")).map((d) => d.draft)).toEqual(["Llego tarde", "Hola"]);
+    expect(await approvalsStore.list()).toEqual([]);
+    expect(sent).toEqual([]);
   });
 
   it("los borradores nuevos no son destructivos", () => {

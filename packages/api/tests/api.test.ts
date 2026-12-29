@@ -188,6 +188,8 @@ describe("dashboard API", () => {
     await drafts.record({ kind: "message_reply", threadId: "t1", input: "Hola", draft: "Hello,\n\nHola" });
     await drafts.record({ kind: "profile_update", section: "headline", proposedText: "Ingeniero", draft: "Ingeniero" });
 
+    await drafts.record({ kind: "whatsapp_link", to: "56912345678", draft: "Llego tarde" });
+    expect((await json(fetch(`${base}/drafts?kind=whatsapp_link`))).drafts).toMatchObject([{ to: "56912345678", draft: "Llego tarde" }]);
     const conv = await json(fetch(`${base}/drafts?kind=message_reply`));
     expect(conv.drafts).toHaveLength(1);
     const overview = await json(fetch(`${base}/overview`));

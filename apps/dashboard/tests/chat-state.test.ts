@@ -29,6 +29,14 @@ describe("chat state", () => {
     expect(done.messages).toHaveLength(2);
   });
 
+  it("guarda el borrador de WhatsApp que quedó listo", () => {
+    const state = run(startTurn(EMPTY_CHAT, "escríbele a Juan"), [
+      { type: "tool_call", id: "c1", tool: "whatsapp_prepare_message", args: {} },
+      { type: "tool_result", id: "c1", tool: "whatsapp_prepare_message", result: '{"draftId":"d1","status":"ready"}' },
+    ]);
+    expect(state.draft?.tools).toEqual([{ id: "c1", name: "whatsapp_prepare_message", status: "ok", draftId: "d1" }]);
+  });
+
   it("marks failed tools and keeps a pending confirmation until it is resolved", () => {
     let state = run(startTurn(EMPTY_CHAT, "Publicalo"), [
       { type: "tool_call", id: "c1", tool: "linkedin_get_quota_status", args: {} },

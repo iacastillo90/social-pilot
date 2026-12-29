@@ -36,6 +36,9 @@ export const linkedinDraftPostOutputSchema = z
   })
   .strict();
 
+/** Tope propio: el texto viaja en la dirección del enlace y una muy larga puede no abrir. */
+export const WHATSAPP_LINK_MAX_CHARS = 1500;
+
 const mediaIdSchema = z.string().min(1).max(200);
 
 /**
@@ -81,6 +84,26 @@ export const whatsappDraftMessageOutputSchema = z
     payloadHash: z.string(),
     expiresAt: z.string(),
     status: z.literal("pending"),
+  })
+  .strict();
+
+/** Mensaje para el WhatsApp personal: queda listo y lo envía la persona. */
+export const whatsappPrepareMessageInputSchema = z
+  .object({
+    to: z.string().min(8).max(20).optional().describe("Número con código de país. Si no se sabe, se omite: no inventarlo"),
+    contactName: z.string().trim().min(1).max(100).optional().describe("A quién va, como lo nombró la persona"),
+    text: z.string().trim().min(1).max(WHATSAPP_LINK_MAX_CHARS),
+  })
+  .strict();
+
+export const whatsappPrepareMessageOutputSchema = z
+  .object({
+    draftId: z.string().min(1),
+    to: z.string().optional(),
+    contactName: z.string().optional(),
+    preview: z.string(),
+    status: z.literal("ready"),
+    note: z.string(),
   })
   .strict();
 
@@ -169,6 +192,7 @@ export const TOOL_NAMES = [
   "linkedin_execute_approved",
   "social_draft_post",
   "whatsapp_draft_message",
+  "whatsapp_prepare_message",
 ] as const;
 
 export type ToolName = (typeof TOOL_NAMES)[number];

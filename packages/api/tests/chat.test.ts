@@ -131,6 +131,21 @@ describe("chat API", () => {
     ]);
   });
 
+  it("deja listo un mensaje de WhatsApp y el historial apunta a ese borrador", async () => {
+    await start(
+      scriptedLlm([
+        () => ({ toolCalls: [call("whatsapp_prepare_message", { to: "56912345678", contactName: "Juan", text: "Llego tarde" })] }),
+        () => ({ content: "Listo, ábrelo y presiona enviar." }),
+      ]),
+    );
+    const events = await readEvents(await chat({ message: "escríbele a Juan que llego tarde" }));
+    const { drafts } = (await (await fetch(`${base}/drafts?kind=whatsapp_link`)).json()) as any;
+    expect(drafts).toHaveLength(1);
+    const view = (await (await fetch(`${base}/conversations/${events[0]?.data.id as string}`)).json()) as any;
+    expect(view.messages[1].tools).toEqual([expect.objectContaining({ name: "whatsapp_prepare_message", status: "ok", draftId: drafts[0].id })]);
+    expect(((await (await fetch(`${base}/actions`)).json()) as any).actions).toEqual([]);
+  });
+
   it("only publishes an approved post after the user's explicit yes", async () => {
     let actionId = "";
     const llm = scriptedLlm([

@@ -56,6 +56,7 @@ El servidor MCP se expone por stdio (`dist/main.js`) y por Streamable HTTP en mo
 | `linkedin_draft_post` | `text` (1–3000), `visibility` (`PUBLIC` o `CONNECTIONS`) | `actionId`, `preview`, `payloadHash`, `expiresAt`, `status: "pending"` | Crea acción pendiente |
 | `social_draft_post` | `network` (`linkedin`, `facebook`, `instagram`, `tiktok`, `telegram`, `bluesky`), `text` (1–5000, el servicio aplica el largo de cada red), `visibility` (default `PUBLIC`), `imageMediaId`, `videoMediaId` | lo mismo más `network` | Crea acción pendiente; Instagram exige imagen y TikTok video |
 | `whatsapp_draft_message` | `to` (número internacional) y `text` (1–4096) o `template` (`name`, `language`, `params`) | `actionId`, `to` normalizado, `preview`, `payloadHash`, `expiresAt`, `status: "pending"` | Crea acción pendiente de tipo `send_message` |
+| `whatsapp_prepare_message` | `text` (1–1500), `to` y `contactName` opcionales | `draftId`, `to` normalizado, `contactName`, `preview`, `status: "ready"`, aviso | Guarda un borrador `whatsapp_link`. No envía ni gasta cupo: el panel (Hoy y el chat) lo abre con `https://wa.me/<número>?text=…` y la persona presiona enviar. Sin número, WhatsApp pregunta a quién |
 | `linkedin_draft_message_reply` | `threadId`, `message`, `tone` opcional | `draft`, aviso de aplicación manual | Ninguno; devuelve texto |
 | `linkedin_draft_profile_update` | `section`, `proposedText`, `rationale` opcional | `draft`, aviso de aplicación manual | Ninguno; devuelve texto |
 | `linkedin_list_pending_actions` | `status` opcional | lista de acciones con id, tipo, red (`conector` en una `connector_call`, que además trae `summary`), estado y fechas | Ninguno; solo lectura |
@@ -103,7 +104,7 @@ Todas las rutas exigen `Authorization: Bearer <token>` (salvo `/api/health` y `/
 | `POST /api/messages` (`to`, `text`) | Mensaje de WhatsApp pendiente |
 | `GET /api/public-media/:id?exp=&sig=` | Imagen para Instagram, sin token: enlace HMAC-SHA256 de 1 h, solo `post_image` |
 | `POST /api/actions/:id/{approve,reject,execute,unschedule}` | Decisiones humanas. `approve` con `execute: true` también ejecuta y responde 200 con la acción como quedó: hay que mirar `status`, `uncertain` y `error`. 400 para WhatsApp |
-| `GET /api/drafts`, `POST /api/drafts/:id/{done,undone}` | Borradores de mensaje y perfil |
+| `GET /api/drafts`, `POST /api/drafts/:id/{done,undone}` | Borradores de mensaje, perfil y WhatsApp personal |
 | `POST /api/media` (multipart `kind` + `file`), `GET /api/media`, `GET|DELETE /api/media/:id` | Materiales |
 | `GET|PUT /api/profile`, `PUT /api/profile/desired`, `POST /api/profile/cv/:mediaId` | Perfil |
 | `GET|PUT /api/settings`, rutas de credenciales y OAuth | Configuración |

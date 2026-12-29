@@ -7,8 +7,8 @@ import { readJsonFile, withFileLock, writeJsonFile } from "../storage/index.js";
 
 /**
  * Borradores que el asistente entregó al humano y que NO se aplican por API:
- * respuestas a mensajes y cambios de perfil. Se guardan para mostrarlos en el
- * dashboard ("conversaciones" y "cambios de perfil"). El humano los aplica a mano.
+ * respuestas a mensajes, cambios de perfil y mensajes de WhatsApp personales. Se
+ * guardan para mostrarlos en el dashboard. El humano los aplica a mano.
  */
 export type MessageReplyDraft = {
   id: string;
@@ -40,11 +40,28 @@ export type ProfileUpdateDraft = {
   doneAt?: string;
 };
 
-export type DraftRecord = MessageReplyDraft | ProfileUpdateDraft;
+/**
+ * Mensaje para el WhatsApp de la propia persona: el panel lo abre con el texto
+ * puesto (enlace oficial wa.me) y ella presiona enviar. Social Pilot no lo envía.
+ */
+export type WhatsAppLinkDraft = {
+  id: string;
+  kind: "whatsapp_link";
+  createdAt: string;
+  /** Número en formato internacional, solo dígitos. Sin número, WhatsApp pregunta a quién. */
+  to?: string;
+  contactName?: string;
+  draft: string;
+  /** Cuándo el humano marcó el mensaje como enviado. */
+  doneAt?: string;
+};
+
+export type DraftRecord = MessageReplyDraft | ProfileUpdateDraft | WhatsAppLinkDraft;
 
 type NewDraft =
   | Omit<MessageReplyDraft, "id" | "createdAt">
-  | Omit<ProfileUpdateDraft, "id" | "createdAt">;
+  | Omit<ProfileUpdateDraft, "id" | "createdAt">
+  | Omit<WhatsAppLinkDraft, "id" | "createdAt">;
 
 export interface DraftLog {
   record(draft: NewDraft): Promise<DraftRecord>;
