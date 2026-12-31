@@ -19,8 +19,8 @@
   "dependencies": {
     "@social-pilot/core": "workspace:*",
     "imapflow": "2.15.2",
-    "nodemailer": "11.1.0",
-    "postal-mime": "4.3.0",
+    "nodemailer": "11.4.1",
+    "postal-mime": "4.3.1",
     "tsdav": "2.5.3"
   },
   "devDependencies": {
